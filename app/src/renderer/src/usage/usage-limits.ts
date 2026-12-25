@@ -3,7 +3,6 @@ import type { AgentProvider } from "#schema";
 import type { z } from "zod";
 
 import { api } from "../api";
-import { providerLabels } from "../board/task-display";
 
 export type Usage = z.infer<(typeof operations)["agents.usage"]["output"]>;
 const cachedUsage = new Map<AgentProvider, Usage>();
@@ -41,6 +40,12 @@ export interface LimitWindow {
   /** When the allowance ends at the average pace so far, or null if that is after the reset. */
   runsOutAt: number | null;
 }
+export const windowLabels: Record<LimitWindow["kind"], string> = {
+  session: "5h",
+  week: "Week",
+  month: "Month",
+};
+
 export interface AgentLimits {
   provider: AgentProvider;
   /** The longest window reported, which decides how long the agent lasts. */
@@ -123,54 +128,11 @@ export function formatDuration(ms: number): string {
   return hours % 24 ? `${Math.floor(hours / 24)}d ${hours % 24}h` : `${hours / 24}d`;
 }
 
-/** What a window's owner needs to know: when it ends and when it starts again. */
-export function describeWindow({ runsOutAt, resetsAt }: LimitWindow, now: number): string {
-  const resets = formatMoment(resetsAt, now);
-  if (runsOutAt === null) return `Resets ${resets}`;
-  if (runsOutAt <= now) return `Out until ${resets}`;
-  return `Runs out ${formatForecast(runsOutAt, now)}, resets ${resets}`;
-}
-
-const list = new Intl.ListFormat("en-US", { type: "conjunction" });
-
-/** The next agent to run out and which can take over, or null without any limits. */
-export function limitsVerdict(
-  agents: readonly AgentLimits[],
-  now: number,
-): { title: string; detail: string } | null {
-  if (agents.length === 0) return null;
-  const ends = agents
-    .flatMap(({ provider, main, session }) =>
-      [main, session].flatMap((window) =>
-        window?.runsOutAt == null
-          ? []
-          : [{ provider, at: window.runsOutAt, resetsAt: window.resetsAt }],
-      ),
-    )
-    .sort((a, b) => a.at - b.at);
-  const [first] = ends;
-  if (!first)
-    return {
-      title: "No agent is on pace to run out.",
-      detail: "Each one's limit resets before it would be used up.",
-    };
-  const name = providerLabels[first.provider];
-  const out = first.at <= now;
-  const spare = agents
-    .filter(({ provider }) => !ends.some((e) => e.provider === provider && e.at < first.resetsAt))
-    .map(({ provider }) => providerLabels[provider]);
-  return {
-    title: out
-      ? `${name} has run out.`
-      : `${name} runs out ${formatForecast(first.at, now)} at this pace.`,
-    detail: [
-      out
-        ? `It resets ${formatMoment(first.resetsAt, now)}.`
-        : `It resets ${formatMoment(first.resetsAt, now)}, ${formatDuration(first.resetsAt - first.at)} later.`,
-      spare.length > 0 &&
-        `${list.format(spare)} ${spare.length > 1 ? "have" : "has"} room until then.`,
-    ]
-      .filter(Boolean)
-      .join(" "),
-  };
-}
+/** Agents in their usual order, with the selected one first. */
+export const selectedFirst = (
+  providers: readonly AgentProvider[],
+  selected: AgentProvider,
+): AgentProvider[] => [
+  ...providers.filter((provider) => provider === selected),
+  ...providers.filter((provider) => provider !== selected),
+];

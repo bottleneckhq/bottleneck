@@ -1,5 +1,5 @@
 import { agentProviders, type AgentProvider } from "#schema";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { providerVisible, useAgentVisibility } from "../board/agent-visibility";
 import { ProviderMark } from "../board/icons";
@@ -7,24 +7,24 @@ import { providerLabels } from "../board/task-display";
 import {
   formatCost,
   formatDay,
+  formatHour,
   formatShare,
   formatTokens,
   formatUsage,
-  groupBy,
   pastDays,
   sumUsage,
   usageByModel,
+  usageByPeriod,
   type UsageMetric,
   type UsageReport,
 } from "./usage-data";
 import {
   agentLimits,
-  describeWindow,
   formatForecast,
   formatMoment,
-  limitsVerdict,
-  usageLevel,
-  type AgentLimits,
+  selectedFirst,
+  windowLabels,
+  type LimitWindow,
 } from "./usage-limits";
 import type { LimitReports } from "./use-usage";
 import styles from "./Usage.module.css";
@@ -36,45 +36,98 @@ const recentCount = 7;
 
 /** What is left of each agent's limit through its current cycle, and the models that used it. */
 export function UsageTimeline({
+  selected,
   report,
+  hours,
   limitReports,
   metric,
   now,
 }: {
+  /** Listed first. */
+  selected: AgentProvider;
   /** The past 30 days, or null while they load. */
   report: UsageReport | null;
+  /** The past 24 hours, or null while they load. */
+  hours: UsageReport | null;
   limitReports: LimitReports;
   metric: UsageMetric;
   now: number;
 }) {
   const visibility = useAgentVisibility();
-  const [chosenDay, setChosenDay] = useState<number | null>(null);
+  const [choice, setChoice] = useState<{ start: number; hourly: boolean } | null>(null);
   const usage = report?.usage ?? [];
   const recentDays = pastDays(recentCount, now);
   const recentUsage = usage.filter((row) => recentDays.includes(row.period));
-  const rows = agentProviders.flatMap((provider) => {
+  const rows = selectedFirst(agentProviders, selected).flatMap((provider) => {
     const limitReport = limitReports[provider];
     const limits = limitReport && limitReport !== "failed" ? agentLimits(limitReport, now) : null;
-    if (!limits && !recentUsage.some((row) => row.provider === provider)) return [];
-    const own = groupBy(
-      usage.filter((row) => row.provider === provider),
-      (row) => row.period,
-    );
-    const days = (report?.periods ?? []).map((day) => ({ day, ...sumUsage(own.get(day) ?? []) }));
-    return [{ provider, limits, days }];
+    const recent = recentUsage.filter((row) => row.provider === provider);
+    if (!limits && recent.length === 0) return [];
+    const windows = limits ? [limits.session, limits.main].filter((window) => window !== null) : [];
+    return [{ provider, windows, recent, days: usageByPeriod(report, provider) }];
   });
-  const allLimits = rows.flatMap(({ limits }) => limits ?? []);
-  const verdict = limitsVerdict(allLimits, now);
-  const day = chosenDay !== null && report?.periods.includes(chosenDay) ? chosenDay : null;
-  const shownUsage = day === null ? recentUsage : usage.filter((row) => row.period === day);
+  const source = choice?.hourly ? hours : report;
+  // A refresh can drop the chosen hour or day.
+  const chosen = choice && source?.periods.includes(choice.start) ? choice : null;
+  const shownUsage = chosen
+    ? source!.usage.filter((row) => row.period === chosen.start)
+    : recentUsage;
+  const choose = (hourly: boolean) => (start: number) =>
+    setChoice(chosen?.start === start && chosen.hourly === hourly ? null : { start, hourly });
+  const chosenIn = (hourly: boolean) => (chosen?.hourly === hourly ? chosen.start : null);
   const total = sumUsage(shownUsage);
 
   return (
     <>
-      {verdict && (
-        <div className={styles.verdict}>
-          <h3>{verdict.title}</h3>
-          <p>{verdict.detail}</p>
+      {rows.length > 0 && (
+        <div className={styles.lanes}>
+          {rows.map(({ provider, windows, recent, days }) => (
+            <div key={provider} className={styles.lane}>
+              <LaneLabel provider={provider} windows={windows} now={now}>
+                {windows.length === 0 ? (
+                  <span className={styles.faint} title={limitDetail(limitReports[provider])}>
+                    {formatUsage(sumUsage(recent), metric)} in {recentCount} days.{" "}
+                    {limitReports[provider] ? "No current limit" : "Checking limit…"}
+                  </span>
+                ) : (
+                  report &&
+                  days.every((day) => day.tokenCount === 0) && (
+                    <span className={styles.faint}>No logs here, so the line is an average</span>
+                  )
+                )}
+              </LaneLabel>
+              <div className={styles.cycles}>
+                {windows.map((window) => {
+                  const hourly = window.kind === "session";
+                  return (
+                    <UsageCycle
+                      key={window.kind}
+                      provider={provider}
+                      window={window}
+                      startsAt={window.startsAt}
+                      periods={hourly ? usageByPeriod(hours, provider) : days}
+                      metric={metric}
+                      now={now}
+                      chosen={chosenIn(hourly)}
+                      onChoose={choose(hourly)}
+                    />
+                  );
+                })}
+                {windows.length === 0 && (
+                  <UsageCycle
+                    provider={provider}
+                    window={null}
+                    startsAt={recentDays[0]!}
+                    periods={days}
+                    metric={metric}
+                    now={now}
+                    chosen={chosenIn(false)}
+                    onChoose={choose(false)}
+                  />
+                )}
+              </div>
+            </div>
+          ))}
         </div>
       )}
       <MissingLimits
@@ -87,58 +140,27 @@ export function UsageTimeline({
         )}
       />
 
-      {rows.length > 0 && (
-        <div className={styles.lanes}>
-          {rows.map(({ provider, limits, days }) => (
-            <div key={provider} className={styles.lane}>
-              <LaneLabel
-                provider={provider}
-                limits={limits}
-                now={now}
-                note={
-                  !limits
-                    ? `${formatUsage(
-                        sumUsage(recentUsage.filter((row) => row.provider === provider)),
-                        metric,
-                      )} in ${recentCount} days. ${limitReports[provider] ? "No current limit" : "Checking limit…"}`
-                    : report && days.every((item) => item.tokenCount === 0)
-                      ? "No logs here, so the line is an average"
-                      : null
-                }
-                noteDetail={limits ? undefined : limitDetail(limitReports[provider])}
-              />
-              <UsageCycle
-                provider={provider}
-                window={limits?.main ?? null}
-                startsAt={limits?.main.startsAt ?? recentDays[0]!}
-                days={days}
-                metric={metric}
-                now={now}
-                chosenDay={day}
-                onChooseDay={(item) => setChosenDay(item === day ? null : item)}
-              />
-            </div>
-          ))}
-        </div>
-      )}
-
       {report && (
         <section className={styles.dayDetail} aria-live="polite">
           <div>
             <h3 className={styles.heading}>
-              {day === null ? `Past ${recentCount} days` : formatDay(day)}
+              {!chosen
+                ? `Past ${recentCount} days`
+                : (chosen.hourly ? formatHour : formatDay)(chosen.start)}
             </h3>
             {total.tokenCount > 0 && (
               <p className={styles.dim}>
                 {formatCost(total.cost)} · {formatTokens(total.tokenCount)} tokens
               </p>
             )}
-            {day !== null ? (
-              <button type="button" onClick={() => setChosenDay(null)}>
+            {chosen ? (
+              <button type="button" onClick={() => setChoice(null)}>
                 Show all {recentCount} days
               </button>
             ) : (
-              recentUsage.length > 0 && <p className={styles.faint}>Click a day to see it alone</p>
+              recentUsage.length > 0 && (
+                <p className={styles.faint}>Click an hour or day to see it alone</p>
+              )
             )}
           </div>
           {total.tokenCount === 0 ? (
@@ -168,50 +190,36 @@ export function UsageTimeline({
   );
 }
 
+/** An agent's name, when any of its limits run out, and a note. */
 function LaneLabel({
   provider,
-  limits,
+  windows,
   now,
-  note,
-  noteDetail,
+  children,
 }: {
   provider: AgentProvider;
-  limits: AgentLimits | null;
+  windows: LimitWindow[];
   now: number;
-  note: string | null;
-  noteDetail: string | undefined;
+  children: ReactNode;
 }) {
-  const out = limits?.main.runsOutAt ?? null;
   return (
     <div className={styles.laneLabel}>
       <span className={styles.provider}>
         <ProviderMark provider={provider} />
         <strong>{providerLabels[provider]}</strong>
       </span>
-      {limits &&
-        [limits.main, limits.session].map(
-          (window) =>
-            window && (
-              <span key={window.kind} className={styles.dim} title={describeWindow(window, now)}>
-                <b data-level={usageLevel(window.usedPercent)}>
-                  {Math.round(100 - window.usedPercent)}%
-                </b>{" "}
-                of {window.kind === "session" ? "5h" : window.kind} left
-              </span>
-            ),
-        )}
-      {limits && out !== null && (
-        <span className={styles.glanceForecast}>
-          {out <= now
-            ? `Out until ${formatMoment(limits.main.resetsAt, now)}`
-            : `Runs out ${formatForecast(out, now)}`}
-        </span>
+      {windows.map(
+        ({ kind, runsOutAt, resetsAt }) =>
+          runsOutAt !== null && (
+            <span key={kind} className={styles.glanceForecast}>
+              {windowLabels[kind]}{" "}
+              {runsOutAt <= now
+                ? `out until ${formatMoment(resetsAt, now)}`
+                : `runs out ${formatForecast(runsOutAt, now)}`}
+            </span>
+          ),
       )}
-      {note && (
-        <span className={styles.laneNote} title={noteDetail}>
-          {note}
-        </span>
-      )}
+      {children}
     </div>
   );
 }

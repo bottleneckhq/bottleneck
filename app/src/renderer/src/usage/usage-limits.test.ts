@@ -3,11 +3,10 @@ import { expect, test, vi } from "vitest";
 import {
   agentLimits,
   dayMs,
-  describeWindow,
   formatDuration,
   formatMoment,
-  limitsVerdict,
   projectedPercent,
+  selectedFirst,
   type Usage,
 } from "./usage-limits";
 
@@ -75,25 +74,9 @@ test("ignores windows that have already reset", () => {
   expect(agentLimits(usage({ primary, weekly: week(10, 2) }), now)!.session).toBeNull();
 });
 
-test("names the next agent to run out and those with room until it resets", () => {
-  const claude = agentLimits(usage({ weekly: week(80, 3) }), now)!;
-  const codex = agentLimits(usage({ provider: "codex", weekly: week(10, 3) }), now)!;
-  const grok = agentLimits(usage({ provider: "grok", weekly: week(70, 3) }), now)!;
-  const verdict = limitsVerdict([codex, grok, claude], now)!;
-  expect(verdict.title).toMatch(/^Claude runs out .* at this pace\.$/);
-  // Grok also ends before Claude is back.
-  expect(verdict.detail).toMatch(/2d later\. Codex has room until then\.$/);
-  expect(limitsVerdict([codex], now)!.title).toBe("No agent is on pace to run out.");
-  expect(limitsVerdict([], now)).toBeNull();
-  const empty = agentLimits(usage({ weekly: week(100, 3) }), now)!;
-  expect(limitsVerdict([empty], now)!.title).toBe("Claude has run out.");
-  expect(describeWindow(empty.main, now)).toMatch(/^Out until /);
-});
-
-test("counts a session that runs out before the week does", () => {
-  const primary = { usedPercent: 90, resetsAt: now + 2 * hour };
-  const limits = agentLimits(usage({ primary, weekly: week(10, 3) }), now)!;
-  expect(limitsVerdict([limits], now)!.detail).toMatch(/2h later\.$/);
+test("lists the selected agent first and keeps the others in order", () => {
+  expect(selectedFirst(["codex", "claude", "grok"], "grok")).toEqual(["grok", "codex", "claude"]);
+  expect(selectedFirst(["codex", "claude"], "grok")).toEqual(["codex", "claude"]);
 });
 
 test("writes times as briefly as they stay clear", () => {

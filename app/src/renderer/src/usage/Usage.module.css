@@ -250,25 +250,15 @@
 }
 
 /* Timeline */
-.verdict h3 {
-  font-size: calc(20px * var(--heading-scale));
-  line-height: 1.3;
-}
-
-.verdict p {
-  margin-top: 4px;
-  color: var(--text-dim);
-}
-
 .lanes {
   border-bottom: 1px solid var(--border);
 }
 
 .lane {
   display: grid;
-  grid-template-columns: 188px minmax(0, 1fr);
+  grid-template-columns: 164px minmax(0, 1fr);
   gap: 20px;
-  padding: 20px 0 8px;
+  padding: 14px 0 8px;
   border-top: 1px solid var(--border);
 }
 
@@ -279,22 +269,49 @@
   min-width: 0;
 }
 
-.laneLabel b[data-level="warning"] {
-  color: var(--status-needs-input);
-}
-
-.laneLabel b[data-level="high"] {
-  color: var(--danger);
-}
-
-.laneNote {
-  color: var(--text-faint);
-  font-size: 11px;
+/* A five-hour limit sits beside the longer one, each on its own time axis. */
+.cycles {
+  display: flex;
+  gap: 24px;
+  min-width: 0;
 }
 
 .cycle {
+  flex: 7 1 0;
   min-width: 0;
   padding-left: 36px;
+}
+
+.cycle:first-child:not(:last-child) {
+  flex: 3 1 0;
+  min-width: 220px;
+}
+
+/* Lines up with the chart's percentages, and leaves room for its "now". */
+.cycleTitle {
+  display: flex;
+  gap: 10px;
+  margin: 0 0 20px -36px;
+  color: var(--text-dim);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.cycleTitle strong,
+.cycleTitle b {
+  color: var(--text);
+}
+
+.cycleTitle b {
+  font-weight: inherit;
+}
+
+.cycleTitle b[data-level="warning"] {
+  color: var(--status-needs-input);
+}
+
+.cycleTitle b[data-level="high"] {
+  color: var(--danger);
 }
 
 .plot {
@@ -419,13 +436,8 @@
   transform: translateX(-50%);
 }
 
-.axis span[data-end] {
-  right: 0;
-  transform: none;
-}
-
-/* One button for each day so far. */
-.dayButton {
+/* One button for each hour or day so far. */
+.periodButton {
   position: absolute;
   top: 0;
   bottom: 0;
@@ -435,8 +447,8 @@
   border-radius: 0;
 }
 
-.dayButton:hover:not(:disabled),
-.dayButton[aria-pressed="true"] {
+.periodButton:hover:not(:disabled),
+.periodButton[aria-pressed="true"] {
   background: var(--accent-soft);
 }
 
@@ -461,8 +473,8 @@
   left: auto;
 }
 
-.dayButton:hover .tooltip,
-.dayButton:focus-visible .tooltip {
+.periodButton:hover .tooltip,
+.periodButton:focus-visible .tooltip {
   display: grid;
 }
 

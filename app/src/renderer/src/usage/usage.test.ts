@@ -133,13 +133,23 @@ test("shows each task's use, and names what has no task", () => {
   expect(render([])).toContain("No usage recorded");
 });
 
-test("charts each limit cycle, for agents that have a limit or recent use", () => {
+test("charts each limit cycle, selected agent first, for agents with a limit or recent use", () => {
   const html = text(
     renderToStaticMarkup(
       createElement(UsageTimeline, {
+        selected: "antigravity",
         report,
+        hours: null,
         limitReports: {
           grok: "failed",
+          codex: {
+            provider: "codex",
+            checkedAt: now,
+            observedAt: now,
+            primary: { usedPercent: 80, resetsAt: now + 2 * 60 * 60 * 1000 },
+            weekly: { usedPercent: 10, resetsAt: now + 3 * 24 * 60 * 60 * 1000 },
+            detail: "",
+          },
           antigravity: {
             provider: "antigravity",
             checkedAt: now,
@@ -154,8 +164,10 @@ test("charts each limit cycle, for agents that have a limit or recent use", () =
       }),
     ),
   );
-  expect(html).toContain("Antigravity runs out");
-  expect(html).toContain("20% of week left");
+  expect(html).toMatch(/^ Antigravity Week runs out/);
+  expect(html).toContain("Week 20% left resets");
+  // The five-hour limit has its own chart, before the weekly one.
+  expect(html).toMatch(/Codex 5h runs out .* 5h 20% left resets .* Week 90% left resets/);
   expect(html).toContain("No logs here, so the line is an average");
   expect(html).toContain("No current limit from Grok");
   expect(html).toContain("Checking OpenCode…");
@@ -195,6 +207,39 @@ test("shapes the line by each day's use and ends it at the reported share", () =
   expect(usageCurve(values, day, 2 * day, 50)).toBeNull();
 });
 
+test("shapes a five-hour limit by the hour", () => {
+  const hour = 60 * 60 * 1000;
+  const html = renderToStaticMarkup(
+    createElement(UsageCycle, {
+      provider: "claude",
+      window: {
+        kind: "session",
+        usedPercent: 80,
+        startsAt: now - 2 * hour,
+        resetsAt: now + 3 * hour,
+        runsOutAt: null,
+      },
+      startsAt: now - 2 * hour,
+      periods: [30, 10].map((cost, index) => ({
+        start: now - (2 - index) * hour,
+        cost,
+        tokenCount: cost,
+        unpricedTokens: 0,
+        cachedTokens: 0,
+      })),
+      metric: "cost",
+      now,
+      chosen: now - hour,
+      onChoose: () => {},
+    }),
+  );
+  expect(html).toContain("Claude: show one hour");
+  // Three quarters of the use was in the first hour.
+  expect(html).toContain("$30.00, 40% left at the end");
+  expect(html).toContain("$10.00, 20% left now");
+  expect(html.match(/aria-pressed="true"/g)).toHaveLength(1);
+});
+
 test("runs a limit down from full, and adds use up without a limit", () => {
   const day = 24 * 60 * 60 * 1000;
   const render = (limited: boolean) =>
@@ -211,11 +256,11 @@ test("runs a limit down from full, and adds use up without a limit", () => {
             }
           : null,
         startsAt: now - 4 * day,
-        days: [],
+        periods: [],
         metric: "cost",
         now,
-        chosenDay: null,
-        onChooseDay: () => {},
+        chosen: null,
+        onChoose: () => {},
       }),
     );
   // In the drawing, 0 is the top and 100 the bottom.

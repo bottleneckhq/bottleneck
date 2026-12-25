@@ -1,4 +1,4 @@
-import { agentProviders, type Project, type Task } from "#schema";
+import { agentProviders, type AgentProvider, type Project, type Task } from "#schema";
 import { useState } from "react";
 
 import appStyles from "../App.module.css";
@@ -64,11 +64,14 @@ function Choices<T extends string>({
 
 /** How long each agent's limit lasts, and which tasks used it. */
 export function UsageDialog({
+  selected,
   tasks,
   projects,
   onOpenTask,
   onClose,
 }: {
+  /** The agent new tasks use, which is listed first. */
+  selected: AgentProvider;
   tasks: Task[];
   projects: Project[];
   onOpenTask: (id: string) => void;
@@ -83,6 +86,8 @@ export function UsageDialog({
   // Long enough to cover the current cycle of a weekly or monthly limit.
   const range = view === "timeline" ? "30d" : workRange;
   const { report, loading, error } = useUsageReport(range, revision);
+  // Hours, for the five-hour limits.
+  const { report: hours } = useUsageReport("24h", revision);
   const limitReports = useLimitReports(
     agentProviders.filter(
       (provider) => provider !== "custom" && providerVisible(visibility, provider),
@@ -139,7 +144,9 @@ export function UsageDialog({
         )}
         {view === "timeline" ? (
           <UsageTimeline
+            selected={selected}
             report={report?.range === "30d" ? report : null}
+            hours={hours}
             limitReports={limitReports}
             metric={metric}
             now={now}
@@ -180,7 +187,7 @@ function UsageNote({ report, timeline }: { report: UsageReport; timeline: boolea
   return (
     <p className={styles.note}>
       {timeline &&
-        "Lines end at what each agent reports is left. Their shape comes from daily use in the logs on this device, and forecasts assume the average pace so far. "}
+        "Lines end at what each agent reports is left. Their shape comes from hourly and daily use in the logs on this device, and forecasts assume the average pace so far. "}
       Usage comes from the Claude Code, Codex, and OpenCode session logs on this device. Costs are
       estimates at public API prices from{" "}
       {report.prices.source === "models.dev" ? "models.dev" : "Bottleneck's built-in list"} (

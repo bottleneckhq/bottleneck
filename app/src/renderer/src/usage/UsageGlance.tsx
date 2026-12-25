@@ -19,17 +19,24 @@ import {
   formatForecast,
   formatMoment,
   usageLevel,
+  selectedFirst,
+  windowLabels,
   type AgentLimits,
-  type LimitWindow,
 } from "./usage-limits";
 import { useLimitReports, useUsageReport, type LimitReports } from "./use-usage";
 import styles from "./Usage.module.css";
 
 /** What each agent has left and today's use, shown under the title bar's usage button. */
-export function UsageGlance({ onOpenDetails }: { onOpenDetails: () => void }) {
+export function UsageGlance({
+  selected,
+  onOpenDetails,
+}: {
+  selected: AgentProvider;
+  onOpenDetails: () => void;
+}) {
   const visibility = useAgentVisibility();
   const [now] = useState(Date.now);
-  const providers = agentProviders.filter(
+  const providers = selectedFirst(agentProviders, selected).filter(
     (provider) => provider !== "custom" && providerVisible(visibility, provider),
   );
   const reports = useLimitReports(providers);
@@ -57,12 +64,6 @@ export function UsageGlance({ onOpenDetails }: { onOpenDetails: () => void }) {
     </>
   );
 }
-
-const windowLabels: Record<LimitWindow["kind"], string> = {
-  session: "5h",
-  week: "Week",
-  month: "Month",
-};
 
 /** One line for each of an agent's limits. Bars show what is left, as the figures do. */
 export function GlanceLimit({

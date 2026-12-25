@@ -856,6 +856,7 @@ export function App() {
         )}
         {modal === "usage" && (
           <UsageDialog
+            selected={board.defaults.provider}
             tasks={board.tasks}
             projects={board.projects}
             onOpenTask={(id) => {

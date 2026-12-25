@@ -3,10 +3,11 @@ import type { AgentProvider } from "#schema";
 import { providerLabels } from "../board/task-display";
 import {
   formatDay,
+  formatHour,
   formatUsage,
   metricValue,
   usageCurve,
-  type DayUsage,
+  type PeriodUsage,
   type UsageMetric,
 } from "./usage-data";
 import {
@@ -14,6 +15,8 @@ import {
   formatDuration,
   formatMoment,
   projectedPercent,
+  usageLevel,
+  windowLabels,
   type LimitWindow,
 } from "./usage-limits";
 import styles from "./Usage.module.css";
@@ -28,30 +31,31 @@ export function UsageCycle({
   provider,
   window,
   startsAt,
-  days,
+  periods,
   metric,
   now,
-  chosenDay,
-  onChooseDay,
+  chosen,
+  onChoose,
 }: {
   provider: AgentProvider;
   window: LimitWindow | null;
   startsAt: number;
-  /** Use on this device by local day, oldest first and ending with today. */
-  days: DayUsage[];
+  /** Use on this device, oldest first: by hour for a five-hour limit, else by local day. */
+  periods: PeriodUsage[];
   metric: UsageMetric;
   now: number;
-  chosenDay: number | null;
-  onChooseDay: (day: number) => void;
+  /** The start of the chosen period. */
+  chosen: number | null;
+  onChoose: (start: number) => void;
 }) {
+  const hourly = window?.kind === "session";
+  const formatPeriod = hourly ? formatHour : formatDay;
   const end = window?.resetsAt ?? now;
   const used = window?.usedPercent ?? 100;
-  // A session is shorter than the days its use is counted in.
-  const counted = window?.kind === "session" ? [] : days;
   // Unpriced models can still show when they were used.
-  const shape = counted.some((day) => metricValue(day, metric) > 0) ? metric : "tokens";
+  const shape = periods.some((period) => metricValue(period, metric) > 0) ? metric : "tokens";
   const curve = usageCurve(
-    counted.map((day) => ({ start: day.day, value: metricValue(day, shape) })),
+    periods.map((period) => ({ start: period.start, value: metricValue(period, shape) })),
     startsAt,
     now,
     used,
@@ -68,15 +72,22 @@ export function UsageCycle({
     .join("");
   const projected = window && projectedPercent(window, now);
   const out = window?.runsOutAt ?? null;
-  // Without logs there is nothing to show for a day.
-  const segments = (curve ? counted : []).flatMap((day, index) => {
-    const from = Math.max(day.day, startsAt);
-    const to = Math.min(counted[index + 1]?.day ?? now, now);
-    return to > from ? [{ day, from, to }] : [];
+  // Without logs there is nothing to show for a period.
+  const segments = (curve ? periods : []).flatMap((period, index) => {
+    const from = Math.max(period.start, startsAt);
+    const to = Math.min(periods[index + 1]?.start ?? now, now);
+    return to > from ? [{ period, from, to }] : [];
   });
 
   return (
     <div className={styles.cycle}>
+      {window && (
+        <p className={styles.cycleTitle}>
+          <strong>{windowLabels[window.kind]}</strong>
+          <b data-level={usageLevel(used)}>{Math.round(100 - used)}% left</b>
+          <span>resets {formatMoment(window.resetsAt, now)}</span>
+        </p>
+      )}
       <div className={styles.plot}>
         {window && (
           <>
@@ -122,28 +133,34 @@ export function UsageCycle({
             />
           </>
         )}
-        <div role="group" aria-label={`${providerLabels[provider]}: show one day`}>
-          {segments.map(({ day, from, to }) => {
+        <div
+          role="group"
+          aria-label={`${providerLabels[provider]}: show one ${hourly ? "hour" : "day"}`}
+        >
+          {segments.map(({ period, from, to }) => {
             const reached = curve?.find((point) => point.at === to)?.percent;
-            const today = to === now;
             const facts = [
-              formatUsage(day, metric),
+              formatUsage(period, metric),
               ...(window && reached !== undefined
-                ? [`${Math.round(100 - reached)}% left ${today ? "now" : "at the end"}`]
+                ? [`${Math.round(100 - reached)}% left ${to === now ? "now" : "at the end"}`]
                 : []),
             ];
             return (
               <button
-                key={day.day}
+                key={period.start}
                 type="button"
-                className={styles.dayButton}
+                className={styles.periodButton}
                 style={{ left: percent(x(from)), width: percent(x(to) - x(from)) }}
-                aria-pressed={day.day === chosenDay}
-                aria-label={`${formatDay(day.day)}: ${facts.join(", ")}`}
-                onClick={() => onChooseDay(day.day)}
+                aria-pressed={period.start === chosen}
+                aria-label={`${formatPeriod(period.start)}: ${facts.join(", ")}`}
+                onClick={() => onChoose(period.start)}
               >
-                <span className={styles.tooltip} data-side={x(to) > 0.7 ? "left" : "right"}>
-                  <span className={styles.dim}>{formatDay(day.day)}</span>
+                <span
+                  className={styles.tooltip}
+                  // A five-hour chart is at the left edge, so there is only room to its right.
+                  data-side={!hourly && x(to) > 0.7 ? "left" : "right"}
+                >
+                  <span className={styles.dim}>{formatPeriod(period.start)}</span>
                   {facts.map((fact) => (
                     <span key={fact}>{fact}</span>
                   ))}
@@ -154,30 +171,40 @@ export function UsageCycle({
         </div>
       </div>
       <div className={styles.axis} aria-hidden="true">
-        {axisTicks(startsAt, end).map((tick) => (
-          <span key={tick} style={{ left: percent(x(tick)) }}>
-            {end - startsAt > 8 * dayMs
-              ? new Date(tick).toLocaleDateString([], { month: "short", day: "numeric" })
-              : new Date(tick).toLocaleDateString([], { weekday: "short" })}
+        {axisTicks(startsAt, end).map(({ at, label }) => (
+          <span key={at} style={{ left: percent(x(at)) }}>
+            {label}
           </span>
         ))}
-        <span data-end="">{window ? `resets ${formatMoment(window.resetsAt, now)}` : "now"}</span>
       </div>
     </div>
   );
 }
 
-/** Local midnights to label: each day of a week, or each week of a month. */
-function axisTicks(start: number, end: number): number[] {
-  const step = end - start > 8 * dayMs ? 7 : 1;
-  const ticks: number[] = [];
-  const day = new Date(start);
-  day.setHours(0, 0, 0, 0);
-  if (day.getTime() < start) day.setDate(day.getDate() + 1);
-  // The end of the axis is kept clear for the reset time.
-  while (day.getTime() < end - (end - start) * 0.18) {
-    ticks.push(day.getTime());
-    day.setDate(day.getDate() + step);
+/** Local times to label: every second hour of a session, each day of a week, or each week of a month. */
+function axisTicks(start: number, end: number): { at: number; label: string }[] {
+  const length = end - start;
+  const hourly = length < dayMs;
+  const weekly = length > 8 * dayMs;
+  const tick = new Date(start);
+  if (hourly) tick.setMinutes(0, 0, 0);
+  else tick.setHours(0, 0, 0, 0);
+  const advance = (count: number) =>
+    hourly ? tick.setHours(tick.getHours() + count) : tick.setDate(tick.getDate() + count);
+  if (tick.getTime() < start) advance(1);
+  const ticks: { at: number; label: string }[] = [];
+  // A label at the very end would run past the chart.
+  while (tick.getTime() < end - length * 0.03) {
+    ticks.push({
+      at: tick.getTime(),
+      label: hourly
+        ? tick.toLocaleTimeString([], { hour: "numeric" })
+        : tick.toLocaleDateString(
+            [],
+            weekly ? { month: "short", day: "numeric" } : { weekday: "short" },
+          ),
+    });
+    advance(hourly ? 2 : weekly ? 7 : 1);
   }
   return ticks;
 }

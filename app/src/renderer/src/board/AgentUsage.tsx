@@ -166,6 +166,7 @@ export function AgentUsage({
       >
         {open && (
           <UsageGlance
+            selected={provider}
             onOpenDetails={() => {
               popover.current?.hidePopover();
               onOpenDetails();

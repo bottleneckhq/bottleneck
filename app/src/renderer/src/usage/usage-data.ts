@@ -96,23 +96,34 @@ export function largestHalf(
   return null;
 }
 
-export interface DayUsage extends UsageTotal {
-  day: number;
+/** Use in one of a report's periods: an hour or a day. */
+export interface PeriodUsage extends UsageTotal {
+  start: number;
+}
+
+/** One agent's use in each of a report's periods, oldest first. */
+export function usageByPeriod(report: UsageReport | null, provider: AgentProvider): PeriodUsage[] {
+  if (!report) return [];
+  const rows = groupBy(
+    report.usage.filter((row) => row.provider === provider),
+    (row) => row.period,
+  );
+  return report.periods.map((start) => ({ start, ...sumUsage(rows.get(start) ?? []) }));
 }
 
 /**
  * How use built up from `startsAt` to `now`, ending at `usedPercent`. Limits report only the
- * current share, so each day's part of the use gives the line its shape. A day that the start
- * falls in counts by the time after it. Null when no use was recorded.
+ * current share, so each period's part of the use gives the line its shape. A period that the
+ * start falls in counts by the time after it. Null when no use was recorded.
  */
 export function usageCurve(
-  days: readonly { start: number; value: number }[],
+  periods: readonly { start: number; value: number }[],
   startsAt: number,
   now: number,
   usedPercent: number,
 ): { at: number; percent: number }[] | null {
-  const parts = days.flatMap(({ start, value }, index) => {
-    const end = Math.min(days[index + 1]?.start ?? now, now);
+  const parts = periods.flatMap(({ start, value }, index) => {
+    const end = Math.min(periods[index + 1]?.start ?? now, now);
     const from = Math.max(start, startsAt);
     return end > from ? [{ at: end, value: (value * (end - from)) / (end - start) }] : [];
   });
@@ -160,3 +171,10 @@ export function formatShare(value: number, whole: number): string {
 
 export const formatDay = (day: number): string =>
   new Date(day).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+
+/** An hour as "Fri 11 AM–12 PM". */
+export function formatHour(hour: number): string {
+  const time = (at: number) => new Date(at).toLocaleTimeString([], { hour: "numeric" });
+  const day = new Date(hour).toLocaleDateString([], { weekday: "short" });
+  return `${day} ${time(hour)}–${time(hour + 60 * 60 * 1000)}`;
+}
