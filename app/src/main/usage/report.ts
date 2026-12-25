@@ -1,5 +1,5 @@
 import type { operations } from "#api";
-import type { AgentProvider } from "#schema";
+import type { AgentProvider, Run, Task } from "#schema";
 import type { z } from "zod";
 
 import type { ModelPrices, Price, Rates } from "./prices.js";
@@ -49,12 +49,28 @@ export function entryCost(entry: UsageEntry, price: Price): Cost {
   };
 }
 
+const sessionKey = (provider: AgentProvider, session: string) => `${provider}\n${session}`;
+
+/** The task each recorded session belongs to. `runs` are oldest first, and the newest run wins. */
+export function sessionTasks(
+  runs: readonly Pick<Run, "provider" | "sessionId" | "taskId">[],
+  tasks: readonly Pick<Task, "id">[],
+): Map<string, string> {
+  const listed = new Set(tasks.map((task) => task.id));
+  return new Map(
+    runs.flatMap(({ provider, sessionId, taskId }) =>
+      sessionId && listed.has(taskId) ? [[sessionKey(provider, sessionId), taskId]] : [],
+    ),
+  );
+}
+
 export interface UsageReports {
   report: (input: { range: UsageRange }) => Promise<UsageReport>;
 }
 
 export function createUsageReports(
   prices: ModelPrices,
+  readTasks: () => Map<string, string>,
   readSessions: (since: number) => Promise<SessionUsage> = createSessionReader(),
   now: () => number = Date.now,
 ): UsageReports {
@@ -66,6 +82,7 @@ export function createUsageReports(
         readSessions(periods[0]!),
         prices.get(),
       ]);
+      const tasks = readTasks();
       const sessions = new Map<AgentProvider, Set<string>>();
       const usage = new Map<string, UsageReport["usage"][number]>();
       for (const entry of entries) {
@@ -78,8 +95,9 @@ export function createUsageReports(
 
         const price = lookup.find(entry.vendor, model);
         const cost = price && entryCost(entry, price);
+        const taskId = tasks.get(sessionKey(provider, entry.session)) ?? null;
         // OpenCode can run one model through several vendors, whose prices differ.
-        const key = `${period}\n${provider}\n${entry.vendor}\n${model}`;
+        const key = [period, provider, entry.vendor, model, taskId].join("\n");
         const total = usage.get(key);
         if (!total) {
           const { input, cacheRead, cacheWrite, output } = entry;
@@ -87,6 +105,7 @@ export function createUsageReports(
             period,
             provider,
             model,
+            taskId,
             tokens: { input, cacheRead, cacheWrite, output },
             cost,
           });

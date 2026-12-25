@@ -214,6 +214,8 @@ export const operations = {
           period: z.number().int().nonnegative(),
           provider: agentProviderSchema,
           model: z.string().min(1),
+          /** The listed task a run of this session belongs to, or null when there is none. */
+          taskId: uuidV7Schema.nullable(),
           tokens: usageTokens,
           /** Null when the model has no known price. */
           cost: z

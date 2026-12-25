@@ -103,7 +103,7 @@ test("reuses a pending check and shows the last report on remount before refresh
   vi.mocked(api.call).mockReturnValueOnce(initial.promise).mockReturnValueOnce(refresh.promise);
 
   function render(provider: "antigravity" | "codex" = "antigravity") {
-    return renderToStaticMarkup(createElement(AgentUsage, { provider, onOpen: () => {} }));
+    return renderToStaticMarkup(createElement(AgentUsage, { provider, onOpenDetails: () => {} }));
   }
   function startCheck() {
     return vi.mocked(useEffect).mock.lastCall![0]();

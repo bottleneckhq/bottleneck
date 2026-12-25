@@ -1,75 +1,91 @@
+import type { Project, Task } from "#schema";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
 
 import {
-  axisTicks,
   formatCost,
   formatShare,
   formatTokens,
-  smoothPath,
-  summarizeUsage,
+  largestHalf,
+  pastDays,
+  sumUsage,
+  usageByModel,
+  usageByTask,
   type UsageReport,
 } from "./usage-data";
-import { UsageDetails } from "./UsageDialog";
+import { UsageTimeline } from "./UsageTimeline";
+import { UsageWork } from "./UsageWork";
 
 vi.mock("../api", () => ({ api: { call: vi.fn() } }));
 
-const days = [21, 22, 23].map((day) => new Date(2026, 11, day).getTime());
+const now = new Date(2026, 11, 23, 12).getTime();
+const days = pastDays(3, now);
 const row = (
   period: number,
   provider: "claude" | "codex",
   model: string,
   output: number,
   cost: number | null,
+  taskId: string | null = null,
 ): UsageReport["usage"][number] => ({
   period,
   provider,
   model,
+  taskId,
   tokens: { input: 0, cacheRead: 0, cacheWrite: 0, output },
   cost:
     cost === null ? null : { input: 0, cacheRead: 0, cacheWrite: 0, output: cost, cacheSavings: 1 },
 });
 const report: UsageReport = {
-  range: "7d",
-  checkedAt: 1,
+  range: "30d",
+  checkedAt: now,
   periods: days,
   sessions: [
     { provider: "claude", count: 1 },
     { provider: "codex", count: 4 },
   ],
   usage: [
-    row(days[0]!, "claude", "claude-opus-5-6", 100, 30),
-    row(days[2]!, "claude", "claude-opus-5-6", 100, 45),
-    row(days[2]!, "codex", "gpt-6.2-sol", 700, 25),
-    row(days[2]!, "codex", "codex-auto-review", 100, null),
+    row(days[0]!, "claude", "claude-opus-5-6", 100, 30, "one"),
+    row(days[2]!, "claude", "claude-opus-5-6", 100, 45, "two"),
+    row(days[2]!, "codex", "gpt-6.2-sol", 700, 10, "one"),
+    row(days[2]!, "codex", "codex-auto-review", 100, null, "archived"),
+    row(days[2]!, "codex", "gpt-6.2-sol", 100, 15),
   ],
   unreadable: [],
   prices: { source: "models.dev", updatedAt: 1 },
 };
+const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 
-test("orders agents and models by the metric shown and fills quiet days with zero", () => {
-  const cost = summarizeUsage(report, null, "cost");
-  expect(cost.total).toMatchObject({ costTotal: 100, tokenCount: 1000, unpricedTokens: 100 });
-  expect(cost.sessions).toBe(5);
-  expect(cost.providers.map(({ provider, series }) => [provider, series])).toEqual([
-    ["claude", [30, 0, 45]],
-    ["codex", [0, 0, 25]],
+test("totals usage and keeps unpriced tokens out of the cost", () => {
+  expect(sumUsage(report.usage)).toMatchObject({
+    cost: 100,
+    tokenCount: 1100,
+    unpricedTokens: 100,
+  });
+  expect(sumUsage([report.usage[3]!]).cost).toBeNull();
+  expect(usageByModel(report.usage, "cost").map(({ model }) => model)).toEqual([
+    "claude-opus-5-6",
+    "gpt-6.2-sol",
+    "codex-auto-review",
   ]);
-  const tokens = summarizeUsage(report, null, "tokens");
-  expect(tokens.providers.map(({ provider }) => provider)).toEqual(["codex", "claude"]);
-  expect(tokens.models.map(({ model }) => model)[0]).toBe("gpt-6.2-sol");
-  expect(tokens.periods.map(({ period }) => period)).toEqual([days[2], days[0]]);
+  expect(usageByModel(report.usage, "tokens")[0]!.model).toBe("gpt-6.2-sol");
 });
 
-test("limits every figure to the chosen agent", () => {
-  const { total, sessions, models } = summarizeUsage(report, "codex", "cost");
-  expect(total.costTotal).toBe(25);
-  expect(sessions).toBe(4);
-  expect(models.map(({ model, costTotal }) => [model, costTotal])).toEqual([
-    ["gpt-6.2-sol", 25],
-    ["codex-auto-review", null],
+test("groups usage by listed task and keeps the rest together", () => {
+  const { tasks, unlinked } = usageByTask(report.usage, "cost", (id) => id !== "archived");
+  expect(tasks.map(({ taskId, cost }) => [taskId, cost])).toEqual([
+    ["two", 45],
+    ["one", 40],
   ]);
+  expect(tasks[1]!.models.map(({ provider }) => provider)).toEqual(["claude", "codex"]);
+  expect(unlinked).toMatchObject({ cost: 15, tokenCount: 200 });
+});
+
+test("finds the fewest tasks that reach half of the whole", () => {
+  expect(largestHalf([45, 40, 5], 100)).toEqual({ count: 2, sum: 85 });
+  expect(largestHalf([20, 10], 100)).toBeNull();
+  expect(largestHalf([0], 0)).toBeNull();
 });
 
 test("formats figures compactly without rounding small ones to nothing", () => {
@@ -81,42 +97,63 @@ test("formats figures compactly without rounding small ones to nothing", () => {
   ]);
   expect([1422.894, 0.002, 0, null].map(formatCost)).toEqual(["$1,422.89", "<$0.01", "$0.00", "—"]);
   expect([formatShare(1, 5000), formatShare(3, 4), formatShare(0, 0)]).toEqual([
-    "<0.1%",
-    "75.0%",
-    "0.0%",
+    "<1%",
+    "75%",
+    "0%",
   ]);
 });
 
-test("picks round axis values that cover the data", () => {
-  expect(axisTicks(55)).toEqual([0, 20, 40, 60]);
-  expect(axisTicks(0)).toEqual([0]);
-  expect(axisTicks(0.03).at(-1)).toBeGreaterThanOrEqual(0.03);
+test("shows each task's use, and names what has no task", () => {
+  const task = (id: string, title: string, projectId: string) =>
+    ({ id, title, projectId, status: "done" }) as Task;
+  const render = (usage: UsageReport["usage"]) =>
+    text(
+      renderToStaticMarkup(
+        createElement(UsageWork, {
+          report: { ...report, usage },
+          tasks: [task("one", "Fix the parser", "a"), task("two", "Add search", "b")],
+          projects: [
+            { id: "a", name: "Alpha" },
+            { id: "b", name: "Beta" },
+          ] as Project[],
+          metric: "cost",
+          onOpenTask: () => {},
+        }),
+      ),
+    );
+  const html = render(report.usage);
+  expect(html).toContain("used $100.00 . The top 2 tasks made up 85% of it.");
+  expect(html.indexOf("Add search")).toBeLessThan(html.indexOf("Fix the parser"));
+  expect(html).toMatch(/Sessions with no task .*\$15\.00/);
+  expect(render(report.usage.slice(3))).toContain("Tasks on your board made up 0% of it.");
+  expect(render([])).toContain("No usage recorded");
 });
 
-test("curves between points without passing them", () => {
-  const path = smoothPath([
-    [0, 200],
-    [10, 200],
-    [20, 0],
-    [30, 200],
-  ]);
-  // Flat stretches and peaks have level tangents, so control points stay within the data.
-  const ys = [...path.matchAll(/,(-?[\d.]+)/g)].map((match) => Number(match[1]));
-  expect(Math.min(...ys)).toBe(0);
-  expect(Math.max(...ys)).toBe(200);
-  expect(smoothPath([])).toBe("");
-});
-
-test("shows totals, agents, and what the estimate leaves out", () => {
-  const render = (value: UsageReport, provider: "codex" | "opencode" | null = null) =>
+test("shows past use beside limits, for agents that have either", () => {
+  const html = text(
     renderToStaticMarkup(
-      createElement(UsageDetails, { report: value, provider, metric: "cost" }),
-    ).replace(/<[^>]+>/g, " ");
-  const text = render(report);
-  expect(text).toContain("$100.00");
-  expect(text).toContain("5 sessions");
-  expect(text).toContain("75.0% of cost");
-  expect(text).toContain("100 tokens have no known price");
-  expect(render(report, "opencode")).toContain("No usage recorded");
-  expect(render({ ...report, unreadable: ["opencode"] })).toContain("Could not read OpenCode");
+      createElement(UsageTimeline, {
+        report,
+        limitReports: {
+          grok: "failed",
+          antigravity: {
+            provider: "antigravity",
+            checkedAt: now,
+            observedAt: now,
+            primary: null,
+            weekly: { usedPercent: 80, resetsAt: now + 3 * 24 * 60 * 60 * 1000 },
+            detail: "",
+          },
+        },
+        metric: "cost",
+        now,
+      }),
+    ),
+  );
+  expect(html).toContain("Antigravity runs out");
+  expect(html).toContain("20% left");
+  expect(html).toContain("No current limit from Grok");
+  expect(html).toContain("Checking OpenCode…");
+  expect(html).toContain("Claude Checking limit…");
+  expect(html).toContain("$100.00 · 1.1K tokens");
 });

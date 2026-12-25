@@ -170,6 +170,7 @@ const examples = {
           period: 1,
           provider: "claude",
           model: "claude-opus-5-6",
+          taskId: id,
           tokens: { input: 1, cacheRead: 2, cacheWrite: 3, output: 4 },
           cost: null,
         },

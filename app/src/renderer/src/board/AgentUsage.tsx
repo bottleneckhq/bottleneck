@@ -1,45 +1,24 @@
-import type { operations } from "#api";
 import type { AgentProvider } from "#schema";
-import { useEffect, useState } from "react";
-import type { z } from "zod";
+import { useEffect, useId, useRef, useState } from "react";
 
-import { api } from "../api";
 import styles from "../App.module.css";
+import { dayMs, lastUsage, loadUsage, usageLevel, type Usage } from "../usage/usage-limits";
+import usageStyles from "../usage/Usage.module.css";
+import { UsageGlance } from "../usage/UsageGlance";
 import { providerLabels } from "./task-display";
+import { useCloseOnFrameFocus } from "./use-close-on-frame-focus";
 
-export type Usage = z.infer<(typeof operations)["agents.usage"]["output"]>;
-const cachedUsage = new Map<AgentProvider, Usage>();
-const pendingUsage = new Map<AgentProvider, Promise<Usage>>();
-const dayMs = 24 * 60 * 60 * 1000;
 const onDemandProviders = new Set<AgentProvider>(["antigravity"]);
 const openHint = "Click for usage details";
-
-export const usageLevel = (usedPercent: number): "high" | "warning" | "normal" =>
-  usedPercent >= 90 ? "high" : usedPercent >= 70 ? "warning" : "normal";
 const levelStyles = {
   high: styles.usageHigh,
   warning: styles.usageWarning,
   normal: styles.usageNormal,
 };
 
-export function loadUsage(provider: AgentProvider): Promise<Usage> {
-  const pending = pendingUsage.get(provider);
-  if (pending) return pending;
-  const request = api
-    .call("agents.usage", { provider })
-    .then((usage) => {
-      cachedUsage.set(provider, usage);
-      return usage;
-    })
-    .finally(() => {
-      pendingUsage.delete(provider);
-    });
-  pendingUsage.set(provider, request);
-  return request;
-}
-
 function resetText(resetsAt: number, weekly: boolean) {
-  const date = new Date(resetsAt);
+  // Reports often end a window one second before the hour.
+  const date = new Date(Math.round(resetsAt / 60_000) * 60_000);
   // Monthly allowances use this window, so a later reset shows its date.
   if (!weekly && date.getTime() - Date.now() > dayMs) {
     return date.toLocaleString([], {
@@ -89,9 +68,19 @@ export function UsageDisplay({ usage }: { usage: Usage }) {
   );
 }
 
-/** The selected agent's account quota. A click refreshes it and opens the usage window. */
-export function AgentUsage({ provider, onOpen }: { provider: AgentProvider; onOpen: () => void }) {
-  const [usage, setUsage] = useState(() => cachedUsage.get(provider));
+/** The selected agent's account quota. A click refreshes it and shows what every agent has left. */
+export function AgentUsage({
+  provider,
+  onOpenDetails,
+}: {
+  provider: AgentProvider;
+  onOpenDetails: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const popover = useRef<HTMLDivElement>(null);
+  const popoverId = useId();
+  useCloseOnFrameFocus(popover, open);
+  const [usage, setUsage] = useState(() => lastUsage(provider));
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -132,28 +121,58 @@ export function AgentUsage({ provider, onOpen }: { provider: AgentProvider; onOp
   }, [provider, revision]);
   const current = usage?.provider === provider ? usage : null;
   return (
-    <button
-      type="button"
-      className={styles.agentUsageButton}
-      aria-haspopup="dialog"
-      aria-description={`Open usage details. ${providerLabels[provider]} account usage is shown.`}
-      title={openHint}
-      onClick={() => {
-        if (!loading) setRevision((value) => value + 1);
-        onOpen();
+    <div
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || !open || event.nativeEvent.isComposing) return;
+        // Only the popover closes, not the page under it.
+        event.preventDefault();
+        popover.current?.hidePopover();
       }}
     >
-      {current ? (
-        <UsageDisplay usage={current} />
-      ) : (
-        <span
-          className={styles.agentUsage}
-          role="status"
-          title={failed ? `Could not read agent usage.\n${openHint}` : undefined}
-        >
-          {loading ? "Checking usage…" : "Usage unavailable"}
-        </span>
-      )}
-    </button>
+      <button
+        type="button"
+        className={styles.agentUsageButton}
+        popoverTarget={popoverId}
+        aria-haspopup="dialog"
+        aria-description={`Show what each agent has left. ${providerLabels[provider]} account usage is shown.`}
+        title={openHint}
+        onClick={() => {
+          if (!open && !loading) setRevision((value) => value + 1);
+        }}
+      >
+        {current ? (
+          <UsageDisplay usage={current} />
+        ) : (
+          <span
+            className={styles.agentUsage}
+            role="status"
+            title={failed ? `Could not read agent usage.\n${openHint}` : undefined}
+          >
+            {loading ? "Checking usage…" : "Usage unavailable"}
+          </span>
+        )}
+      </button>
+      <div
+        ref={popover}
+        id={popoverId}
+        popover="auto"
+        role="dialog"
+        aria-label="Usage"
+        // Focusable so Escape still reaches it after a click on its background.
+        tabIndex={-1}
+        className={`${styles.agentMenu} ${usageStyles.glance}`}
+        // Before the toggle, so the content is there when the popover first shows.
+        onBeforeToggle={(event) => setOpen(event.newState === "open")}
+      >
+        {open && (
+          <UsageGlance
+            onOpenDetails={() => {
+              popover.current?.hidePopover();
+              onOpenDetails();
+            }}
+          />
+        )}
+      </div>
+    </div>
   );
 }

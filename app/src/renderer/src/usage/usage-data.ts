@@ -4,127 +4,107 @@ import type { z } from "zod";
 
 export type UsageReport = z.infer<(typeof operations)["usage.report"]["output"]>;
 export type UsageRange = UsageReport["range"];
-/** What the chart, shares, and order go by. */
+export type UsageRow = UsageReport["usage"][number];
+/** What bars, shares, and order go by. */
 export type UsageMetric = "cost" | "tokens";
 
-export const usageTypes = ["input", "cacheRead", "cacheWrite", "output"] as const;
-export type UsageType = (typeof usageTypes)[number];
-type ByType = Record<UsageType, number>;
-
 export interface UsageTotal {
-  /** Tokens of each type, and in all. */
-  tokens: ByType;
   tokenCount: number;
+  /** Input read from the cache, which costs far less. */
+  cachedTokens: number;
   /** Null when none of the usage has a known price. */
-  cost: ByType | null;
-  costTotal: number | null;
-  cacheSavings: number;
+  cost: number | null;
   /** Tokens left out of the cost because their model has no known price. */
   unpricedTokens: number;
 }
-
-export interface UsageGroup extends UsageTotal {
+export interface ModelUsage extends UsageTotal {
   key: string;
-}
-export interface ProviderUsage extends UsageGroup {
-  provider: AgentProvider;
-  sessions: number;
-  /** The metric in each of the report's periods. */
-  series: number[];
-}
-export interface ModelUsage extends UsageGroup {
   provider: AgentProvider;
   model: string;
 }
-export interface PeriodUsage extends UsageGroup {
-  period: number;
+export interface TaskUsage extends UsageTotal {
+  taskId: string;
+  models: ModelUsage[];
 }
 
-type Row = UsageReport["usage"][number];
-const sum = (values: ByType) => usageTypes.reduce((total, type) => total + values[type], 0);
-const noUsage = (): ByType => ({ input: 0, cacheRead: 0, cacheWrite: 0, output: 0 });
-
-function total(rows: readonly Row[]): UsageTotal {
-  const tokens = noUsage();
-  const cost = noUsage();
-  let priced = false;
-  let cacheSavings = 0;
-  let unpricedTokens = 0;
-  for (const row of rows) {
-    for (const type of usageTypes) {
-      tokens[type] += row.tokens[type];
-      cost[type] += row.cost?.[type] ?? 0;
-    }
-    if (row.cost) {
-      priced = true;
-      cacheSavings += row.cost.cacheSavings;
-    } else unpricedTokens += sum(row.tokens);
+export function sumUsage(rows: readonly UsageRow[]): UsageTotal {
+  const total: UsageTotal = { tokenCount: 0, cachedTokens: 0, cost: null, unpricedTokens: 0 };
+  for (const { tokens, cost } of rows) {
+    const count = tokens.input + tokens.cacheRead + tokens.cacheWrite + tokens.output;
+    total.tokenCount += count;
+    total.cachedTokens += tokens.cacheRead;
+    if (cost)
+      total.cost = (total.cost ?? 0) + cost.input + cost.cacheRead + cost.cacheWrite + cost.output;
+    else total.unpricedTokens += count;
   }
-  return {
-    tokens,
-    tokenCount: sum(tokens),
-    cost: priced ? cost : null,
-    costTotal: priced ? sum(cost) : null,
-    cacheSavings,
-    unpricedTokens,
-  };
+  return total;
 }
 
 export const metricValue = (usage: UsageTotal, metric: UsageMetric): number =>
-  metric === "tokens" ? usage.tokenCount : (usage.costTotal ?? 0);
+  metric === "tokens" ? usage.tokenCount : (usage.cost ?? 0);
 
-function group<K>(rows: readonly Row[], keyOf: (row: Row) => K): Map<K, Row[]> {
-  const groups = new Map<K, Row[]>();
-  for (const row of rows) {
-    const key = keyOf(row);
+/** Largest first, with unpriced usage ordered by its tokens. */
+export const byMetric = (metric: UsageMetric) => (a: UsageTotal, b: UsageTotal) =>
+  metricValue(b, metric) - metricValue(a, metric) || b.tokenCount - a.tokenCount;
+
+export function groupBy<T, K>(items: readonly T[], keyOf: (item: T) => K): Map<K, T[]> {
+  const groups = new Map<K, T[]>();
+  for (const item of items) {
+    const key = keyOf(item);
     const members = groups.get(key);
-    if (members) members.push(row);
-    else groups.set(key, [row]);
+    if (members) members.push(item);
+    else groups.set(key, [item]);
   }
   return groups;
 }
 
-/** Totals a report for one agent, or for all of them when `provider` is null. */
-export function summarizeUsage(
-  report: UsageReport,
-  provider: AgentProvider | null,
-  metric: UsageMetric,
-) {
-  const rows = report.usage.filter((row) => !provider || row.provider === provider);
-  const largestFirst = (a: UsageTotal, b: UsageTotal) =>
-    metricValue(b, metric) - metricValue(a, metric) || b.tokenCount - a.tokenCount;
-  const sessionCounts = new Map(report.sessions.map((item) => [item.provider, item.count]));
-
-  const providers = [...group(rows, (row) => row.provider)]
-    .map(([key, members]): ProviderUsage => {
-      const periods = group(members, (row) => row.period);
-      return {
-        ...total(members),
-        key,
-        provider: key,
-        sessions: sessionCounts.get(key) ?? 0,
-        series: report.periods.map((period) =>
-          metricValue(total(periods.get(period) ?? []), metric),
-        ),
-      };
-    })
-    .sort(largestFirst);
-  const models = [...group(rows, (row) => `${row.provider}:${row.model}`)]
+export function usageByModel(rows: readonly UsageRow[], metric: UsageMetric): ModelUsage[] {
+  return [...groupBy(rows, (row) => `${row.provider}:${row.model}`)]
     .map(([key, members]): ModelUsage => {
       const { provider, model } = members[0]!;
-      return { ...total(members), key, provider, model };
+      return { ...sumUsage(members), key, provider, model };
     })
-    .sort(largestFirst);
-  const periods = [...group(rows, (row) => row.period)]
-    .map(([period, members]): PeriodUsage => ({ ...total(members), key: String(period), period }))
-    .sort((a, b) => b.period - a.period);
-  return {
-    total: total(rows),
-    sessions: providers.reduce((count, item) => count + item.sessions, 0),
-    providers,
-    models,
-    periods,
-  };
+    .sort(byMetric(metric));
+}
+
+/** Usage of each task `isListed` knows, and of everything else together. */
+export function usageByTask(
+  rows: readonly UsageRow[],
+  metric: UsageMetric,
+  isListed: (taskId: string) => boolean,
+): { tasks: TaskUsage[]; unlinked: UsageTotal } {
+  const groups = groupBy(rows, ({ taskId }) => (taskId && isListed(taskId) ? taskId : null));
+  const unlinked = sumUsage(groups.get(null) ?? []);
+  const tasks = [...groups]
+    .flatMap(([taskId, members]) =>
+      taskId ? [{ ...sumUsage(members), taskId, models: usageByModel(members, metric) }] : [],
+    )
+    .sort(byMetric(metric));
+  return { tasks, unlinked };
+}
+
+/** The fewest of the largest values that reach half of the whole, or null if they never do. */
+export function largestHalf(
+  values: readonly number[],
+  whole: number,
+): { count: number; sum: number } | null {
+  let sum = 0;
+  for (const [index, value] of values.entries()) {
+    sum += value;
+    if (whole > 0 && sum >= whole / 2) return { count: index + 1, sum };
+  }
+  return null;
+}
+
+/** The start of each of the last `count` local days, ending with today. */
+export function pastDays(count: number, now: number): number[] {
+  return Array.from({ length: count }, (_, index) => {
+    const day = new Date(now);
+    day.setHours(0, 0, 0, 0);
+    // By calendar day, since a day can be 23 or 25 hours long.
+    day.setDate(day.getDate() - (count - 1 - index));
+    return day.getTime();
+  });
 }
 
 const compact = new Intl.NumberFormat("en-US", {
@@ -138,62 +118,13 @@ export function formatCost(value: number | null): string {
   if (value === null) return "—";
   return value > 0 && value < 0.01 ? "<$0.01" : dollars.format(value);
 }
-export const formatMetric = (value: number, metric: UsageMetric): string =>
-  metric === "tokens" ? formatTokens(value) : formatCost(value);
+export const formatUsage = (usage: UsageTotal, metric: UsageMetric): string =>
+  metric === "tokens" ? formatTokens(usage.tokenCount) : formatCost(usage.cost);
 
 export function formatShare(value: number, whole: number): string {
   const share = whole > 0 ? (value / whole) * 100 : 0;
-  return share > 0 && share < 0.1 ? "<0.1%" : `${share.toFixed(1)}%`;
+  return share > 0 && share < 1 ? "<1%" : `${Math.round(share)}%`;
 }
 
-export function formatPeriod(period: number, range: UsageRange, long = false): string {
-  const date = new Date(period);
-  if (range === "24h")
-    return date.toLocaleString([], {
-      ...(long ? { weekday: "short" } : {}),
-      hour: "numeric",
-      minute: "2-digit",
-    });
-  return date.toLocaleDateString([], {
-    ...(long ? { weekday: "short" } : {}),
-    month: "short",
-    day: "numeric",
-  });
-}
-
-/** Evenly spaced round values from zero to at least `max`. */
-export function axisTicks(max: number): number[] {
-  if (!(max > 0)) return [0];
-  const rough = max / 4;
-  const magnitude = 10 ** Math.floor(Math.log10(rough));
-  const step = [1, 2, 5, 10].map((unit) => unit * magnitude).find((value) => value >= rough)!;
-  return Array.from({ length: Math.ceil(max / step) + 1 }, (_, index) => index * step);
-}
-
-/**
- * An SVG path through every point, curved but never past the values on either side, so a
- * quiet day is not drawn below zero. Uses monotone cubic interpolation (Fritsch–Carlson).
- */
-export function smoothPath(points: readonly (readonly [x: number, y: number])[]): string {
-  const [first] = points;
-  if (!first) return "";
-  const slopes = points.slice(1).map(([x, y], index) => {
-    const [fromX, fromY] = points[index]!;
-    return (y - fromY) / (x - fromX);
-  });
-  const tangents = points.map((_, index) => {
-    const before = slopes[index - 1];
-    const after = slopes[index];
-    if (before === undefined || after === undefined) return before ?? after ?? 0;
-    return before * after <= 0 ? 0 : (2 * before * after) / (before + after);
-  });
-  const round = (value: number) => Number(value.toFixed(2));
-  let path = `M${round(first[0])},${round(first[1])}`;
-  for (let index = 1; index < points.length; index++) {
-    const [fromX, fromY] = points[index - 1]!;
-    const [x, y] = points[index]!;
-    const third = (x - fromX) / 3;
-    path += `C${round(fromX + third)},${round(fromY + tangents[index - 1]! * third)} ${round(x - third)},${round(y - tangents[index]! * third)} ${round(x)},${round(y)}`;
-  }
-  return path;
-}
+export const formatDay = (day: number): string =>
+  new Date(day).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });

@@ -157,10 +157,11 @@ task in the same transaction. The original prompt can have up to 10 images total
 choices.
 `agents.usage` provides account quota reports when available, with null windows
 and detail otherwise. Run token/cost usage is separate.
-`usage.report({ range })` totals tokens and estimated cost by period, agent, and model
+`usage.report({ range })` totals tokens and estimated cost by period, agent, model, and task
 from the Claude Code, Codex, and OpenCode session logs on this device, including
 sessions started outside Bottleneck. A null `cost` means the model has no known
-price.
+price. `taskId` is the task whose run recorded the session. It is null for sessions
+without a run, and for tasks `tasks.list` leaves out: archived tasks and Bot chats.
 
 Mod calls additionally enforce enabled state and manifest-declared operations.
 Their `settings.*` calls are restricted to app scope and rewritten by main to

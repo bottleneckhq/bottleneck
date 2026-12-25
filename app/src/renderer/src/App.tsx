@@ -489,7 +489,7 @@ export function App() {
             <AgentUsage
               key={board.defaults.provider}
               provider={board.defaults.provider}
-              onOpen={() => setModal("usage")}
+              onOpenDetails={() => setModal("usage")}
             />
           </div>
           <nav className={styles.viewNav} aria-label="Workspace views">
@@ -854,7 +854,17 @@ export function App() {
             }}
           />
         )}
-        {modal === "usage" && <UsageDialog onClose={() => setModal(null)} />}
+        {modal === "usage" && (
+          <UsageDialog
+            tasks={board.tasks}
+            projects={board.projects}
+            onOpenTask={(id) => {
+              setModal(null);
+              selectTask(id);
+            }}
+            onClose={() => setModal(null)}
+          />
+        )}
         {modal === "settings" && (
           <SettingsDialog
             board={board}

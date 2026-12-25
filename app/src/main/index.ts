@@ -10,7 +10,7 @@ import { migrate } from "./db/migrate.js";
 import { migrations } from "./db/migrations/index.js";
 import { createHandlers } from "./handlers.js";
 import { createModelPrices } from "./usage/prices.js";
-import { createUsageReports } from "./usage/report.js";
+import { createUsageReports, sessionTasks } from "./usage/report.js";
 import { registerIpc } from "./ipc/register.js";
 import { getOrCreateDeviceId } from "./repositories/meta.js";
 import { createEventsRepository } from "./repositories/events.js";
@@ -235,7 +235,12 @@ async function start(): Promise<void> {
     workspaces,
     epics: createEpicsService(tasks),
     conversations: createConversationsService(db, tasks, replies),
-    usageReports: createUsageReports(createModelPrices(join(userData, "model-prices.json"))),
+    usageReports: createUsageReports(createModelPrices(join(userData, "model-prices.json")), () =>
+      sessionTasks(
+        execution.runs.list(),
+        tasks.list({}).filter((task) => !task.conversation),
+      ),
+    ),
     async confirmMerge(details) {
       const window = BrowserWindow.getAllWindows()[0];
       if (!window || window.isDestroyed() || !window.isVisible()) return null;
