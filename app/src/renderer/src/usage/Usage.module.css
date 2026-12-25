@@ -317,10 +317,6 @@
   border-top: 1px solid var(--border);
 }
 
-.gridline[data-limit] {
-  border-top: 1px dashed var(--text-faint);
-}
-
 .gridline span {
   position: absolute;
   right: calc(100% + 8px);

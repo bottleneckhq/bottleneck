@@ -17,6 +17,7 @@ import {
 } from "./usage-data";
 import { GlanceLimit } from "./UsageGlance";
 import { agentLimits } from "./usage-limits";
+import { UsageCycle } from "./UsageCycle";
 import { UsageTimeline } from "./UsageTimeline";
 import { UsageWork } from "./UsageWork";
 
@@ -154,7 +155,7 @@ test("charts each limit cycle, for agents that have a limit or recent use", () =
     ),
   );
   expect(html).toContain("Antigravity runs out");
-  expect(html).toContain("80% of week used");
+  expect(html).toContain("20% of week left");
   expect(html).toContain("No logs here, so the line is an average");
   expect(html).toContain("No current limit from Grok");
   expect(html).toContain("Checking OpenCode…");
@@ -192,4 +193,33 @@ test("shapes the line by each day's use and ends it at the reported share", () =
     { at: 2.5 * day, percent: 50 },
   ]);
   expect(usageCurve(values, day, 2 * day, 50)).toBeNull();
+});
+
+test("runs a limit down from full, and adds use up without a limit", () => {
+  const day = 24 * 60 * 60 * 1000;
+  const render = (limited: boolean) =>
+    renderToStaticMarkup(
+      createElement(UsageCycle, {
+        provider: "claude",
+        window: limited
+          ? {
+              kind: "week",
+              usedPercent: 80,
+              startsAt: now - 4 * day,
+              resetsAt: now + 3 * day,
+              runsOutAt: now + day,
+            }
+          : null,
+        startsAt: now - 4 * day,
+        days: [],
+        metric: "cost",
+        now,
+        chosenDay: null,
+        onChooseDay: () => {},
+      }),
+    );
+  // In the drawing, 0 is the top and 100 the bottom.
+  expect(render(true)).toMatch(/d="M0,0L571\.\d+,80"/);
+  expect(render(true)).toMatch(/d="M571\.\d+,80L714\.\d+,100"/);
+  expect(render(false)).toContain('d="M0,100L1000,0"');
 });

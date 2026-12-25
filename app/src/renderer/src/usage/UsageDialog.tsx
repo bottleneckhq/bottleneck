@@ -180,7 +180,7 @@ function UsageNote({ report, timeline }: { report: UsageReport; timeline: boolea
   return (
     <p className={styles.note}>
       {timeline &&
-        "Lines end at the share each agent reports. Their shape comes from daily use in the logs on this device, and forecasts assume the average pace so far. "}
+        "Lines end at what each agent reports is left. Their shape comes from daily use in the logs on this device, and forecasts assume the average pace so far. "}
       Usage comes from the Claude Code, Codex, and OpenCode session logs on this device. Costs are
       estimates at public API prices from{" "}
       {report.prices.source === "models.dev" ? "models.dev" : "Bottleneck's built-in list"} (

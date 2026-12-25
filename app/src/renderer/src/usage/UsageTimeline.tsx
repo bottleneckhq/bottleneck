@@ -34,7 +34,7 @@ import { limitDetail, MissingLimits } from "./UsageGlance";
 /** Days shown for an agent without a limit, and in the list of models. */
 const recentCount = 7;
 
-/** Each agent's use through its current limit cycle, and the models behind it. */
+/** What is left of each agent's limit through its current cycle, and the models that used it. */
 export function UsageTimeline({
   report,
   limitReports,
@@ -193,8 +193,10 @@ function LaneLabel({
           (window) =>
             window && (
               <span key={window.kind} className={styles.dim} title={describeWindow(window, now)}>
-                <b data-level={usageLevel(window.usedPercent)}>{Math.round(window.usedPercent)}%</b>{" "}
-                of {window.kind === "session" ? "5h" : window.kind} used
+                <b data-level={usageLevel(window.usedPercent)}>
+                  {Math.round(100 - window.usedPercent)}%
+                </b>{" "}
+                of {window.kind === "session" ? "5h" : window.kind} left
               </span>
             ),
         )}
