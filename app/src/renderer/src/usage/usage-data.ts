@@ -96,6 +96,38 @@ export function largestHalf(
   return null;
 }
 
+export interface DayUsage extends UsageTotal {
+  day: number;
+}
+
+/**
+ * How use built up from `startsAt` to `now`, ending at `usedPercent`. Limits report only the
+ * current share, so each day's part of the use gives the line its shape. A day that the start
+ * falls in counts by the time after it. Null when no use was recorded.
+ */
+export function usageCurve(
+  days: readonly { start: number; value: number }[],
+  startsAt: number,
+  now: number,
+  usedPercent: number,
+): { at: number; percent: number }[] | null {
+  const parts = days.flatMap(({ start, value }, index) => {
+    const end = Math.min(days[index + 1]?.start ?? now, now);
+    const from = Math.max(start, startsAt);
+    return end > from ? [{ at: end, value: (value * (end - from)) / (end - start) }] : [];
+  });
+  const total = parts.reduce((sum, part) => sum + part.value, 0);
+  if (total === 0) return null;
+  let sum = 0;
+  return [
+    { at: startsAt, percent: 0 },
+    ...parts.map(({ at, value }) => {
+      sum += value;
+      return { at, percent: (sum / total) * usedPercent };
+    }),
+  ];
+}
+
 /** The start of each of the last `count` local days, ending with today. */
 export function pastDays(count: number, now: number): number[] {
   return Array.from({ length: count }, (_, index) => {

@@ -1,5 +1,5 @@
 import { agentProviders, type AgentProvider } from "#schema";
-import { useState, type CSSProperties } from "react";
+import { useState } from "react";
 
 import { providerVisible, useAgentVisibility } from "../board/agent-visibility";
 import { ProviderMark } from "../board/icons";
@@ -10,7 +10,7 @@ import {
   formatShare,
   formatTokens,
   formatUsage,
-  metricValue,
+  groupBy,
   pastDays,
   sumUsage,
   usageByModel,
@@ -19,9 +19,7 @@ import {
 } from "./usage-data";
 import {
   agentLimits,
-  dayMs,
   describeWindow,
-  formatDuration,
   formatForecast,
   formatMoment,
   limitsVerdict,
@@ -30,14 +28,13 @@ import {
 } from "./usage-limits";
 import type { LimitReports } from "./use-usage";
 import styles from "./Usage.module.css";
+import { UsageCycle } from "./UsageCycle";
 import { limitDetail, MissingLimits } from "./UsageGlance";
 
-const pastCount = 14;
-const futureCount = 7;
-const nowShare = pastCount / (pastCount + futureCount);
-const percent = (share: number) => `${share * 100}%`;
+/** Days shown for an agent without a limit, and in the list of models. */
+const recentCount = 7;
 
-/** Past use and what is left of each agent's limit, on one axis that meets at this moment. */
+/** Each agent's use through its current limit cycle, and the models behind it. */
 export function UsageTimeline({
   report,
   limitReports,
@@ -52,29 +49,24 @@ export function UsageTimeline({
 }) {
   const visibility = useAgentVisibility();
   const [chosenDay, setChosenDay] = useState<number | null>(null);
-  const days = pastDays(pastCount, now);
-  const usage = (report?.usage ?? []).filter((row) => days.includes(row.period));
+  const usage = report?.usage ?? [];
+  const recentDays = pastDays(recentCount, now);
+  const recentUsage = usage.filter((row) => recentDays.includes(row.period));
   const rows = agentProviders.flatMap((provider) => {
     const limitReport = limitReports[provider];
     const limits = limitReport && limitReport !== "failed" ? agentLimits(limitReport, now) : null;
-    const own = usage.filter((row) => row.provider === provider);
-    if (!limits && own.length === 0) return [];
-    return [
-      {
-        provider,
-        limits,
-        days: days.map((day) => sumUsage(own.filter((row) => row.period === day))),
-      },
-    ];
+    if (!limits && !recentUsage.some((row) => row.provider === provider)) return [];
+    const own = groupBy(
+      usage.filter((row) => row.provider === provider),
+      (row) => row.period,
+    );
+    const days = (report?.periods ?? []).map((day) => ({ day, ...sumUsage(own.get(day) ?? []) }));
+    return [{ provider, limits, days }];
   });
-  const top = Math.max(
-    0,
-    ...rows.flatMap((row) => row.days.map((day) => metricValue(day, metric))),
-  );
   const allLimits = rows.flatMap(({ limits }) => limits ?? []);
   const verdict = limitsVerdict(allLimits, now);
-  const day = chosenDay !== null && days.includes(chosenDay) ? chosenDay : null;
-  const shownUsage = day === null ? usage : usage.filter((row) => row.period === day);
+  const day = chosenDay !== null && report?.periods.includes(chosenDay) ? chosenDay : null;
+  const shownUsage = day === null ? recentUsage : usage.filter((row) => row.period === day);
   const total = sumUsage(shownUsage);
 
   return (
@@ -97,86 +89,36 @@ export function UsageTimeline({
 
       {rows.length > 0 && (
         <div className={styles.lanes}>
-          <div className={styles.axis} aria-hidden="true">
-            {[0, 4, 8].map((index) => (
-              <span
-                key={index}
-                style={{ left: percent((index + 0.5) / (pastCount + futureCount)) }}
-              >
-                {new Date(days[index]!).toLocaleDateString([], { month: "short", day: "numeric" })}
-              </span>
-            ))}
-            <strong style={{ left: percent(nowShare) }}>now</strong>
-            {[2, 4, 6].map((ahead) => {
-              const midnight = new Date(days.at(-1)!);
-              midnight.setDate(midnight.getDate() + ahead);
-              return (
-                <span key={ahead} style={{ left: percent(position(midnight.getTime(), now)) }}>
-                  {midnight.toLocaleDateString([], { weekday: "short" })}
-                </span>
-              );
-            })}
-          </div>
-          {rows.map((row) => (
-            <div key={row.provider} className={styles.lane}>
-              <LaneLabel provider={row.provider} limits={row.limits} now={now} />
-              <div className={styles.track}>
-                <div className={styles.past} aria-hidden="true">
-                  {row.days.map((value, index) => (
-                    <i
-                      key={days[index]}
-                      data-chosen={days[index] === day ? "" : undefined}
-                      style={{ height: top > 0 ? percent(metricValue(value, metric) / top) : 0 }}
-                    />
-                  ))}
-                </div>
-                {report && row.days.every((value) => value.tokenCount === 0) && (
-                  <span className={styles.laneNote}>No use in the logs on this device</span>
-                )}
-                {row.limits ? (
-                  <Forecast limits={row.limits} now={now} />
-                ) : (
-                  <span
-                    className={styles.laneNote}
-                    style={{ left: `calc(${percent(nowShare)} + 8px)` }}
-                    title={limitDetail(limitReports[row.provider])}
-                  >
-                    {limitReports[row.provider] ? "No current limit" : "Checking limit…"}
-                  </span>
-                )}
-              </div>
+          {rows.map(({ provider, limits, days }) => (
+            <div key={provider} className={styles.lane}>
+              <LaneLabel
+                provider={provider}
+                limits={limits}
+                now={now}
+                note={
+                  !limits
+                    ? `${formatUsage(
+                        sumUsage(recentUsage.filter((row) => row.provider === provider)),
+                        metric,
+                      )} in ${recentCount} days. ${limitReports[provider] ? "No current limit" : "Checking limit…"}`
+                    : report && days.every((item) => item.tokenCount === 0)
+                      ? "No logs here, so the line is an average"
+                      : null
+                }
+                noteDetail={limits ? undefined : limitDetail(limitReports[provider])}
+              />
+              <UsageCycle
+                provider={provider}
+                window={limits?.main ?? null}
+                startsAt={limits?.main.startsAt ?? recentDays[0]!}
+                days={days}
+                metric={metric}
+                now={now}
+                chosenDay={day}
+                onChooseDay={(item) => setChosenDay(item === day ? null : item)}
+              />
             </div>
           ))}
-          <i className={styles.now} aria-hidden="true" />
-          {usage.length > 0 && (
-            <div className={styles.dayButtons} role="group" aria-label="Show one day">
-              {days.map((item, index) => {
-                const values = rows.flatMap(({ provider, days: own }) =>
-                  own[index]!.tokenCount > 0 ? [{ provider, value: own[index]! }] : [],
-                );
-                return (
-                  <button
-                    key={item}
-                    type="button"
-                    aria-pressed={item === day}
-                    aria-label={`${formatDay(item)}: ${values.map(({ provider, value }) => `${providerLabels[provider]} ${formatUsage(value, metric)}`).join(", ") || "no use"}`}
-                    onClick={() => setChosenDay(item === day ? null : item)}
-                  >
-                    <span className={styles.tooltip} data-side={index > 9 ? "left" : "right"}>
-                      <span className={styles.dim}>{formatDay(item)}</span>
-                      {values.map(({ provider, value }) => (
-                        <span key={provider} className={styles.provider}>
-                          <ProviderMark provider={provider} />
-                          <strong>{formatUsage(value, metric)}</strong>
-                        </span>
-                      ))}
-                      {values.length === 0 && <span>No use</span>}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
         </div>
       )}
 
@@ -184,7 +126,7 @@ export function UsageTimeline({
         <section className={styles.dayDetail} aria-live="polite">
           <div>
             <h3 className={styles.heading}>
-              {day === null ? `Past ${pastCount} days` : formatDay(day)}
+              {day === null ? `Past ${recentCount} days` : formatDay(day)}
             </h3>
             {total.tokenCount > 0 && (
               <p className={styles.dim}>
@@ -193,10 +135,10 @@ export function UsageTimeline({
             )}
             {day !== null ? (
               <button type="button" onClick={() => setChosenDay(null)}>
-                Show all {pastCount} days
+                Show all {recentCount} days
               </button>
             ) : (
-              usage.length > 0 && <p className={styles.faint}>Click a day to see it alone</p>
+              recentUsage.length > 0 && <p className={styles.faint}>Click a day to see it alone</p>
             )}
           </div>
           {total.tokenCount === 0 ? (
@@ -226,19 +168,20 @@ export function UsageTimeline({
   );
 }
 
-/** Where a time from now on falls in the track, from 0 to 1. */
-const position = (time: number, now: number) =>
-  nowShare + (1 - nowShare) * Math.min(1, Math.max(0, time - now) / (futureCount * dayMs));
-
 function LaneLabel({
   provider,
   limits,
   now,
+  note,
+  noteDetail,
 }: {
   provider: AgentProvider;
   limits: AgentLimits | null;
   now: number;
+  note: string | null;
+  noteDetail: string | undefined;
 }) {
+  const out = limits?.main.runsOutAt ?? null;
   return (
     <div className={styles.laneLabel}>
       <span className={styles.provider}>
@@ -251,53 +194,22 @@ function LaneLabel({
             window && (
               <span key={window.kind} className={styles.dim} title={describeWindow(window, now)}>
                 <b data-level={usageLevel(window.usedPercent)}>{Math.round(window.usedPercent)}%</b>{" "}
-                of {window.kind}
-                {window.kind === "session" ? `, to ${formatMoment(window.resetsAt, now)}` : " used"}
+                of {window.kind === "session" ? "5h" : window.kind} used
               </span>
             ),
         )}
-    </div>
-  );
-}
-
-/** How long the main limit lasts, any time without it, and its next window. */
-function Forecast({ limits: { main }, now }: { limits: AgentLimits; now: number }) {
-  const end = now + futureCount * dayMs;
-  const span = (from: number, to: number): CSSProperties => ({
-    left: percent(position(from, now)),
-    width: percent(position(to, now) - position(from, now)),
-  });
-  const out = main.runsOutAt;
-  const resets = formatMoment(main.resetsAt, now);
-  return (
-    <>
-      <span className={styles.room} style={span(now, out ?? main.resetsAt)}>
-        <span>{Math.round(100 - main.usedPercent)}% left</span>
-      </span>
-      {out !== null && out < end && (
-        <span
-          className={styles.out}
-          style={span(out, main.resetsAt)}
-          title={`Out for ${formatDuration(main.resetsAt - out)}`}
-        >
-          <span>Out</span>
+      {limits && out !== null && (
+        <span className={styles.glanceForecast}>
+          {out <= now
+            ? `Out until ${formatMoment(limits.main.resetsAt, now)}`
+            : `Runs out ${formatForecast(out, now)}`}
         </span>
       )}
-      {main.resetsAt < end && (
-        <span
-          className={styles.room}
-          data-next=""
-          style={span(main.resetsAt, end)}
-          title={`A new ${main.kind === "session" ? "session" : main.kind} starts ${resets}`}
-        />
+      {note && (
+        <span className={styles.laneNote} title={noteDetail}>
+          {note}
+        </span>
       )}
-      <span className={styles.forecastText} style={{ left: percent(nowShare) }}>
-        {out === null
-          ? `resets ${resets}`
-          : out <= now
-            ? `out until ${resets}`
-            : `out ${formatForecast(out, now)}, resets ${resets}`}
-      </span>
-    </>
+    </div>
   );
 }

@@ -12,6 +12,7 @@ import {
   sumUsage,
   usageByModel,
   usageByTask,
+  usageCurve,
   type UsageReport,
 } from "./usage-data";
 import { GlanceLimit } from "./UsageGlance";
@@ -131,7 +132,7 @@ test("shows each task's use, and names what has no task", () => {
   expect(render([])).toContain("No usage recorded");
 });
 
-test("shows past use beside limits, for agents that have either", () => {
+test("charts each limit cycle, for agents that have a limit or recent use", () => {
   const html = text(
     renderToStaticMarkup(
       createElement(UsageTimeline, {
@@ -153,10 +154,11 @@ test("shows past use beside limits, for agents that have either", () => {
     ),
   );
   expect(html).toContain("Antigravity runs out");
-  expect(html).toContain("20% left");
+  expect(html).toContain("80% of week used");
+  expect(html).toContain("No logs here, so the line is an average");
   expect(html).toContain("No current limit from Grok");
   expect(html).toContain("Checking OpenCode…");
-  expect(html).toContain("Claude Checking limit…");
+  expect(html).toContain("$75.00 in 7 days. Checking limit…");
   expect(html).toContain("$100.00 · 1.1K tokens");
 });
 
@@ -177,4 +179,17 @@ test("gives each limit a line whose bar matches what is left", () => {
   expect(text(html)).toMatch(/5h 20% left resets .* Week 63% left resets .* 5h runs out .* pace/);
   expect(html.match(/width:\d+%/g)).toEqual(["width:20%", "width:63%"]);
   expect(html).toContain('aria-valuenow="20"');
+});
+
+test("shapes the line by each day's use and ends it at the reported share", () => {
+  const day = 24 * 60 * 60 * 1000;
+  const values = [40, 0, 30].map((value, index) => ({ start: index * day, value }));
+  // The cycle starts halfway through the first day, so half of that day counts.
+  expect(usageCurve(values, day / 2, 2.5 * day, 50)).toEqual([
+    { at: day / 2, percent: 0 },
+    { at: day, percent: 20 },
+    { at: 2 * day, percent: 20 },
+    { at: 2.5 * day, percent: 50 },
+  ]);
+  expect(usageCurve(values, day, 2 * day, 50)).toBeNull();
 });

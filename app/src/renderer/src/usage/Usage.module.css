@@ -261,44 +261,22 @@
 }
 
 .lanes {
-  --label: 208px;
-  position: relative;
   border-bottom: 1px solid var(--border);
-}
-
-.axis {
-  position: relative;
-  height: 24px;
-  margin-left: var(--label);
-  color: var(--text-dim);
-  font-size: 10px;
-}
-
-.axis > * {
-  position: absolute;
-  bottom: 6px;
-  transform: translateX(-50%);
-  white-space: nowrap;
-}
-
-.axis strong {
-  color: var(--accent);
 }
 
 .lane {
   display: grid;
-  grid-template-columns: var(--label) minmax(0, 1fr);
-  height: 76px;
+  grid-template-columns: 188px minmax(0, 1fr);
+  gap: 20px;
+  padding: 20px 0 8px;
   border-top: 1px solid var(--border);
 }
 
 .laneLabel {
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  gap: 2px;
+  gap: 3px;
   min-width: 0;
-  white-space: nowrap;
 }
 
 .laneLabel b[data-level="warning"] {
@@ -309,125 +287,160 @@
   color: var(--danger);
 }
 
-.track {
-  position: relative;
-}
-
-.track > * {
-  position: absolute;
-}
-
-/* 14 of the 21 days are past. */
-.past {
-  inset: 14px calc(100% * 7 / 21) 10px 0;
-  display: flex;
-  align-items: flex-end;
-}
-
-.past i {
-  flex: 1;
-  max-height: 100%;
-  background: var(--text-dim);
-  background-clip: content-box;
-  padding-inline: max(2px, calc(50% / 14 - 8px));
-}
-
-.past i[data-chosen] {
-  background-color: var(--text);
-}
-
 .laneNote {
-  top: 50%;
   color: var(--text-faint);
   font-size: 11px;
+}
+
+.cycle {
+  min-width: 0;
+  padding-left: 36px;
+}
+
+.plot {
+  position: relative;
+  height: 104px;
+}
+
+.plot svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.gridline {
+  position: absolute;
+  right: 0;
+  left: 0;
+  border-top: 1px solid var(--border);
+}
+
+.gridline[data-limit] {
+  border-top: 1px dashed var(--text-faint);
+}
+
+.gridline span {
+  position: absolute;
+  right: calc(100% + 8px);
+  color: var(--text-dim);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
   transform: translateY(-50%);
+}
+
+.area {
+  fill: var(--accent);
+  fill-opacity: 0.1;
+}
+
+.line,
+.projection {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+/* Only its ends are known. */
+.line[data-average] {
+  stroke-opacity: 0.55;
+}
+
+.projection {
+  stroke: var(--text-dim);
+  stroke-width: 1.5;
+  stroke-dasharray: 2 5;
 }
 
 .now {
   position: absolute;
-  top: 24px;
+  top: -4px;
   bottom: 0;
-  left: calc(var(--label) + (100% - var(--label)) * 14 / 21);
   width: 1px;
-  background: var(--accent);
-  pointer-events: none;
+  background: var(--text);
+  font-style: normal;
 }
 
-.room,
+.now span {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.2;
+  transform: translateX(-50%);
+}
+
+.point {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  background: var(--accent);
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--overlay);
+  transform: translate(-50%, 50%);
+}
+
 .out {
-  top: 18px;
+  position: absolute;
+  top: 0;
+  bottom: 0;
   display: flex;
   align-items: center;
-  height: 22px;
-  font-size: 11px;
-  white-space: nowrap;
-  container-type: inline-size;
-}
-
-.room {
-  background: color-mix(in srgb, var(--text) 13%, var(--overlay));
-}
-
-.room > span {
-  padding-left: 8px;
-}
-
-.room[data-next] {
-  border-left: 2px solid var(--overlay);
-}
-
-.out {
   justify-content: center;
   background: repeating-linear-gradient(
     135deg,
-    color-mix(in srgb, var(--danger) 34%, var(--overlay)) 0 4px,
-    color-mix(in srgb, var(--danger) 14%, var(--overlay)) 4px 8px
+    color-mix(in srgb, var(--danger) 26%, var(--overlay)) 0 4px,
+    color-mix(in srgb, var(--danger) 10%, var(--overlay)) 4px 8px
   );
+  font-size: 11px;
   font-weight: 700;
+  container-type: inline-size;
 }
 
-/* A label that does not fit is left out; the line below the bar repeats it. */
-@container (width < 62px) {
-  .room > span {
-    display: none;
-  }
-}
-
+/* The label beside the chart also says when it runs out. */
 @container (width < 26px) {
   .out > span {
     display: none;
   }
 }
 
-.forecastText {
-  top: 44px;
-  padding-left: 8px;
+.axis {
+  position: relative;
+  height: 20px;
   color: var(--text-dim);
   font-size: 10px;
-  white-space: nowrap;
 }
 
-/* One button for each past day, across every agent's row. */
-.dayButtons {
+.axis span {
   position: absolute;
-  top: 24px;
-  bottom: 0;
-  left: var(--label);
-  display: flex;
-  width: calc((100% - var(--label)) * 14 / 21);
+  top: 5px;
+  white-space: nowrap;
+  transform: translateX(-50%);
 }
 
-.dayButtons button {
-  position: relative;
-  flex: 1;
+.axis span[data-end] {
+  right: 0;
+  transform: none;
+}
+
+/* One button for each day so far. */
+.dayButton {
+  position: absolute;
+  top: 0;
+  bottom: 0;
   padding: 0;
   background: none;
   border: 0;
   border-radius: 0;
 }
 
-.dayButtons button:hover:not(:disabled),
-.dayButtons button[aria-pressed="true"] {
+.dayButton:hover:not(:disabled),
+.dayButton[aria-pressed="true"] {
   background: var(--accent-soft);
 }
 
@@ -452,8 +465,8 @@
   left: auto;
 }
 
-.dayButtons button:hover .tooltip,
-.dayButtons button:focus-visible .tooltip {
+.dayButton:hover .tooltip,
+.dayButton:focus-visible .tooltip {
   display: grid;
 }
 

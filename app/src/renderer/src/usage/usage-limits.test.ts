@@ -7,6 +7,7 @@ import {
   formatDuration,
   formatMoment,
   limitsVerdict,
+  projectedPercent,
   type Usage,
 } from "./usage-limits";
 
@@ -36,6 +37,15 @@ test("forecasts when a limit ends at the average pace so far", () => {
   expect(agentLimits(usage({ weekly: week(50, 3) }), now)!.main.runsOutAt).toBeNull();
   expect(agentLimits(usage({ weekly: week(0, 3) }), now)!.main.runsOutAt).toBeNull();
   expect(agentLimits(usage({ weekly: week(100, 3) }), now)!.main.runsOutAt).toBe(now);
+});
+
+test("projects the share used by the reset, up to the limit", () => {
+  const project = (used: number, left: number) =>
+    projectedPercent(agentLimits(usage({ weekly: week(used, left) }), now)!.main, now);
+  expect(project(40, 3)).toBeCloseTo(70);
+  expect(project(80, 3)).toBe(100);
+  expect(project(20, 6.5)).toBeNull();
+  expect(project(100, 3)).toBeNull();
 });
 
 test("does not forecast from the first tenth of a window", () => {

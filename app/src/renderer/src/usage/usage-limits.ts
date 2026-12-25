@@ -49,6 +49,17 @@ export interface AgentLimits {
   session: LimitWindow | null;
 }
 
+/** Early in a window, one busy hour would look like the pace for all of it. */
+const paceKnown = ({ startsAt, resetsAt }: { startsAt: number; resetsAt: number }, now: number) =>
+  now - startsAt >= (resetsAt - startsAt) / 10;
+
+/** The share used at the reset if the average pace so far holds, or null when it is too early. */
+export function projectedPercent(window: LimitWindow, now: number): number | null {
+  if (window.usedPercent >= 100 || !paceKnown(window, now)) return null;
+  const { startsAt, resetsAt, usedPercent } = window;
+  return Math.min(100, (usedPercent / (now - startsAt)) * (resetsAt - startsAt));
+}
+
 function limitWindow(
   kind: LimitWindow["kind"],
   value: Usage["primary"],
@@ -65,8 +76,7 @@ function limitWindow(
 
   let runsOutAt: number | null = null;
   if (usedPercent >= 100) runsOutAt = now;
-  // Early in a window, one busy hour would look like the pace for all of it.
-  else if (usedPercent > 0 && elapsed >= (resetsAt - startsAt) / 10) {
+  else if (usedPercent > 0 && paceKnown({ startsAt, resetsAt }, now)) {
     const end = now + ((100 - usedPercent) / usedPercent) * elapsed;
     if (end < resetsAt) runsOutAt = end;
   }

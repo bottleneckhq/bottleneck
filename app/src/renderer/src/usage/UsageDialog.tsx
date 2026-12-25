@@ -80,7 +80,7 @@ export function UsageDialog({
   const [workRange, setWorkRange] = useState<UsageRange>("30d");
   const [revision, setRevision] = useState(0);
   const [now, setNow] = useState(Date.now);
-  // The timeline shows the last 14 of these days.
+  // Long enough to cover the current cycle of a weekly or monthly limit.
   const range = view === "timeline" ? "30d" : workRange;
   const { report, loading, error } = useUsageReport(range, revision);
   const limitReports = useLimitReports(
@@ -179,7 +179,8 @@ function UsageNote({ report, timeline }: { report: UsageReport; timeline: boolea
   });
   return (
     <p className={styles.note}>
-      {timeline && "Forecasts assume you keep using each limit at its average pace so far. "}
+      {timeline &&
+        "Lines end at the share each agent reports. Their shape comes from daily use in the logs on this device, and forecasts assume the average pace so far. "}
       Usage comes from the Claude Code, Codex, and OpenCode session logs on this device. Costs are
       estimates at public API prices from{" "}
       {report.prices.source === "models.dev" ? "models.dev" : "Bottleneck's built-in list"} (
