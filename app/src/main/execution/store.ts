@@ -1,0 +1,609 @@
+import {
+  uuidv7,
+  type Event,
+  type AgentProvider,
+  type Run,
+  type Task,
+  type TaskNeedsInputReason,
+} from "#schema";
+
+import {
+  permissionModeKey,
+  executionKey,
+  executionLimitsKey,
+  readAccess,
+  readExecutionLimits,
+} from "../../shared/execution.js";
+import { isClaudeAlias } from "../../shared/claude-models.js";
+import { openCodeMode } from "../../shared/permission-modes.js";
+import { formatTaskReference, taskReferences } from "../../shared/task-references.js";
+import type { SessionEvent, SessionRequest, SessionResult } from "../agents/types.js";
+import { saveCache } from "./resume-cache.js";
+import { transaction, type Database } from "../db/connection.js";
+import { createEventsRepository } from "../repositories/events.js";
+import { createProjectsRepository } from "../repositories/projects.js";
+import { createRunsRepository } from "../repositories/runs.js";
+import { createTasksRepository } from "../repositories/tasks.js";
+import { botInstructions } from "../bot.js";
+import type { AttachmentsService } from "../services/attachments.js";
+import { isExternal, repliesAfterTerminal } from "../services/external-runs.js";
+import { readWorktreeConfig, worktreeConfigKey } from "../../shared/worktrees.js";
+import type { SettingsService } from "../services/settings.js";
+import type { TasksService } from "../services/tasks.js";
+import {
+  commitInstruction,
+  folderCopiesInstruction,
+  splitCommitMessage,
+  type FolderCopy,
+} from "./commit-message.js";
+import { pendingReplies, taskTurn, taskTurnState } from "./task-turn.js";
+
+/** These resume a session only in the folder it started in. */
+const folderBoundProviders: AgentProvider[] = ["grok", "opencode"];
+
+const runnableProviders: Partial<Record<AgentProvider, string>> = {
+  claude: "Claude",
+  codex: "Codex",
+  grok: "Grok",
+  antigravity: "Antigravity",
+  opencode: "OpenCode",
+};
+
+function reason(message: string): TaskNeedsInputReason {
+  if (/unauthorized|authentication|log in|login|sign in|401|not logged/i.test(message))
+    return "auth";
+  if (/permission denied|needs permission|approval|sandbox.*denied/i.test(message))
+    return "permission";
+  return "question";
+}
+
+/** What the desktop tells the user when an agent turn leaves a task waiting on them. */
+export interface TaskNotice {
+  kind: "completed" | "needs_input";
+  taskTitle: string;
+  projectName: string | null;
+  reason: TaskNeedsInputReason | null;
+}
+
+/** `model` when Bottleneck saw the exact version; otherwise the session whose transcript has it. */
+interface UnrecordedClaudeModel {
+  task: Task;
+  run: Run;
+  model: string | null;
+  sessionId: string | null;
+}
+
+export function createExecutionStore(
+  db: Database,
+  deviceId: string,
+  tasks: TasksService,
+  settings: SettingsService,
+  now = Date.now,
+  attachments?: AttachmentsService,
+  /** Where conversations run, with access to General's folder. Without it they run in General's. */
+  botFolder: string | null = null,
+) {
+  const runs = createRunsRepository(db);
+  const events = createEventsRepository(db);
+  const taskRecords = createTasksRepository(db);
+  const projects = createProjectsRepository(db);
+  function log(entity: string, id: string, timestamp: number) {
+    db.prepare("INSERT INTO change_log (entity, entity_id, changed_at) VALUES (?, ?, ?)").run(
+      entity,
+      id,
+      timestamp,
+    );
+  }
+  function saveRun(run: Run) {
+    const saved = runs.save(run);
+    log("run", saved.id, saved.updatedAt);
+    return saved;
+  }
+  function activity(
+    taskId: string,
+    runId: string | null,
+    kind: string,
+    message: string,
+    data: Event["data"] = {},
+  ) {
+    const timestamp = now();
+    const event = events.insert({
+      id: uuidv7(),
+      taskId,
+      runId,
+      kind,
+      message,
+      data,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      deletedAt: null,
+      deviceId,
+    });
+    log("event", event.id, timestamp);
+  }
+  function notice(
+    task: Task,
+    kind: TaskNotice["kind"],
+    needsInputReason: TaskNeedsInputReason | null,
+  ): TaskNotice {
+    const project = projects.get(task.projectId);
+    return {
+      kind,
+      taskTitle: task.title,
+      projectName: project && project.deletedAt === null ? project.name : null,
+      reason: needsInputReason,
+    };
+  }
+  /** Runs asked to name their changes. A run never outlives this process, so neither does this. */
+  const askedForCommit = new Set<string>();
+  const processKey = (runId: string) => `execution.process.${runId}`;
+  const hasRememberedProcess = (runId: string) =>
+    db.prepare("SELECT 1 FROM meta WHERE key = ?").get(processKey(runId)) !== undefined;
+  function rememberedProcessIsAlive(runId: string): boolean {
+    const value = db.prepare("SELECT value FROM meta WHERE key = ?").get(processKey(runId))?.[
+      "value"
+    ];
+    const pid = Number(value);
+    if (!Number.isSafeInteger(pid) || pid <= 0) return false;
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch (error) {
+      return (error as NodeJS.ErrnoException).code !== "ESRCH";
+    }
+  }
+  const identity = (scope: "app" | "project", projectId: string | null, key: string) => ({
+    scope,
+    projectId,
+    key,
+  });
+  return {
+    runs,
+    tasks: taskRecords,
+    /** Runs using one of the app's slots. */
+    active: () => runs.list({ activeOnly: true }).filter((run) => !isExternal(run)),
+    /** Sends replies that waited for a terminal's turn to end. */
+    queueWaitingReplies() {
+      for (const id of repliesAfterTerminal(db)) tasks.update({ id, status: "queued" });
+    },
+    rememberProcess(runId: string, pid: number) {
+      db.prepare(
+        "INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+      ).run(processKey(runId), String(pid));
+    },
+    /** The project whose limit a task's run counts toward. The agent conversation has none. */
+    slotProject(taskId: string): string | null {
+      const projectId = db
+        .prepare(
+          "SELECT project_id FROM tasks WHERE id = ? AND json_type(extra, '$.conversation') IS NULL",
+        )
+        .get(taskId)?.["project_id"];
+      return typeof projectId === "string" ? projectId : null;
+    },
+    limits: () =>
+      readExecutionLimits(settings.get(identity("app", null, executionLimitsKey))?.value),
+    compactionRequest(taskId: string, folder?: string | null) {
+      const task = tasks.get(taskId);
+      if (
+        task.deletedAt !== null ||
+        task.status === "queued" ||
+        task.status === "working" ||
+        runs.list({ taskId, activeOnly: true }).length > 0
+      )
+        throw new Error("Wait until the task is idle to compact its context.");
+      const provider = task.provider;
+      if (provider !== "claude" && provider !== "codex")
+        throw new Error("Context compaction is available for Claude and Codex sessions.");
+      const { previous: run, sessionId } = taskTurnState(db, task.id, deviceId, provider);
+      if (!run || !sessionId) throw new Error("This task has no resumable session on this device.");
+      const local = db
+        .prepare("SELECT * FROM project_device_local WHERE project_id = ? AND device_id = ?")
+        .get(task.projectId, deviceId);
+      const project = projects.get(task.projectId);
+      if (!local || !project || project.deletedAt !== null)
+        throw new Error("This project has no repository folder on this device.");
+      const executable = db
+        .prepare(
+          "SELECT executable_path FROM cli_executable_device_local WHERE device_id = ? AND provider = ?",
+        )
+        .get(deviceId, provider)?.["executable_path"];
+      const request: SessionRequest = {
+        cwd: folder ?? ((task.conversation && botFolder) || String(local["repo_path"])),
+        extraDirectories: [],
+        ...(task.conversation
+          ? { instructions: botInstructions(botFolder), providerMemory: false }
+          : {}),
+        ...(typeof executable === "string" ? { executable } : {}),
+        model: run.model === "cli-default" ? null : run.model,
+        effort: task.effortLevel,
+        sandbox: "read-only",
+        prompt: "",
+        resumeSessionId: sessionId,
+        compact: true,
+      };
+      return { run, provider, request };
+    },
+    recordCompaction(run: Run, context: SessionEvent["context"]) {
+      transaction(db, () => {
+        if (!taskRecords.get(run.taskId)) return;
+        saveCache(db, run, null, now());
+        if (context !== undefined)
+          activity(run.taskId, run.id, "run.usage", "Codex context updated", { context });
+        activity(run.taskId, run.id, "agent.context_compacted", "Context compacted");
+      });
+    },
+    /**
+     * `folder` is the task's own worktree; without one the agent uses the project folder.
+     * `extra` replaces the project's extra directories when some have worktrees too.
+     */
+    start(
+      task: Task,
+      folder?: string | null,
+      extra?: { directories: string[]; copies: FolderCopy[] } | null,
+    ): { run: Run; request: SessionRequest } {
+      return transaction(db, () => {
+        const current = tasks.get(task.id);
+        if (
+          current.status !== "queued" ||
+          runs.list({ taskId: task.id, activeOnly: true }).length > 0
+        )
+          throw new Error("Task is no longer available to run");
+        const project = projects.get(current.projectId);
+        if (!project || project.deletedAt !== null) throw new Error("Project no longer exists");
+        const local = db
+          .prepare("SELECT * FROM project_device_local WHERE project_id = ? AND device_id = ?")
+          .get(project.id, deviceId);
+        if (!local) throw new Error("This project has no repository folder on this device");
+        // Queue entry captures defaults; later settings changes cannot alter a turn.
+        const firstRun = runs
+          .list({ taskId: current.id })
+          .find((run) => run.timing.startedAt !== null);
+        const provider = firstRun?.provider ?? current.provider;
+        const providerName = provider ? runnableProviders[provider] : undefined;
+        if (!provider || !providerName) throw new Error("Select a supported agent for this task.");
+        if (provider === "opencode") {
+          const saved = settings.get(
+            identity("project", project.id, permissionModeKey(task.id)),
+          )?.value;
+          if (
+            !saved ||
+            typeof saved !== "object" ||
+            Array.isArray(saved) ||
+            saved["provider"] !== provider ||
+            saved["mode"] !== openCodeMode
+          )
+            throw new Error(
+              "OpenCode needs permission to run without a sandbox. Choose its permission mode on this task.",
+            );
+        }
+        const model = current.model;
+        const effort = current.effortLevel;
+        const accessIdentity = identity("project", project.id, executionKey(task.id));
+        const access = settings.get(accessIdentity);
+        const sandbox = readAccess(access?.value ?? null);
+        if (!access) settings.update({ ...accessIdentity, value: { sandbox } });
+        const timestamp = now();
+        const turn = taskTurn(db, current, deviceId, provider);
+        if (turn.attachmentIds.length > 0 && !attachments)
+          throw new Error("Image attachments are not available.");
+        // A conversation from before the bot had its own folder may have to stay in General's.
+        const bot =
+          current.conversation &&
+          (!turn.resumeSessionId || turn.inBotFolder || !folderBoundProviders.includes(provider))
+            ? botFolder
+            : null;
+        const images = attachments?.images(turn.attachmentIds) ?? [];
+        const run = saveRun({
+          id: uuidv7(),
+          taskId: current.id,
+          provider,
+          model: model ?? "cli-default",
+          effort: { level: effort, maxTurns: null, maxCostUsd: null, maxTokens: null },
+          sessionId: turn.resumeSessionId ?? null,
+          costUsd: null,
+          tokens: null,
+          timing: { startedAt: timestamp, finishedAt: null },
+          status: "running",
+          exitReason: null,
+          createdAt: timestamp,
+          updatedAt: timestamp,
+          deletedAt: null,
+          deviceId,
+        });
+        tasks.update({ id: current.id, status: "working" });
+        activity(current.id, run.id, "run.started", `Starting ${providerName}`, {
+          continuation: turn.continuation,
+          prompt: turn.prompt,
+          ...(bot ? { botFolder: true } : {}),
+          ...(images.length > 0 ? { attachmentIds: turn.attachmentIds } : {}),
+        });
+        // A slash command would read appended instructions as arguments.
+        const isCommand = turn.prompt.trimStart().startsWith("/");
+        const asksForCommit = Boolean(folder) && !isCommand;
+        if (asksForCommit) askedForCommit.add(run.id);
+        const prompt = [turn.prompt];
+        if (!isCommand && taskReferences(turn.prompt).length > 0)
+          prompt.push(
+            `A \`${formatTaskReference("<uuid>")}\` token refers to a Bottleneck task. To read it when needed, pass the reference to \`bottleneck tasks\`. Preserve that format when citing the task so it opens in Bottleneck.`,
+          );
+        if (asksForCommit) {
+          if (extra?.copies.length) prompt.push(folderCopiesInstruction(extra.copies));
+          const config = readWorktreeConfig(
+            settings.get(identity("project", project.id, worktreeConfigKey))?.value,
+          );
+          prompt.push(
+            commitInstruction +
+              (config.conventionalCommits
+                ? " Use a Conventional Commits subject with the appropriate type, for example feat: add search."
+                : " Use a plain imperative subject without a Conventional Commits prefix."),
+          );
+        }
+        const executable = db
+          .prepare(
+            "SELECT executable_path FROM cli_executable_device_local WHERE device_id = ? AND provider = ?",
+          )
+          .get(deviceId, provider)?.["executable_path"];
+        const projectFolder = String(local["repo_path"]);
+        const extraDirectories =
+          extra?.directories ?? (JSON.parse(String(local["extra_directory_paths"])) as string[]);
+        return {
+          run,
+          request: {
+            cwd: bot ?? folder ?? projectFolder,
+            extraDirectories: bot ? [projectFolder, ...extraDirectories] : extraDirectories,
+            ...(current.conversation
+              ? { instructions: botInstructions(bot), providerMemory: false }
+              : {}),
+            ...(typeof executable === "string" ? { executable } : {}),
+            model,
+            effort,
+            sandbox,
+            prompt: prompt.join("\n\n"),
+            images,
+            ...(turn.resumeSessionId ? { resumeSessionId: turn.resumeSessionId } : {}),
+          },
+        };
+      });
+    },
+    event(runId: string, event: SessionEvent) {
+      transaction(db, () => {
+        const previous = runs.get(runId);
+        if (!previous || previous.status === "exited") return;
+        if (event.kind === "agent.context_compacted") saveCache(db, previous, null, now());
+        if (event.cache !== undefined) {
+          saveCache(db, previous, event.cache, now());
+          return;
+        }
+        if (event.model) tasks.recordModel(previous.taskId, event.model);
+        if (event.sessionId || event.model || event.tokens || event.costUsd !== undefined)
+          saveRun({
+            ...previous,
+            model: event.model ?? previous.model,
+            sessionId: event.sessionId ?? previous.sessionId,
+            tokens: event.tokens ?? previous.tokens,
+            costUsd: event.costUsd ?? previous.costUsd,
+            updatedAt: Math.max(now(), previous.updatedAt + 1),
+          });
+        // Must match how finish() saves the same reply, so activity can hide the repeat.
+        const message =
+          event.kind === "agent.message" && askedForCommit.has(runId)
+            ? splitCommitMessage(event.message).text
+            : event.message;
+        activity(
+          previous.taskId,
+          runId,
+          event.kind,
+          message,
+          event.context === undefined ? {} : { context: event.context },
+        );
+      });
+    },
+    waiting(runId: string, waiting: boolean) {
+      transaction(db, () => {
+        const run = runs.get(runId);
+        if (!run || run.status === "exited") return;
+        const task = taskRecords.get(run.taskId);
+        if (
+          !task ||
+          (task.status !== "working" &&
+            !(task.status === "needs_input" && task.needsInputReason === "permission"))
+        )
+          return;
+        saveRun({
+          ...run,
+          status: waiting ? "needs_input" : "running",
+          updatedAt: Math.max(now(), run.updatedAt + 1),
+        });
+        tasks.update({
+          id: task.id,
+          status: waiting ? "needs_input" : "working",
+          needsInputReason: waiting ? "permission" : null,
+        });
+      });
+    },
+    /** Returns what to tell the user, or null when the task isn't waiting on them. */
+    finish(runId: string, result: SessionResult, crashed = false): TaskNotice | null {
+      return transaction(db, () => {
+        const previous = runs.get(runId);
+        if (!previous || previous.status === "exited") return null;
+        const timestamp = Math.max(now(), previous.updatedAt + 1);
+        saveRun({
+          ...previous,
+          status: "exited",
+          exitReason: crashed
+            ? "crashed"
+            : result.cancelled
+              ? "cancelled"
+              : result.ok
+                ? "completed"
+                : "error",
+          timing: { ...previous.timing, finishedAt: timestamp },
+          updatedAt: timestamp,
+        });
+        const task = taskRecords.get(previous.taskId);
+        let notify: TaskNotice | null = null;
+        if (task?.status === "working") {
+          const needsInput = reason(result.message);
+          const status = result.cancelled
+            ? "draft"
+            : result.ok
+              ? pendingReplies(db, task.id).length > 0
+                ? "queued"
+                : "pending_approval"
+              : "needs_input";
+          tasks.update({
+            id: task.id,
+            status,
+            needsInputReason: result.cancelled || result.ok ? null : needsInput,
+          });
+          // Crashes found at startup show on the board; they aren't news worth a toast.
+          // A conversation has nothing to review; its icon shows the unread reply.
+          if (!crashed && status === "pending_approval" && !task.conversation)
+            notify = notice(task, "completed", null);
+          if (!crashed && status === "needs_input")
+            notify = notice(task, "needs_input", needsInput);
+        }
+        const { text, commitMessage } = askedForCommit.delete(previous.id)
+          ? splitCommitMessage(result.message)
+          : { text: result.message, commitMessage: null };
+        activity(
+          previous.taskId,
+          previous.id,
+          "run.exited",
+          text,
+          commitMessage ? { commitMessage } : {},
+        );
+        db.prepare("DELETE FROM meta WHERE key = ?").run(processKey(runId));
+        return notify;
+      });
+    },
+    fail(
+      task: Task,
+      message: string,
+      needsInput: TaskNeedsInputReason = reason(message),
+    ): TaskNotice | null {
+      return transaction(db, () => {
+        if (taskRecords.get(task.id)?.status !== "queued") return null;
+        tasks.update({ id: task.id, status: "needs_input", needsInputReason: needsInput });
+        activity(task.id, null, "run.start_failed", message);
+        return notice(task, "needs_input", needsInput);
+      });
+    },
+    /** Claude tasks whose runs saved only an alias, with what is known about the version used. */
+    unrecordedClaudeModels(): UnrecordedClaudeModel[] {
+      const candidates = taskRecords
+        .list({})
+        .filter((task) => task.provider === "claude" && isClaudeAlias(task.model));
+      if (!candidates.length) return [];
+      const started = new Map<string, Run[]>();
+      for (const run of runs.list({}))
+        if (run.timing.startedAt !== null)
+          started.set(run.taskId, [run, ...(started.get(run.taskId) ?? [])]);
+      const observed = new Map<string, string>();
+      for (const row of db
+        .prepare("SELECT run_id, model FROM resume_cache_device_local WHERE model IS NOT NULL")
+        .all())
+        observed.set(String(row["run_id"]), String(row["model"]));
+      const prefix = "Claude session started with ";
+      for (const row of db
+        .prepare("SELECT run_id, message FROM events WHERE kind = 'run.session' ORDER BY id")
+        .all()) {
+        const message = String(row["message"]);
+        if (message.startsWith(prefix))
+          observed.set(String(row["run_id"]), message.slice(prefix.length));
+      }
+      return candidates.flatMap((task): UnrecordedClaudeModel[] => {
+        // Newest first.
+        const history = started.get(task.id) ?? [];
+        const run = history[0];
+        // An exact run means the user has since chosen this alias to move to its newest version.
+        if (!run || history.some((item) => !isClaudeAlias(item.model))) return [];
+        const seen = history.find((item) => observed.has(item.id));
+        if (seen) return [{ task, run, model: observed.get(seen.id)!, sessionId: null }];
+        const local = history.find((item) => item.sessionId && item.deviceId === deviceId);
+        return local ? [{ task, run, model: null, sessionId: local.sessionId }] : [];
+      });
+    },
+    recordClaudeModel(run: Run, model: string) {
+      transaction(db, () => {
+        const current = runs.get(run.id);
+        const task = taskRecords.get(run.taskId);
+        if (!current || !task || !isClaudeAlias(current.model) || !isClaudeAlias(task.model))
+          return;
+        saveRun({ ...current, model, updatedAt: current.updatedAt + 1 });
+        tasks.recordModel(run.taskId, model);
+      });
+    },
+    recover() {
+      const active = runs
+        .list()
+        .filter((run) => run.status !== "exited" && run.deviceId === deviceId && !isExternal(run));
+      for (const run of active) {
+        if (rememberedProcessIsAlive(run.id)) {
+          transaction(db, () => {
+            saveRun({
+              ...run,
+              status: "needs_input",
+              updatedAt: Math.max(now(), run.updatedAt + 1),
+            });
+            const task = taskRecords.get(run.taskId);
+            if (task?.status === "working")
+              tasks.update({ id: task.id, status: "needs_input", needsInputReason: "question" });
+            const pid = db
+              .prepare("SELECT value FROM meta WHERE key = ?")
+              .get(processKey(run.id))?.["value"];
+            activity(
+              run.taskId,
+              run.id,
+              "run.interrupted",
+              `The previous Codex process (${String(pid)}) may still be running. Stop it before retrying. Bottleneck will keep its execution slot reserved until it exits.`,
+            );
+          });
+          continue;
+        }
+        this.finish(
+          run.id,
+          {
+            ok: false,
+            cancelled: false,
+            message:
+              "The previous Codex process was interrupted. Check repository changes and queue the task to try again.",
+          },
+          true,
+        );
+      }
+      for (const task of taskRecords.list({ status: "working" })) {
+        if (runs.list({ taskId: task.id }).some((run) => run.status !== "exited")) continue;
+        transaction(db, () => {
+          tasks.update({ id: task.id, status: "needs_input", needsInputReason: "question" });
+          activity(
+            task.id,
+            null,
+            "run.interrupted",
+            "There is no active Codex process for this task. Queue it to start a run.",
+          );
+        });
+      }
+    },
+    reapOrphans(owned: ReadonlySet<string>) {
+      for (const run of runs.list({ activeOnly: true })) {
+        if (run.deviceId !== deviceId || owned.has(run.id) || rememberedProcessIsAlive(run.id))
+          continue;
+        // The CLI records an outside agent's process when it can find it.
+        if (isExternal(run) && !hasRememberedProcess(run.id)) continue;
+        this.finish(
+          run.id,
+          {
+            ok: false,
+            cancelled: false,
+            message: isExternal(run)
+              ? "The agent closed before it finished."
+              : "The interrupted Codex process has exited. Check repository changes, then queue a new attempt.",
+          },
+          true,
+        );
+      }
+    },
+  };
+}
+export type ExecutionStore = ReturnType<typeof createExecutionStore>;

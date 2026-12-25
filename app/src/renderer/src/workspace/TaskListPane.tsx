@@ -1,0 +1,54 @@
+import { useMemo } from "react";
+
+import { TaskCard } from "../board/TaskCard";
+import { compareBoardTasks } from "../board/task-display";
+import type { BoardState } from "../board/use-board";
+import styles from "./Workspace.module.css";
+
+export function TaskListPane({
+  board: { tasks, projects, runningTaskIds, cliTaskIds, activityPreviews, cardWorkspaces },
+  terminalTaskIds,
+  onOpenTask,
+}: {
+  board: Pick<
+    BoardState,
+    "tasks" | "projects" | "runningTaskIds" | "cliTaskIds" | "activityPreviews" | "cardWorkspaces"
+  >;
+  terminalTaskIds?: ReadonlySet<string> | undefined;
+  onOpenTask: (id: string) => void;
+}) {
+  const recent = useMemo(() => [...tasks].sort(compareBoardTasks), [tasks]);
+  const projectNames = useMemo(
+    () => new Map(projects.map(({ id, name }) => [id, name])),
+    [projects],
+  );
+
+  return (
+    <section className={styles.taskListPane} aria-label="Task List" tabIndex={-1} data-pane-focus>
+      {recent.length ? (
+        <ol className={styles.taskList}>
+          {recent.map((task) => (
+            <li key={task.id}>
+              <TaskCard
+                task={task}
+                projectName={projectNames.get(task.projectId) ?? "Project"}
+                selected={false}
+                showStatus
+                running={runningTaskIds.has(task.id)}
+                cli={cliTaskIds.has(task.id)}
+                activityPreview={activityPreviews.get(task.id)}
+                workspace={cardWorkspaces.get(task.id)}
+                showTerminalIndicator={terminalTaskIds?.has(task.id) ?? false}
+                onClick={() => onOpenTask(task.id)}
+              />
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p className={styles.status} role="status">
+          No tasks yet
+        </p>
+      )}
+    </section>
+  );
+}

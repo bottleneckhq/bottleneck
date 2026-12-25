@@ -1,0 +1,1250 @@
+import { agentProviderSchema, type Project, type Run, type Task, type TaskStatus } from "#schema";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+} from "react";
+
+import styles from "../App.module.css";
+import { formatTaskReference } from "../../../shared/task-references";
+import type { BoardState } from "./use-board";
+import { dialogOpen, hasCommand, isFocusInput } from "./shortcuts";
+import { draftFor, type AgentDraft } from "./task-draft";
+import { catalogModelLabel, defaultEffort } from "./agent-catalog";
+import { useAgentCatalog } from "./use-agent-catalog";
+import { hiddenModes, visibleModes } from "./agent-visibility";
+import {
+  canSaveTaskEdits,
+  errorMessage,
+  needsInputLabels,
+  providerLabels,
+  isExternalRun,
+  titleFromPrompt,
+} from "./task-display";
+import { TaskActivity } from "./TaskActivity";
+import { taskReferenceLabel } from "./TaskReferences";
+import { StatusBadge } from "./StatusBadge";
+import { CloseIcon, CopyIcon, MoreIcon } from "./icons";
+import { AgentFields, RefreshModelsButton } from "./TaskFields";
+import { Modal } from "./Modal";
+import { AddTagButton, TagFields } from "./TaskTags";
+import { AgentSummary, TaskReply } from "./TaskReply";
+import { ModelSwitchNotice, ResumeGauge, useResumeEstimate } from "./ResumeGauge";
+import { api } from "../api";
+import { PromptInput } from "./PromptInput";
+import { compactCommand, toggleWorktreeCommand, type PromptCommand } from "./prompt-shortcuts";
+import {
+  saveTaskWorktree,
+  useTaskChanges,
+  useTaskWorkspace,
+  useWorktreeDefault,
+} from "./use-workspaces";
+import { BranchChanges, ConflictWarning, WorktreeButton, WorktreeStatus } from "./Worktree";
+import { isMerging, mergesWhenDone, discardWarning, discardsWork } from "./workspace-display";
+import type { ComposerDraft } from "./composer-draft";
+import { AttachmentList, useImageAttachments } from "./Attachments";
+import type { Upload } from "./image-attachments";
+import { hasReplyContent } from "./reply-draft";
+import { useReplyDraft } from "./use-reply-draft";
+import {
+  PermissionModePicker,
+  TaskPermissionStatus,
+  TaskQuestion,
+  executionModeControl,
+  reserveModeShortcut,
+  useTaskExecution,
+} from "./TaskPermissions";
+import {
+  defaultPermissionMode,
+  isModeShortcut,
+  nextPermissionMode,
+  permissionModes,
+} from "../../../shared/permission-modes";
+
+const promptDraftFor = (task: Task): ComposerDraft => ({
+  ...draftFor(task),
+  projectId: task.projectId,
+});
+
+export type TaskDetailCloseReason = "dismissed" | "saved" | "done" | "archived";
+
+export function TaskDetail({
+  task,
+  project,
+  board,
+  embedded = false,
+  active = true,
+  hasShortcutFocus,
+  onClose,
+  confirmArchiveWorkspace,
+  onOpenProject,
+  onDirtyChange,
+  onOpenDiff,
+  onOpenFile,
+}: {
+  task: Task;
+  project: Project | undefined;
+  board: BoardState;
+  embedded?: boolean;
+  active?: boolean;
+  hasShortcutFocus?: () => boolean;
+  onClose: (reason: TaskDetailCloseReason) => void;
+  confirmArchiveWorkspace?: (() => boolean) | undefined;
+  onOpenProject: () => void;
+  onDirtyChange: (dirty: boolean) => void;
+  onOpenFile: (href: string) => void;
+  onOpenDiff?: (() => void) | undefined;
+}) {
+  const [draft, setDraft] = useState(promptDraftFor(task));
+  const execution = useTaskExecution(task.id, active);
+  // A mode picked for an unsaved agent; it is applied once that agent is saved.
+  const [draftMode, setDraftMode] = useState<{ provider: string; mode: string } | null>(null);
+  const [title, setTitle] = useState(task.title);
+  const [addingTag, setAddingTag] = useState(false);
+  // Saved as the user types, so closing the task never discards it.
+  const { draft: replyDraft, update: updateReply } = useReplyDraft(task.id);
+  const { body: reply, attachments: replyImages, comments: replyComments } = replyDraft;
+  const sending = useRef(false);
+  // State, not a ref: an effect left from an earlier render would see it beside an older task and
+  // worktree, and clear it before the task is done.
+  const [finishingWorktree, setFinishingWorktree] = useState(false);
+  const [compactionPending, setCompactionPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [confirmArchive, setConfirmArchive] = useState(false);
+  const [editing, setEditing] = useState(false);
+  // The agent, model, and effort being picked in the agent dialog, saved together.
+  const [agentDraft, setAgentDraft] = useState<ComposerDraft | null>(null);
+  const [actionsOpen, setActionsOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const taskReference = formatTaskReference(task.id);
+  const [resolvingCheck, setResolvingCheck] = useState(false);
+  const [finishing, setFinishing] = useState(false);
+  const detail = useRef<HTMLElement>(null);
+  const actions = useRef<HTMLDivElement>(null);
+  const previousTask = useRef(task);
+  const [runHistory, setRunHistory] = useState<{ taskId: string; runs: Run[] } | null>(null);
+  const runs = runHistory?.taskId === task.id ? runHistory.runs : undefined;
+  const hasStarted = runs?.some((run) => run.timing.startedAt !== null);
+  const agentLocked = task.status === "working" || hasStarted !== false;
+  const isDraft = task.status === "draft";
+  // A stopped task returns to Draft with its conversation intact, so it continues by reply.
+  const stopped = isDraft && hasStarted === true;
+  const editableDraft = isDraft && !stopped;
+  const [promptImages, setPromptImages] = useState<Upload[]>([]);
+  const [originalImageCount, setOriginalImageCount] = useState(0);
+  const images = useImageAttachments(
+    originalImageCount + promptImages.length,
+    (upload) => setPromptImages((current) => [...current, upload]),
+    board.busy || !editableDraft,
+  );
+  const canEdit = task.status !== "working" && task.status !== "queued";
+  const canChangePreferences = canEdit || !agentLocked;
+  const canComplete =
+    isDraft || task.status === "pending_approval" || task.status === "needs_input";
+  const { state: workspace, setState: setWorkspace } = useTaskWorkspace(task.id, active);
+  const { changes, setChanges } = useTaskChanges(
+    task.id,
+    `${task.updatedAt}:${workspace?.phase ?? ""}`,
+    active,
+  );
+  const worktreeDefault = useWorktreeDefault(task.projectId);
+  const merging = isMerging(workspace);
+  const mergeable = mergesWhenDone(task, workspace);
+  // A live run waiting on a permission can't merge yet, so finishing it would leave its changes on
+  // their branch. Only the task actions menu offers that.
+  const leavesUnmerged =
+    canComplete && !mergeable && workspace?.phase === "ready" && workspace.unmerged;
+  const offersFinish = canComplete && !leavesUnmerged;
+  const offersMerge =
+    !merging &&
+    workspace?.unmerged === true &&
+    ((canComplete && mergeable) || task.status === "done");
+  const provider = draft.provider
+    ? agentProviderSchema.parse(draft.provider)
+    : board.defaults.provider;
+  const lastRun = runs?.at(-1);
+  const resumeProvider = lastRun?.provider ?? provider;
+  const hasCompactSession =
+    Boolean(lastRun?.sessionId) &&
+    (lastRun?.provider === "claude" || lastRun?.provider === "codex");
+  const canCompact =
+    hasCompactSession && canEdit && !execution.state?.runId && !execution.state?.requests.length;
+  const resumeEstimate = useResumeEstimate(
+    task.id,
+    task.updatedAt,
+    active &&
+      canEdit &&
+      !editableDraft &&
+      !compactionPending &&
+      !execution.state?.runId &&
+      (resumeProvider === "claude" || resumeProvider === "codex")
+      ? resumeProvider
+      : null,
+  );
+  const resumeDescription = useId();
+  const showRetry = task.status === "needs_input" && !execution.answering;
+  const gaugeByRetry = showRetry && resumeEstimate?.retryResumes;
+  const resumeGauge = resumeEstimate && (
+    <ResumeGauge id={resumeDescription} cache={resumeEstimate.cache} />
+  );
+  const modeMatchesAgent =
+    !draft.provider || !execution.state || draft.provider === execution.state.provider;
+  const pendingMode = !modeMatchesAgent && draftMode?.provider === provider ? draftMode.mode : null;
+  const editsDirty =
+    title !== task.title ||
+    JSON.stringify(draft) !== JSON.stringify(promptDraftFor(task)) ||
+    (editableDraft && (promptImages.length > 0 || images.uploading)) ||
+    pendingMode !== null;
+  const contentDirty = title !== task.title || draft.body !== task.body;
+  const projectDirty = draft.projectId !== task.projectId;
+  const preferencesDirty =
+    projectDirty ||
+    draft.provider !== (task.provider ?? "") ||
+    draft.model !== (task.model ?? "") ||
+    draft.effortLevel !== (task.effortLevel ?? "");
+  const turnLock = canChangePreferences ? undefined : "Wait for the current turn to finish.";
+  const promptRules = {
+    projectLocked: task.epicId
+      ? "This task belongs to an epic in this project."
+      : agentLocked
+        ? hasStarted === undefined
+          ? "Checking task history…"
+          : "Project is fixed once work starts."
+        : undefined,
+    agentLocked: agentLocked
+      ? hasStarted === undefined
+        ? "Checking task history…"
+        : "The agent is fixed once work starts."
+      : undefined,
+    modelLocked: hasStarted === undefined ? "Checking task history…" : turnLock,
+    effortLocked: turnLock,
+    inheritDefaults: isDraft && !agentLocked,
+  };
+  // Outside Git, a project that defaults to worktrees can still turn them off here.
+  const worktreeShown = Boolean(
+    workspace &&
+    worktreeDefault &&
+    (worktreeDefault.git || worktreeDefault.enabled || workspace.worktree) &&
+    !projectDirty,
+  );
+  const worktreeToggles = worktreeShown && Boolean(worktreeDefault?.git || workspace?.worktree);
+  // Like the footer button, /worktree saves the task's choice at once instead of in the draft.
+  const worktreeCommands: PromptCommand[] =
+    workspace && worktreeToggles
+      ? [
+          {
+            ...toggleWorktreeCommand(workspace.worktree),
+            apply: (next) => {
+              void changeWorktree(!workspace.worktree);
+              return next;
+            },
+          },
+        ]
+      : [];
+  // /compact runs at once from the reply, the same as sending it on its own.
+  const replyRules = {
+    ...promptRules,
+    commands:
+      canCompact && !compactionPending
+        ? [
+            {
+              ...compactCommand,
+              apply: (next: ComposerDraft) => {
+                void compactContext();
+                return next;
+              },
+            },
+          ]
+        : [],
+  };
+  const valid = Boolean(title.trim() || titleFromPrompt(draft.body)) && Boolean(draft.body.trim());
+  // While a turn runs or waits in the queue, only the title can change.
+  const savable = (next: ComposerDraft) =>
+    canSaveTaskEdits(task, { title, body: next.body }) &&
+    (canEdit || JSON.stringify(next) === JSON.stringify(promptDraftFor(task)));
+  const canSaveEdits = savable(draft);
+  const canSaveAndClose = !board.busy && !images.uploading && (!editsDirty || canSaveEdits);
+  const canFinish =
+    offersFinish && !board.busy && Boolean(workspace) && !merging && !finishing && !editsDirty;
+  const catalog = useAgentCatalog(provider).catalog;
+  // Until a changed agent is saved, Shift+Tab and the picker choose among its modes locally.
+  function cycleMode(event: ReactKeyboardEvent) {
+    if (reserveModeShortcut(event)) rotateMode();
+  }
+  const draftModeValue =
+    pendingMode ?? defaultPermissionMode(provider, hiddenModes(board.visibility, provider));
+  const draftModes = visibleModes(board.visibility, provider, permissionModes(provider), [
+    draftModeValue,
+  ]);
+  function rotateMode() {
+    if (modeMatchesAgent) {
+      execution.rotate();
+      return;
+    }
+    const next = nextPermissionMode(draftModes, draftModeValue);
+    if (next) setDraftMode({ provider, mode: next });
+  }
+  const modeControl = modeMatchesAgent
+    ? executionModeControl(execution, cycleMode)
+    : {
+        modes: draftModes,
+        value: draftModeValue,
+        disabled: board.busy,
+        onChange: (mode: string) => setDraftMode({ provider, mode }),
+        onKeyDown: cycleMode,
+      };
+  // Unstarted drafts fill an unset agent, model, and effort from the app defaults when
+  // queued; an explicit agent still takes the default model and effort if it matches.
+  const queuedDefaults = editableDraft && provider === board.defaults.provider;
+  const model = draft.model || (queuedDefaults ? board.defaults.model : null);
+  const modelLabel = catalogModelLabel(catalog, model) ?? "CLI default";
+  const effortLabel =
+    draft.effortLevel ||
+    (queuedDefaults && board.defaults.effortLevel) ||
+    defaultEffort(catalog, model) ||
+    "default effort";
+
+  /** Warns before a started task moves to a model that can't read its current prompt cache. */
+  function modelSwitchNotice(next: AgentDraft) {
+    const label = catalogModelLabel(catalog, next.model || null);
+    if (!hasStarted || label === catalogModelLabel(catalog, task.model)) return null;
+    return (
+      <ModelSwitchNotice model={label ?? "the CLI default"} cache={resumeEstimate?.cache ?? null} />
+    );
+  }
+
+  useEffect(() => {
+    if (!active) return;
+    let cancelled = false;
+    void api.call("runs.list", { taskId: task.id }).then(
+      ({ runs }) => {
+        if (!cancelled) setRunHistory({ taskId: task.id, runs });
+      },
+      (reason: unknown) => {
+        if (!cancelled) setError(errorMessage(reason));
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [task.id, task.updatedAt, active]);
+
+  useEffect(() => {
+    onDirtyChange(editsDirty);
+    return () => onDirtyChange(false);
+  }, [editsDirty, onDirtyChange]);
+
+  useEffect(() => {
+    if (!finishingWorktree) return;
+    // The task status can arrive separately from workspace state.
+    if (task.status === "done") {
+      setFinishingWorktree(false);
+      onClose("done");
+    } else if (!merging && workspace?.phase !== "merged") {
+      setFinishingWorktree(false);
+    }
+  }, [finishingWorktree, task.status, workspace, merging, onClose]);
+
+  // Follow external updates until the user has started editing this task.
+  useEffect(() => {
+    const previous = previousTask.current;
+    if (previous === task) return;
+    previousTask.current = task;
+    if (
+      title === previous.title &&
+      JSON.stringify(draft) === JSON.stringify(promptDraftFor(previous))
+    ) {
+      setDraft(promptDraftFor(task));
+      setTitle(task.title);
+    } else if (task.model !== previous.model && draft.model === (previous.model ?? "")) {
+      // A run records its exact model; keeping the old alias here would save it as a switch.
+      setDraft({ ...draft, model: task.model ?? "" });
+    }
+  }, [task, draft, title]);
+
+  useEffect(() => {
+    if (!actionsOpen) return;
+    const dismiss = (event: PointerEvent) => {
+      if (event.target instanceof Node && !actions.current?.contains(event.target))
+        setActionsOpen(false);
+    };
+    document.addEventListener("pointerdown", dismiss);
+    return () => document.removeEventListener("pointerdown", dismiss);
+  }, [actionsOpen]);
+
+  async function save(status?: TaskStatus, next: ComposerDraft = draft): Promise<boolean> {
+    if (board.busy || images.uploading || !(status ? canEdit && valid : savable(next)))
+      return false;
+    setError(null);
+    const mode = pendingMode;
+    try {
+      const saved = await board.updateTask({
+        id: task.id,
+        title: title.trim() || titleFromPrompt(next.body),
+        ...(canEdit && {
+          body: next.body,
+          projectId: next.projectId,
+          provider: next.provider ? agentProviderSchema.parse(next.provider) : null,
+          model: next.model.trim() || null,
+          effortLevel: next.effortLevel.trim() || null,
+        }),
+        ...(editableDraft && promptImages.length > 0 && { attachments: promptImages }),
+        // Queue only after the mode is saved, so the run starts in it.
+        ...(status && !mode && { status }),
+      });
+      setDraft(promptDraftFor(saved));
+      setPromptImages([]);
+      setTitle(saved.title);
+      setEditing(false);
+      setAgentDraft(null);
+      if (mode) {
+        if (!(await execution.change("mode", mode))) return false;
+        setDraftMode(null);
+        if (status) await board.updateTask({ id: task.id, status });
+      }
+      return true;
+    } catch (reason) {
+      setError(errorMessage(reason));
+      return false;
+    }
+  }
+
+  function replyExtras() {
+    return {
+      ...(replyImages.length > 0 && { attachments: replyImages }),
+      ...(replyComments.length > 0 && { comments: replyComments }),
+    };
+  }
+  /**
+   * Text typed, images attached, and comments added or edited while the reply was sending stay
+   * for the next one.
+   */
+  function clearSent(includingExtras: boolean) {
+    const sent = new Set(includingExtras ? replyImages.map((image) => image.id) : []);
+    const sentComments = new Map(
+      includingExtras ? replyComments.map(({ id, text }) => [id, text]) : [],
+    );
+    updateReply((current) => ({
+      body: current.body === reply ? "" : current.body,
+      attachments: current.attachments.filter((image) => !sent.has(image.id)),
+      comments: current.comments.filter(({ id, text }) => sentComments.get(id) !== text),
+    }));
+  }
+
+  async function compactContext(fromReply = false) {
+    if (compactionPending || sending.current || board.busy || merging) return;
+    if (!canCompact) {
+      setError(
+        hasCompactSession
+          ? "Wait until the task is idle to compact its context."
+          : "Context compaction needs an existing Codex or Claude session.",
+      );
+      return;
+    }
+    setError(null);
+    setCompactionPending(true);
+    try {
+      await window.bottleneck.compactContext(task.id);
+      if (fromReply) clearSent(false);
+    } catch (reason) {
+      setError(errorMessage(reason));
+    } finally {
+      setCompactionPending(false);
+    }
+  }
+
+  async function sendReply() {
+    const answering = execution.answering;
+    if (board.busy || sending.current || editableDraft) return;
+    if (reply.trim() === "/compact" && (!answering || answering.chosenAll)) {
+      await compactContext(true);
+      return;
+    }
+    if (answering) {
+      sending.current = true;
+      setError(null);
+      // With every question answered by a choice, typed text becomes a follow-up instead.
+      const followUp = answering.chosenAll ? reply.trim() : "";
+      try {
+        if (!(await answering.answer(followUp ? "" : reply))) return;
+        if (followUp) await board.respondTask({ id: task.id, message: followUp, ...replyExtras() });
+        clearSent(Boolean(followUp));
+      } catch (reason) {
+        setError(errorMessage(reason));
+      } finally {
+        sending.current = false;
+      }
+      return;
+    }
+    if (!hasReplyContent(replyDraft)) return;
+    if (contentDirty) {
+      setError("Save your task changes before sending a reply.");
+      return;
+    }
+    sending.current = true;
+    setError(null);
+    try {
+      if (preferencesDirty) {
+        if (!canChangePreferences)
+          throw new Error("Wait for the current turn to finish before saving agent changes.");
+        const saved = await board.updateTask({
+          id: task.id,
+          projectId: draft.projectId,
+          provider: draft.provider ? agentProviderSchema.parse(draft.provider) : null,
+          model: draft.model.trim() || null,
+          effortLevel: draft.effortLevel.trim() || null,
+        });
+        setDraft(promptDraftFor(saved));
+        if (pendingMode) {
+          if (!(await execution.change("mode", pendingMode))) return;
+          setDraftMode(null);
+        }
+      }
+      await board.respondTask({ id: task.id, message: reply.trim(), ...replyExtras() });
+      clearSent(true);
+    } catch (reason) {
+      setError(errorMessage(reason));
+    } finally {
+      sending.current = false;
+    }
+  }
+
+  async function changeStatus(status: TaskStatus, needsInputReason?: "question") {
+    if (status === "done" && discardsWork(task, workspace) && !window.confirm(discardWarning))
+      return;
+    setError(null);
+    if (status === "done") setFinishingWorktree(false);
+    try {
+      await board.updateTask({
+        id: task.id,
+        status,
+        ...(needsInputReason && { needsInputReason }),
+      });
+      if (status === "done") onClose("done");
+    } catch (reason) {
+      setError(errorMessage(reason));
+    }
+  }
+
+  /** Stays open for review unless the merge also finishes the task. */
+  async function merge(closeWhenDone = false) {
+    setError(null);
+    setFinishing(true);
+    try {
+      const next = await board.mergeTask(task);
+      setFinishingWorktree(next.phase === "merged" || (closeWhenDone && isMerging(next)));
+      setWorkspace(next);
+    } catch (reason) {
+      setError(errorMessage(reason));
+    } finally {
+      setFinishing(false);
+    }
+  }
+  async function resolveCheck(action: "fix" | "dismiss") {
+    setError(null);
+    setResolvingCheck(true);
+    try {
+      setWorkspace(await api.call("tasks.resolveCheck", { id: task.id, action }));
+    } catch (reason) {
+      setError(errorMessage(reason));
+    } finally {
+      setResolvingCheck(false);
+    }
+  }
+  /** The primary way to finish a task: merge its worktree first, then mark it done. */
+  function finish() {
+    if (canFinish) void (mergeable ? merge(true) : changeStatus("done"));
+  }
+
+  async function changeWorktree(worktree: boolean) {
+    setError(null);
+    try {
+      await saveTaskWorktree(task.projectId, task.id, worktree);
+      if (workspace) setWorkspace({ ...workspace, worktree });
+    } catch (reason) {
+      setError(errorMessage(reason));
+    }
+  }
+
+  /** Tags do not affect the run, so they save at once, in any status. */
+  async function changeTags(tags: string[]) {
+    setError(null);
+    try {
+      await board.updateTask({ id: task.id, tags });
+    } catch (reason) {
+      setError(errorMessage(reason));
+    }
+  }
+
+  function close() {
+    if (!editsDirty || window.confirm("Discard unsaved changes?")) onClose("dismissed");
+  }
+
+  async function saveAndClose() {
+    if (!canSaveAndClose) return;
+    if (!editsDirty || (await save())) onClose("saved");
+  }
+
+  useEffect(() => {
+    const shortcut = (event: KeyboardEvent) => {
+      if (!active || event.defaultPrevented || event.isComposing || dialogOpen()) return;
+      if (hasShortcutFocus && !hasShortcutFocus()) return;
+      // Shift+Tab cycles the task's mode wherever focus is, not only in its prompt.
+      if (
+        modeControl &&
+        isModeShortcut({
+          key: event.key,
+          shiftKey: event.shiftKey,
+          metaKey: event.metaKey,
+          ctrlKey: event.ctrlKey,
+          altKey: event.altKey,
+          repeat: false,
+        })
+      ) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (!event.repeat) rotateMode();
+        return;
+      }
+      if (
+        event.key === "Escape" &&
+        event.target instanceof Element &&
+        event.target.closest('[data-prompt-shortcuts-open="true"]')
+      )
+        return;
+      if (event.key === "Escape" && actionsOpen) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        setActionsOpen(false);
+        return;
+      }
+      if (isFocusInput(event)) {
+        const input = detail.current?.querySelector<HTMLElement>("textarea:not(:disabled)");
+        if (!input) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        input.focus();
+        return;
+      }
+      if (!hasCommand(event)) return;
+      const key = event.key.toLowerCase();
+      if (key === "enter" && event.shiftKey) {
+        if (!offersFinish) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        finish();
+      } else if (key === "enter") {
+        if (editableDraft) {
+          event.preventDefault();
+          void save("queued");
+        } else if (
+          reply.trim() ||
+          (execution.answering ? execution.answering.chosenAll : replyComments.length > 0)
+        ) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          void sendReply();
+        } else if (task.status === "needs_input" && !execution.state?.requests.length) {
+          event.preventDefault();
+          if (!board.busy && !editsDirty) void changeStatus("queued");
+        }
+      } else if (key === "s") {
+        event.preventDefault();
+        void saveAndClose();
+      }
+    };
+    window.addEventListener("keydown", shortcut, true);
+    return () => window.removeEventListener("keydown", shortcut, true);
+  });
+
+  async function archive() {
+    if (confirmArchiveWorkspace && !confirmArchiveWorkspace()) return;
+    setError(null);
+    try {
+      await board.archiveTask(task.id);
+      onClose("archived");
+    } catch (reason) {
+      setConfirmArchive(false);
+      setError(errorMessage(reason));
+    }
+  }
+
+  const branchChanges = (
+    <BranchChanges
+      key={task.id}
+      changes={changes}
+      worktree={workspace?.worktree ?? false}
+      worktreeBranch={workspace?.worktree && workspace.phase !== "merged" ? workspace.branch : null}
+      directories={workspace?.directories ?? []}
+      projectPath={worktreeDefault?.path}
+      onOpenDiff={onOpenDiff}
+      {...(workspace &&
+        task.status !== "working" &&
+        !projectDirty &&
+        (!workspace.worktree || (!merging && workspace.phase !== "preparing")) && {
+          onChange: setChanges,
+        })}
+    />
+  );
+
+  const worktreeButton = workspace && worktreeDefault && worktreeShown && (
+    <WorktreeButton
+      enabled={workspace.worktree}
+      disabled={board.busy || !worktreeToggles}
+      unavailable={!worktreeDefault.git}
+      fixed={!editableDraft}
+      onClick={() => void changeWorktree(!workspace.worktree)}
+    />
+  );
+
+  const taskActions = (
+    <>
+      {branchChanges}
+      {offersMerge && <ConflictWarning changes={changes} />}
+      {offersFinish && (
+        <button type="button" className={styles.primary} disabled={!canFinish} onClick={finish}>
+          {merging ? "Merging…" : mergeable && workspace?.unmerged ? "Merge" : "Done"}{" "}
+          <kbd>⌘⇧↵</kbd>
+        </button>
+      )}
+      {task.status === "done" && workspace?.unmerged && (
+        <button
+          type="button"
+          className={styles.primary}
+          disabled={board.busy || merging || finishing}
+          onClick={() => {
+            void merge();
+          }}
+        >
+          {merging ? "Merging…" : "Merge"}
+        </button>
+      )}
+      {showRetry && (
+        <>
+          {gaugeByRetry && resumeGauge}
+          <button
+            type="button"
+            disabled={board.busy || editsDirty}
+            aria-describedby={gaugeByRetry ? resumeDescription : undefined}
+            onClick={() => {
+              void changeStatus("queued");
+            }}
+          >
+            Retry last attempt
+          </button>
+        </>
+      )}
+      {editsDirty && (
+        <button
+          type="button"
+          disabled={board.busy || !canSaveEdits}
+          onClick={() => {
+            void save();
+          }}
+        >
+          Save changes
+        </button>
+      )}
+    </>
+  );
+
+  return (
+    <aside ref={detail} className={styles.detail} aria-label="Task detail">
+      <div className={styles.detailScroll}>
+        <header className={styles.detailHeader}>
+          <button
+            className={styles.detailProject}
+            onClick={onOpenProject}
+            title={task.epicId ? "Open epic" : "Open project"}
+          >
+            <span>
+              {board.projects.find((item) => item.id === draft.projectId)?.name ??
+                project?.name ??
+                "Project"}
+              {task.epicId && " / Epic"}
+            </span>
+            <span aria-hidden="true">→</span>
+          </button>
+          <div className={styles.detailHeaderActions}>
+            <button
+              className={styles.taskReference}
+              aria-label="Copy task reference"
+              title={copied ? "Copied!" : taskReference}
+              onClick={() => {
+                void navigator.clipboard.writeText(taskReference).then(
+                  () => setCopied(true),
+                  (reason: unknown) => setError(errorMessage(reason)),
+                );
+              }}
+            >
+              <span>{copied ? "Copied" : taskReferenceLabel(task.id)}</span>
+              <CopyIcon />
+            </button>
+            <AddTagButton disabled={board.busy || addingTag} onClick={() => setAddingTag(true)} />
+            <div className={styles.detailMenu} ref={actions}>
+              <button
+                className={styles.iconButton}
+                aria-label="Task actions"
+                aria-haspopup="menu"
+                aria-expanded={actionsOpen}
+                onClick={() => setActionsOpen(!actionsOpen)}
+              >
+                <MoreIcon />
+              </button>
+              {actionsOpen && (
+                <div className={styles.detailMenuPanel} role="menu">
+                  <button
+                    role="menuitem"
+                    disabled={board.busy}
+                    onClick={() => {
+                      setActionsOpen(false);
+                      setEditing(true);
+                    }}
+                  >
+                    Edit task
+                  </button>
+                  {editableDraft && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={board.busy || editsDirty}
+                      onClick={() => {
+                        setActionsOpen(false);
+                        void changeStatus("done");
+                      }}
+                    >
+                      Mark done <kbd>⌘⇧↵</kbd>
+                    </button>
+                  )}
+                  {(mergeable || leavesUnmerged) && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={board.busy || editsDirty}
+                      onClick={() => {
+                        setActionsOpen(false);
+                        void changeStatus("done");
+                      }}
+                    >
+                      Done without merging
+                    </button>
+                  )}
+                  <button role="menuitem" onClick={onOpenProject}>
+                    {task.epicId ? "View epic" : "View project"}
+                  </button>
+                  <button
+                    role="menuitem"
+                    disabled={board.busy}
+                    onClick={() => {
+                      setActionsOpen(false);
+                      setConfirmArchive(true);
+                    }}
+                  >
+                    Archive task
+                  </button>
+                </div>
+              )}
+            </div>
+            {!embedded && (
+              <button
+                className={styles.iconButton}
+                aria-label="Close task detail"
+                title="Close (Esc or ⌘W)"
+                onClick={close}
+              >
+                <CloseIcon />
+              </button>
+            )}
+          </div>
+        </header>
+        <div className={styles.detailTitleRow}>
+          {editableDraft ? (
+            <input
+              className={styles.detailTitleInput}
+              aria-label="Task title"
+              placeholder="Task title (optional)"
+              value={title}
+              disabled={board.busy}
+              onChange={(event) => setTitle(event.target.value)}
+            />
+          ) : (
+            <h2 className={styles.detailTitle}>{task.title}</h2>
+          )}
+          <div className={styles.detailStatus}>
+            <TagFields
+              tags={task.tags}
+              disabled={board.busy}
+              adding={addingTag}
+              onClose={() => setAddingTag(false)}
+              onChange={(tags) => {
+                void changeTags(tags);
+              }}
+            />
+            {task.needsInputReason && (
+              <span className={styles.help}>{needsInputLabels[task.needsInputReason]}</span>
+            )}
+            <StatusBadge status={task.status} />
+          </div>
+        </div>
+        {editableDraft && (
+          <div {...images.handlers} className={images.dragging ? styles.dropTarget : undefined}>
+            <PromptInput
+              inputClassName={styles.detailPrompt}
+              ariaLabel="Task prompt"
+              label={false}
+              placeholder="Describe the work to do. Paste or drop images to attach them."
+              rows={8}
+              value={draft}
+              disabled={board.busy}
+              onChange={setDraft}
+              projects={board.projects}
+              defaults={board.defaults}
+              rules={{ ...promptRules, commands: worktreeCommands }}
+              onKeyDown={cycleMode}
+            />
+            <AttachmentList
+              attachments={promptImages}
+              uploading={images.uploading}
+              onRemove={
+                board.busy
+                  ? undefined
+                  : (id) => setPromptImages((current) => current.filter((image) => image.id !== id))
+              }
+            />
+            {images.error && (
+              <p role="alert" className={styles.error}>
+                {images.error}
+              </p>
+            )}
+          </div>
+        )}
+        <TaskActivity
+          key={task.id}
+          taskId={task.id}
+          onOpenFile={onOpenFile}
+          runs={runs}
+          prompt={task.body}
+          promptCreatedAt={task.createdAt}
+          taskUpdatedAt={task.updatedAt}
+          onOriginalImageCount={setOriginalImageCount}
+          active={active}
+          compacting={compactionPending}
+          footer={execution.answering && <TaskQuestion control={execution} />}
+        />
+        {error && (
+          <p role="alert" className={styles.error}>
+            {error}
+          </p>
+        )}
+        {replyDraft.error !== null && (
+          <p role="alert" className={styles.error}>
+            Could not save or restore your unsent reply: {errorMessage(replyDraft.error)}
+          </p>
+        )}
+      </div>
+      {workspace?.worktree && !editableDraft && (
+        <WorktreeStatus
+          workspace={workspace}
+          busy={board.busy || resolvingCheck}
+          onResolveCheck={(action) => {
+            void resolveCheck(action);
+          }}
+        />
+      )}
+      {!editableDraft && !agentDraft && modelSwitchNotice(draft)}
+      {!editableDraft && (
+        <TaskReply
+          execution={execution}
+          {...(execution.answering && {
+            answering: {
+              agent: providerLabels[execution.state?.provider ?? provider],
+              ready: execution.answering.chosenAll,
+              pausable: execution.answering.pausable,
+            },
+          })}
+          {...(modeControl && { mode: modeControl })}
+          worktree={worktreeButton}
+          value={reply}
+          onChange={(body) => updateReply((current) => ({ ...current, body }))}
+          attachments={replyImages}
+          onAttach={(upload) =>
+            updateReply((current) => ({
+              ...current,
+              attachments: [...current.attachments, upload],
+            }))
+          }
+          onRemoveAttachment={(id) =>
+            updateReply((current) => ({
+              ...current,
+              attachments: current.attachments.filter((image) => image.id !== id),
+            }))
+          }
+          comments={replyComments}
+          onRemoveComment={(id) =>
+            updateReply((current) => ({
+              comments: current.comments.filter((comment) => comment.id !== id),
+            }))
+          }
+          onSend={() => {
+            void sendReply();
+          }}
+          onStop={() => {
+            // A paused question stays in Needs input, ready to answer after the agent stops.
+            if (execution.answering?.pausable) void changeStatus("needs_input", "question");
+            else void changeStatus("draft");
+          }}
+          status={task.status}
+          cli={isExternalRun(lastRun)}
+          disabled={board.busy || merging}
+          shortcuts={{
+            value: draft,
+            projects: board.projects,
+            defaults: board.defaults,
+            rules: replyRules,
+            onChange: (next) =>
+              setDraft((current) => ({
+                ...current,
+                projectId: next.projectId,
+                provider: next.provider,
+                model: next.model,
+                effortLevel: next.effortLevel,
+              })),
+          }}
+          actions={taskActions}
+          resumeGauge={gaugeByRetry ? undefined : resumeGauge}
+          {...(resumeGauge && { resumeDescription })}
+          {...(canEdit && { onPickAgent: () => setAgentDraft(draft) })}
+        />
+      )}
+      {editableDraft && (
+        <footer className={styles.detailFooter}>
+          <p className={styles.help} role="status">
+            <AgentSummary
+              label={`${providerLabels[provider]} · ${modelLabel} · ${effortLabel}`}
+              disabled={board.busy}
+              {...(canEdit && { onClick: () => setAgentDraft(draft) })}
+            />
+          </p>
+          {modeControl && (
+            <>
+              <span aria-hidden="true">|</span>
+              <PermissionModePicker {...modeControl} />
+            </>
+          )}
+          {worktreeButton}
+          <span className={styles.detailFooterSpace} />
+          {branchChanges}
+          <button
+            type="button"
+            disabled={!canSaveAndClose}
+            onClick={() => {
+              void saveAndClose();
+            }}
+          >
+            Save draft <kbd>⌘S</kbd>
+          </button>
+          <button
+            type="button"
+            className={styles.primary}
+            disabled={board.busy || images.uploading || !valid}
+            onClick={() => {
+              void save("queued");
+            }}
+          >
+            Queue <kbd>⌘↵</kbd>
+          </button>
+        </footer>
+      )}
+      {editableDraft && <TaskPermissionStatus control={execution} />}
+      {editing && (
+        <Modal title="Edit task" busy={board.busy} onClose={() => setEditing(false)}>
+          <form
+            className={styles.form}
+            onSubmit={(event) => {
+              event.preventDefault();
+              void save();
+            }}
+          >
+            <label>
+              Title
+              <input
+                autoFocus
+                value={title}
+                onChange={(event) => setTitle(event.target.value)}
+                disabled={board.busy}
+              />
+            </label>
+            <label>
+              Project
+              <select
+                value={draft.projectId}
+                onChange={(event) => setDraft({ ...draft, projectId: event.target.value })}
+                disabled={board.busy || !canEdit || Boolean(promptRules.projectLocked)}
+              >
+                {!board.projects.some((item) => item.id === draft.projectId) && (
+                  <option value={draft.projectId} disabled>
+                    Unavailable project
+                  </option>
+                )}
+                {board.projects.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                  </option>
+                ))}
+              </select>
+              {promptRules.projectLocked && (
+                <span className={styles.help}>{promptRules.projectLocked}</span>
+              )}
+            </label>
+            <PromptInput
+              rows={10}
+              required={draft.body !== task.body}
+              value={draft}
+              onChange={setDraft}
+              disabled={board.busy || !canEdit}
+              projects={board.projects}
+              defaults={board.defaults}
+              rules={promptRules}
+            />
+            {!canEdit && (
+              <p className={styles.help}>
+                Only the title can change until the current turn finishes.
+              </p>
+            )}
+            {error && (
+              <p className={styles.error} role="alert">
+                {error}
+              </p>
+            )}
+            <div className={styles.formFooter}>
+              <button type="button" onClick={() => setEditing(false)}>
+                Close
+              </button>
+              <button
+                className={styles.primary}
+                disabled={board.busy || !editsDirty || !canSaveEdits}
+              >
+                Save changes
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+      {agentDraft && (
+        <TaskAgentModal
+          value={agentDraft}
+          onChange={(next) => setAgentDraft({ ...agentDraft, ...next })}
+          board={board}
+          allowDefault={isDraft && !agentLocked}
+          agentLocked={agentLocked}
+          modelLocked={Boolean(promptRules.modelLocked)}
+          notice={modelSwitchNotice(agentDraft)}
+          valid={savable(agentDraft)}
+          error={error}
+          onSave={() => {
+            setDraft(agentDraft);
+            void save(undefined, agentDraft);
+          }}
+          onClose={() => setAgentDraft(null)}
+        />
+      )}
+      {confirmArchive && (
+        <Modal title="Archive task?" busy={board.busy} onClose={() => setConfirmArchive(false)}>
+          <div className={styles.form}>
+            <p>This task will be removed from the board. Its history and files will be kept.</p>
+            {task.status === "working" && (
+              <p className={styles.help}>Its running attempt will be stopped.</p>
+            )}
+            <div className={styles.formFooter}>
+              <button disabled={board.busy} onClick={() => setConfirmArchive(false)}>
+                Keep task
+              </button>
+              <button
+                className={styles.primary}
+                disabled={board.busy}
+                onClick={() => {
+                  void archive();
+                }}
+              >
+                Archive task
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+    </aside>
+  );
+}
+
+/** Mounted only while open, so opening it refreshes the agent's models. */
+function TaskAgentModal({
+  value,
+  onChange,
+  board,
+  allowDefault,
+  agentLocked,
+  modelLocked,
+  notice,
+  valid,
+  error,
+  onSave,
+  onClose,
+}: {
+  value: AgentDraft;
+  onChange: (next: AgentDraft) => void;
+  board: BoardState;
+  allowDefault: boolean;
+  agentLocked: boolean;
+  modelLocked: boolean;
+  notice: ReactNode;
+  valid: boolean;
+  error: string | null;
+  onSave: () => void;
+  onClose: () => void;
+}) {
+  const discovery = useAgentCatalog(
+    agentProviderSchema.parse(value.provider || board.defaults.provider),
+  );
+  return (
+    <Modal title="Task agent" busy={board.busy} onClose={onClose}>
+      <form
+        className={styles.form}
+        onSubmit={(event) => {
+          event.preventDefault();
+          onSave();
+        }}
+      >
+        <fieldset className={styles.fields} disabled={board.busy}>
+          <AgentFields
+            value={value}
+            onChange={onChange}
+            defaults={board.defaults}
+            discovery={discovery}
+            allowDefault={allowDefault}
+            agentLocked={agentLocked}
+            modelLocked={modelLocked}
+          />
+        </fieldset>
+        {agentLocked && <p className={styles.help}>The agent is fixed once work starts.</p>}
+        {notice}
+        {error && (
+          <p className={styles.error} role="alert">
+            {error}
+          </p>
+        )}
+        <div className={styles.formFooter}>
+          <RefreshModelsButton discovery={discovery} disabled={board.busy} />
+          <button type="button" onClick={onClose}>
+            Cancel
+          </button>
+          <button className={styles.primary} disabled={board.busy || !valid}>
+            Save changes
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}

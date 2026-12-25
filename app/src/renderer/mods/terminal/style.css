@@ -1,0 +1,42 @@
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--terminal-bg);
+  color: var(--text);
+  font: var(--font-size) var(--font);
+}
+
+#root {
+  display: flex;
+  flex-direction: column;
+}
+
+[role="status"] {
+  color: var(--text-dim);
+}
+
+[role="status"]:not(:empty) {
+  padding: 8px 14px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.terminal-viewport {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  margin: 8px 0 0 10px;
+}
+
+.terminal-viewport .xterm {
+  height: 100%;
+}
+
+.terminal-viewport .xterm .xterm-viewport {
+  background-color: var(--terminal-bg);
+}

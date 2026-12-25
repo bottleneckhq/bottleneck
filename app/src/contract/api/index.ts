@@ -1,0 +1,37 @@
+export {
+  API_COMPATIBILITY,
+  API_VERSION,
+  API_VERSION_HEADER,
+  CLIENT_VERSION_HEADER,
+} from "./version.js";
+
+export { MAX_ATTACHMENTS, operations } from "./operations.js";
+export { diffCommentSchema, MAX_COMMENTS } from "./comments.js";
+export type { DiffComment, DiffLine } from "./comments.js";
+export type { OperationName, Operations } from "./operations.js";
+export type { ExecutionQuestion, ExecutionState, QuestionAnswers } from "./execution.js";
+export type {
+  DiffComparison,
+  ProjectDiff,
+  ProjectDiffFile,
+  ProjectDiffOptions,
+  TaskBranchConflicts,
+  TaskBranches,
+  TaskChanges,
+  TaskDiff,
+  TaskDiffFile,
+  TaskDiffOptions,
+  WorkspaceState,
+} from "./workspace.js";
+
+export { eventsNotificationSchema, eventsSubscriptionSchema } from "./subscription.js";
+export type { EventsNotification, EventsSubscription } from "./subscription.js";
+
+export { createClient } from "./client.js";
+export type {
+  ApiRequest,
+  ApiRequestHeaders,
+  CreateClientOptions,
+  BottleneckClient,
+  Transport,
+} from "./client.js";

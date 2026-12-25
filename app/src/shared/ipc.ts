@@ -1,0 +1,233 @@
+import type {
+  FileDocument,
+  FileEntry,
+  ListFilesRequest,
+  ReadFilesRequest,
+  SaveFilesRequest,
+} from "./files.js";
+import type { ApiRequest, TaskChanges } from "#api";
+import type { BrowserEvent, BrowserRequest } from "./browser.js";
+import type { ModCatalog, ModSettingsRequest } from "../contract/mod/index.js";
+import type { ModPackage } from "../contract/mod/package.js";
+import type { TerminalRequest } from "../contract/mod/terminal.js";
+
+/** Every data API operation goes through this channel. */
+export const INVOKE_CHANNEL = "bottleneck:invoke";
+/** Desktop-only native folder selection; no arbitrary filesystem access. */
+export const PICK_FOLDER_CHANNEL = "bottleneck:pick-folder";
+/** Desktop-only read of a project's device-local paths; the public API never returns paths. */
+export const PROJECT_PATHS_CHANNEL = "bottleneck:project-paths";
+/** Desktop-only estimate for resuming the task's local Claude session. */
+export const RESUME_CHANNEL = "bottleneck:resume-estimate";
+/** Desktop-only native compaction of a task's recorded local session. */
+export const COMPACT_CONTEXT_CHANNEL = "bottleneck:compact-context";
+/** Desktop-only creation of a local merge target for a worktree task. */
+export const CREATE_BRANCH_CHANNEL = "bottleneck:create-branch";
+/** Desktop-only routing of a file link from a task’s output. */
+export const OPEN_FILE_CHANNEL = "bottleneck:open-file";
+/** Desktop-only browsing and editing through the Files pane. */
+export const FILES_LIST_CHANNEL = "bottleneck:files-list";
+export const FILES_READ_CHANNEL = "bottleneck:files-read";
+export const FILES_SAVE_CHANNEL = "bottleneck:files-save";
+/** Main-process notification for the manual development rebuild overlay. */
+export const DEV_REBUILD_CHANNEL = "bottleneck:dev-rebuild";
+/** Main-process notification that Cmd/Ctrl+W was pressed; see `registerAppMenu`. */
+export const CLOSE_REQUEST_CHANNEL = "bottleneck:close-request";
+/** Main-process notification that About or Check for Updates was chosen in the app menu. */
+export const ABOUT_REQUEST_CHANNEL = "bottleneck:about-request";
+/** Main-process request for the window to approve a merge and its commit message. */
+export const MERGE_REQUEST_CHANNEL = "bottleneck:merge-request";
+/** Desktop-only answer to a merge request; mods can't send it. */
+export const MERGE_ANSWER_CHANNEL = "bottleneck:merge-answer";
+/** Desktop-only feedback submission; the renderer's CSP blocks requests to other origins. */
+export const FEEDBACK_CHANNEL = "bottleneck:feedback";
+/** Desktop-only addition of a note to the journal file; see `addNote`. */
+export const ADD_NOTE_CHANNEL = "bottleneck:add-note";
+/** Desktop-only read of the journal file, for the shell to pass to a journal pane. */
+export const READ_JOURNAL_CHANNEL = "bottleneck:read-journal";
+/** Desktop-only save of the journal file as edited in a journal pane; see `saveJournal`. */
+export const SAVE_JOURNAL_CHANNEL = "bottleneck:save-journal";
+/** Desktop-only control of the Browser pane's pages; see `registerBrowser`. */
+export const BROWSER_CHANNEL = "bottleneck:browser";
+/** Main-process notification of a Browser page's state, focus, or a shell shortcut. */
+export const BROWSER_EVENT_CHANNEL = "bottleneck:browser-event";
+export const MOD_LIST_CHANNEL = "bottleneck:mods-list";
+export const MOD_INVOKE_CHANNEL = "bottleneck:mods-invoke";
+export const MOD_CHANGED_CHANNEL = "bottleneck:mods-changed";
+export const MOD_SAVE_CHANNEL = "bottleneck:mods-save";
+export const MOD_DELETE_CHANNEL = "bottleneck:mods-delete";
+export const MOD_SETTINGS_CHANNEL = "bottleneck:mods-settings";
+export const MOD_TERMINAL_CHANNEL = "bottleneck:mods-terminal";
+export const MOD_TERMINAL_RELEASE_CHANNEL = "bottleneck:mods-terminal-release";
+
+export type InvokeErrorCode =
+  | "forbidden"
+  | "invalid_request"
+  | "unsupported_version"
+  | "unknown_operation"
+  | "not_implemented"
+  | "invalid_input"
+  | "invalid_output"
+  | "not_found"
+  | "internal";
+
+export type InvokeResult =
+  { ok: true; data: unknown } | { ok: false; error: { code: InvokeErrorCode; message: string } };
+
+/** A project's folder and extra directories on this device. */
+export interface ProjectPaths {
+  repoPath: string;
+  extraDirectoryPaths: string[];
+  /** The folder is in a Git working tree, so its tasks can use worktrees. */
+  git: boolean;
+  /**
+   * The extra directories that get their own worktree in a task that uses one: each that is in a
+   * Git repository the project doesn't already have.
+   */
+  worktreeDirectoryPaths: string[];
+}
+
+export interface ClaudeCacheEstimate {
+  contextTokens: number;
+  recacheTokens: number;
+  /** Estimated expiry in epoch milliseconds, when Claude reported a single cache lifetime. */
+  expiresAt: number | null;
+}
+
+export type ResumeProvider = "claude" | "codex";
+export interface CodexCacheEstimate {
+  contextTokens: number;
+  cachedTokens: number | null;
+  observedAt: number;
+  expiresAt: null;
+}
+
+export interface ResumeEstimate {
+  retryResumes: boolean;
+  cache: ClaudeCacheEstimate | CodexCacheEstimate;
+}
+
+/** Files with uncommitted edits in a target's folder that a merge would also change. */
+export interface LocalEdits {
+  files: string[];
+  /** The edits and the merge change the same lines, so Git can't combine them. */
+  conflict: boolean;
+}
+
+/** One directory a merge would change. */
+export interface MergeDirectory {
+  /** The extra directory's folder name; null for the project folder. */
+  directory: string | null;
+  target: string;
+  /** The original folder. */
+  projectPath: string;
+  /** Runs before anything lands; empty runs nothing. */
+  checkCommand: string;
+  /** Files a test merge says will conflict, or null when Git can't test one. */
+  conflicts: string[] | null;
+  /** Edits in the way in the original folder, or null when there are none or `conflicts` come first. */
+  localEdits: LocalEdits | null;
+}
+
+/** The user's approval of a merge. */
+export interface MergeAnswer {
+  /** The commit message. */
+  message: string;
+  /**
+   * What to do with `localEdits`: `combine` leaves them uncommitted beside the merged changes,
+   * unchecked; `agent` adds them to the task's branch for its agent to reconcile, then the merge
+   * is approved again. Without a choice, such edits stop the merge.
+   */
+  edits?: "combine" | "agent";
+}
+
+/** A merge waiting for the user's approval. */
+export interface MergeRequest {
+  id: number;
+  /** The task's title. */
+  title: string;
+  target: string;
+  projectPath: string;
+  /** Runs before the merge lands; empty runs nothing. */
+  checkCommand: string;
+  /** The suggested commit message. */
+  message: string;
+  /**
+   * Files a test merge says will conflict, or null when Git can't test one. Approving with any,
+   * or untested, lets the task's agent resolve conflicts in a new turn.
+   */
+  conflicts: string[] | null;
+  /** Every directory that would change, the project folder first. The fields above are the first one's. */
+  directories: MergeDirectory[];
+}
+
+/** The journal as edited in a pane. */
+export interface JournalEdit {
+  text: string;
+  /** The journal's text when the edit began. */
+  previous: string;
+}
+
+export interface JournalSave {
+  /** False when the file no longer held the edit's `previous` text, so nothing was written. */
+  saved: boolean;
+  /** The file's text now. */
+  text: string;
+}
+
+/** A feedback message, with an email only when the user wants a reply. */
+export interface Feedback {
+  message: string;
+  email: string | null;
+}
+
+export interface CreateBranchRequest {
+  id: string;
+  branch: string;
+  from: string;
+  directory?: string;
+}
+
+/** What the preload exposes as `window.bottleneck`. */
+export interface BottleneckBridge {
+  invoke(request: ApiRequest): Promise<InvokeResult>;
+  pickFolder(): Promise<string | null>;
+  projectPaths(projectId: string): Promise<ProjectPaths | null>;
+  resumeEstimate(taskId: string, provider: ResumeProvider): Promise<ResumeEstimate | null>;
+  compactContext(taskId: string): Promise<void>;
+  createBranch(request: CreateBranchRequest): Promise<TaskChanges>;
+  /** True when the shell should open the link in Files. */
+  openFile(taskId: string, href: string): Promise<boolean>;
+  listFiles(request: ListFilesRequest): Promise<FileEntry[]>;
+  readFileDocument(request: ReadFilesRequest): Promise<FileDocument>;
+  saveFileDocument(request: SaveFilesRequest): Promise<void>;
+  onDevelopmentRebuild(listener: (building: boolean) => void): () => void;
+  onCloseRequest(listener: () => void): () => void;
+  onAboutRequest(listener: () => void): () => void;
+  onMergeRequest(listener: (request: MergeRequest) => void): () => void;
+  /** Approves a merge, or cancels it with null. */
+  answerMerge(id: number, answer: MergeAnswer | null): Promise<void>;
+  submitFeedback(feedback: Feedback): Promise<void>;
+  /** Adds a note to the end of the journal. */
+  addNote(text: string): Promise<void>;
+  /** The journal's text, which is empty until the first note. */
+  readJournal(): Promise<string>;
+  saveJournal(edit: JournalEdit): Promise<JournalSave>;
+  /** Controls a Browser pane's page. Results depend on the action; see `registerBrowser`. */
+  browser(request: BrowserRequest): Promise<unknown>;
+  onBrowserEvent(listener: (event: BrowserEvent) => void): () => void;
+  listMods(): Promise<ModCatalog>;
+  invokeMod(modId: string, request: unknown): Promise<InvokeResult>;
+  saveMod(mod: ModPackage, replace: boolean): Promise<void>;
+  deleteMod(modId: string): Promise<void>;
+  configureMods(request: ModSettingsRequest): Promise<void>;
+  /** `paneId` names the Workspace pane whose last folder the bundled Terminal reopens in. */
+  modTerminal(
+    modId: string,
+    frame: string,
+    request: TerminalRequest,
+    paneId?: string,
+  ): Promise<InvokeResult>;
+  releaseModTerminalFrame(frame: string): Promise<void>;
+  onModsChanged(listener: () => void): () => void;
+}

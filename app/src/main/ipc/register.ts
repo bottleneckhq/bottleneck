@@ -1,0 +1,200 @@
+import { mkdir, realpath, stat } from "node:fs/promises";
+import { homedir } from "node:os";
+import { dirname } from "node:path";
+
+import { dialog, ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from "electron";
+import { uuidV7Schema } from "#schema";
+import { z } from "zod";
+
+import {
+  RESUME_CHANNEL,
+  COMPACT_CONTEXT_CHANNEL,
+  CREATE_BRANCH_CHANNEL,
+  ADD_NOTE_CHANNEL,
+  FEEDBACK_CHANNEL,
+  INVOKE_CHANNEL,
+  MERGE_ANSWER_CHANNEL,
+  OPEN_FILE_CHANNEL,
+  FILES_LIST_CHANNEL,
+  FILES_READ_CHANNEL,
+  FILES_SAVE_CHANNEL,
+  PICK_FOLDER_CHANNEL,
+  PROJECT_PATHS_CHANNEL,
+  READ_JOURNAL_CHANNEL,
+  SAVE_JOURNAL_CHANNEL,
+  type JournalSave,
+  type ResumeEstimate,
+  type ResumeProvider,
+  type ProjectPaths,
+} from "../../shared/ipc.js";
+import {
+  listFilesSchema,
+  readFilesSchema,
+  saveFilesSchema,
+  type FilesScope,
+} from "../../shared/files.js";
+import { canPreviewFile, isMarkdown, listFiles, readDocument, saveDocument } from "../files.js";
+import type { MergeConfirmation } from "../merge-confirmation.js";
+import { submitFeedback } from "../feedback.js";
+import { resolveFileLink } from "../file-links.js";
+import { addNote, readJournal, saveJournal } from "../journal.js";
+import type { ProjectsService } from "../services/projects.js";
+import type { TasksService } from "../services/tasks.js";
+import { isRepository } from "../execution/git.js";
+import type { Workspaces } from "../execution/workspaces.js";
+import { isTrustedAppSender } from "../security.js";
+import { handleInvoke, type Handlers } from "./router.js";
+
+const journalUnavailable = "The journal is only available in Bottleneck's window";
+
+const createBranchRequest = z.object({
+  id: uuidV7Schema,
+  branch: z.string().trim().min(1),
+  from: z.string().min(1),
+  directory: z.string().min(1).optional(),
+});
+
+export function registerIpc(
+  handlers: Handlers,
+  window: BrowserWindow,
+  isTrustedUrl: (url: string) => boolean,
+  projects: Pick<ProjectsService, "localPaths" | "lastRepoPath">,
+  tasks: Pick<TasksService, "get">,
+  workspaces: Pick<Workspaces, "folder" | "worktreeDirectories" | "createBranch">,
+  merges: Pick<MergeConfirmation, "answer" | "cancel">,
+  resumeEstimate: (taskId: string, provider: ResumeProvider) => Promise<ResumeEstimate | null>,
+  compactContext: (taskId: string) => Promise<void>,
+  journalPath: string,
+): void {
+  const trusted = (event: IpcMainInvokeEvent) =>
+    isTrustedAppSender(event.sender.id, event.senderFrame, window.webContents.id, isTrustedUrl);
+  ipcMain.handle(INVOKE_CHANNEL, (event, request: unknown) =>
+    handleInvoke(handlers, request, trusted(event)),
+  );
+  // Start beside the last folder picked this session, else this device's newest project folder.
+  let lastPicked: string | null = null;
+  ipcMain.handle(PICK_FOLDER_CHANNEL, async (event): Promise<string | null> => {
+    if (!trusted(event))
+      throw new Error("Folder selection is only available in Bottleneck's window");
+    const previous = lastPicked ?? projects.lastRepoPath();
+    const result = await dialog.showOpenDialog(window, {
+      defaultPath: previous ? dirname(previous) : homedir(),
+      properties: ["openDirectory", "createDirectory", "promptToCreate"],
+    });
+    const path = result.canceled ? undefined : result.filePaths[0];
+    if (!path) return null;
+    // On Windows promptToCreate can return a directory that does not exist yet.
+    await mkdir(path, { recursive: true });
+    lastPicked = path;
+    // Saving a project resolves links too, and worktree setup goes by the folder's real name.
+    return realpath(path);
+  });
+  ipcMain.handle(
+    PROJECT_PATHS_CHANNEL,
+    async (event, projectId: unknown): Promise<ProjectPaths | null> => {
+      if (!trusted(event))
+        throw new Error("Project paths are only available in Bottleneck's window");
+      if (typeof projectId !== "string") throw new Error("Project ID must be a string");
+      const paths = projects.localPaths(projectId);
+      if (!paths) return null;
+      const [git, worktreeDirectoryPaths] = await Promise.all([
+        isRepository(paths.repoPath),
+        // A folder that has been moved or deleted must not hide the project's settings.
+        workspaces.worktreeDirectories(projectId).catch(() => []),
+      ]);
+      return { ...paths, git, worktreeDirectoryPaths };
+    },
+  );
+  ipcMain.handle(RESUME_CHANNEL, async (event, taskId: unknown, provider: unknown) => {
+    if (!trusted(event))
+      throw new Error("Resume estimates are only available in Bottleneck's window");
+    if (provider !== "claude" && provider !== "codex")
+      throw new Error("Unsupported resume provider");
+    return resumeEstimate(uuidV7Schema.parse(taskId), provider);
+  });
+  ipcMain.handle(COMPACT_CONTEXT_CHANNEL, async (event, taskId: unknown) => {
+    if (!trusted(event))
+      throw new Error("Context compaction is only available in Bottleneck's window");
+    await compactContext(uuidV7Schema.parse(taskId));
+  });
+  ipcMain.handle(CREATE_BRANCH_CHANNEL, async (event, request: unknown) => {
+    if (!trusted(event))
+      throw new Error("Creating branches is only available in Bottleneck's window");
+    const { id, branch, from, directory } = createBranchRequest.parse(request);
+    return workspaces.createBranch(id, branch, from, directory);
+  });
+  function filesBase(scope: FilesScope): string | null {
+    if ("projectId" in scope) return projects.localPaths(scope.projectId)?.repoPath ?? null;
+    const { projectId } = tasks.get(scope.taskId);
+    return workspaces.folder(scope.taskId) ?? projects.localPaths(projectId)?.repoPath ?? null;
+  }
+  ipcMain.handle(FILES_LIST_CHANNEL, (event, input: unknown) => {
+    if (!trusted(event)) throw new Error("Files is only available in Bottleneck's window");
+    const { scope, directory } = listFilesSchema.parse(input);
+    return listFiles(filesBase(scope), directory);
+  });
+  ipcMain.handle(FILES_READ_CHANNEL, (event, input: unknown) => {
+    if (!trusted(event)) throw new Error("Files is only available in Bottleneck's window");
+    const { scope, selection } = readFilesSchema.parse(input);
+    return readDocument(filesBase(scope), selection);
+  });
+  ipcMain.handle(FILES_SAVE_CHANNEL, (event, input: unknown) => {
+    if (!trusted(event)) throw new Error("Files is only available in Bottleneck's window");
+    const { scope, selection, path, previous, text } = saveFilesSchema.parse(input);
+    return saveDocument(() => filesBase(scope), selection, path, previous, text);
+  });
+  // Agents link files by path. Anything that would run code or launch an app is shown in
+  // the file manager instead of opened.
+  ipcMain.handle(OPEN_FILE_CHANNEL, async (event, taskId: unknown, href: unknown) => {
+    if (!trusted(event)) throw new Error("Opening files is only available in Bottleneck's window");
+    if (typeof taskId !== "string" || typeof href !== "string")
+      throw new Error("Task ID and link must be strings");
+    const target = await resolveFileLink(href, filesBase({ taskId }));
+    if (
+      target?.action === "open" &&
+      href.length <= 8192 &&
+      ((isMarkdown(target.path) && (await stat(target.path).catch(() => null))?.isFile()) ||
+        (await canPreviewFile(target.path)))
+    )
+      return true;
+    let problem: string | null;
+    if (!target) problem = "The file doesn't exist.";
+    else if (target.action === "reveal") {
+      shell.showItemInFolder(target.path);
+      problem = null;
+    } else problem = (await shell.openPath(target.path)) || null;
+    if (problem)
+      void dialog
+        .showMessageBox(window, {
+          type: "warning",
+          message: "Couldn't open link",
+          detail: `${href}\n\n${problem}`,
+        })
+        .catch(console.error);
+    return false;
+  });
+  ipcMain.handle(MERGE_ANSWER_CHANNEL, (event, id: unknown, answer: unknown) => {
+    if (!trusted(event)) throw new Error("Merges can only be approved in Bottleneck's window");
+    merges.answer(id, answer);
+  });
+  // Without its page, an open question could never be answered and would block later merges.
+  window.webContents.on("did-navigate", merges.cancel);
+  window.webContents.on("render-process-gone", merges.cancel);
+  window.on("closed", merges.cancel);
+  ipcMain.handle(FEEDBACK_CHANNEL, (event, feedback: unknown): Promise<void> => {
+    if (!trusted(event)) throw new Error("Feedback is only available in Bottleneck's window");
+    return submitFeedback(feedback);
+  });
+  ipcMain.handle(ADD_NOTE_CHANNEL, async (event, text: unknown): Promise<void> => {
+    if (!trusted(event)) throw new Error(journalUnavailable);
+    await addNote(journalPath, text);
+  });
+  ipcMain.handle(READ_JOURNAL_CHANNEL, async (event): Promise<string> => {
+    if (!trusted(event)) throw new Error(journalUnavailable);
+    return readJournal(journalPath);
+  });
+  ipcMain.handle(SAVE_JOURNAL_CHANNEL, async (event, edit: unknown): Promise<JournalSave> => {
+    if (!trusted(event)) throw new Error(journalUnavailable);
+    return saveJournal(journalPath, edit);
+  });
+}

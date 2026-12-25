@@ -1,0 +1,203 @@
+/*
+ * Theme tokens. These are the style API that themes and mods use. The values below are the
+ * Bottleneck defaults, so the first paint matches the default theme. applyTheme() in
+ * theme/themes.ts overrides them from the selected theme record at runtime.
+ */
+:root {
+  --bg: #08080a;
+  --bg-image: var(--bg);
+  --surface: #0e0e11;
+  --surface-2: #141417;
+  --overlay: #0e0e11;
+  --hover: color-mix(in srgb, var(--surface-2) 85%, var(--text));
+  --border: #22262c;
+  --text: #dedbd6;
+  --text-dim: #8d98a7;
+  --text-faint: #5e6670;
+  --accent: #ff5a1f;
+  --accent-soft: color-mix(in srgb, #ff5a1f 14%, transparent);
+  --accent-hover: color-mix(in srgb, var(--accent) 85%, var(--text));
+  --text-on-accent: #120700;
+  --terminal-bg: #040405;
+  --terminal-text: #c9ced6;
+  --status-draft: #5e6670;
+  --status-queued: #8d98a7;
+  --status-working: #ff5a1f;
+  --status-needs-input: #f5c451;
+  --status-pending-approval: #a77bf3;
+  --status-done: #3fb96a;
+  --danger: #e05c5c;
+  --radius: 0px;
+  --radius-lg: 0px;
+  --radius-sm: 0px;
+  --radius-control: 0px;
+  --border-style: solid;
+  --font: ui-monospace, "SF Mono", Menlo, monospace;
+  --font-heading: var(--font);
+  --font-size: 12px;
+  --title-weight: 700;
+  --heading-scale: 1;
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --blur: 0px;
+  --shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+  color-scheme: dark;
+}
+
+:root[data-scheme="light"] {
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg-image);
+  background-attachment: fixed;
+  color: var(--text);
+  font: var(--font-size) / 1.45 var(--font);
+  overflow: hidden;
+}
+
+h1,
+h2,
+h3,
+h4,
+p {
+  margin: 0;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-heading);
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  padding: 5px 12px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+button:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+input,
+textarea,
+select {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 10px;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+input:focus,
+textarea:focus,
+select:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent-soft);
+}
+
+textarea {
+  resize: vertical;
+  line-height: 1.55;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--text-faint);
+}
+
+label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+label > input,
+label > textarea,
+label > select {
+  font-size: 13px;
+}
+
+kbd {
+  font-family: var(--mono);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--text-faint) 35%, transparent);
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

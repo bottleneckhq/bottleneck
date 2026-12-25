@@ -1,0 +1,220 @@
+:root {
+  color-scheme: dark;
+}
+
+:root[data-scheme="light"] {
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: var(--font-size) var(--font);
+}
+
+#root {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  min-width: 0;
+}
+
+.toolbar,
+.footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--surface);
+  flex: none;
+}
+
+.toolbar {
+  border-bottom: 1px var(--border-style, solid) var(--border);
+}
+
+.footer {
+  border-top: 1px var(--border-style, solid) var(--border);
+  justify-content: space-between;
+}
+
+button,
+select {
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 1px var(--border-style, solid) var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+}
+
+button:not(:disabled):hover,
+select:not(:disabled):hover {
+  background: var(--hover);
+}
+
+button:disabled,
+select:disabled {
+  opacity: 0.6;
+}
+
+button:focus-visible,
+select:focus-visible,
+.timeline:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.project {
+  min-width: 0;
+  width: 240px;
+}
+
+.load,
+.older {
+  flex: none;
+}
+
+.notice {
+  margin: 0;
+  padding: 10px 12px;
+  color: var(--text-dim);
+}
+
+.timeline {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.history {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.history th {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  padding: 7px 12px;
+  border-bottom: 1px var(--border-style, solid) var(--border);
+  background: var(--surface);
+  color: var(--text-dim);
+  text-align: start;
+  font-size: 0.86em;
+  font-weight: 600;
+}
+
+.history td {
+  height: 48px;
+  padding: 0;
+}
+
+.history tbody tr {
+  cursor: pointer;
+}
+
+.history tr:hover td,
+.history tr:focus-within td {
+  background: var(--hover);
+}
+
+.history tr.selected td {
+  background: var(--accent-soft);
+}
+
+.history .graph {
+  width: 1%;
+  vertical-align: top;
+  border-inline-end: 1px var(--border-style, solid) var(--border);
+}
+
+.graph svg {
+  display: block;
+  margin-inline-start: 8px;
+}
+
+.graph path {
+  stroke-width: 2;
+  fill: none;
+}
+
+.graph circle {
+  stroke: var(--bg);
+  stroke-width: 1.5;
+}
+
+.history .message,
+.history .hash {
+  padding: 0 12px;
+  box-shadow: inset 0 -1px var(--border);
+}
+
+.message {
+  width: 100%;
+  min-width: 110px;
+  max-width: 0;
+}
+
+.subject,
+.author,
+.ref {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.history .subject {
+  display: block;
+  max-width: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: start;
+  cursor: pointer;
+}
+
+.subject:focus-visible {
+  outline-offset: 2px;
+}
+
+.details {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+  font-size: 0.83em;
+}
+
+.author,
+.hash,
+.count {
+  color: var(--text-dim);
+}
+
+.ref {
+  flex: 0 1 auto;
+  max-width: 42%;
+  padding: 1px 5px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.hash code {
+  font: 0.85em var(--mono);
+  user-select: all;
+}

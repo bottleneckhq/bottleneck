@@ -1,0 +1,472 @@
+import {
+  MAX_TAG_LENGTH,
+  agentProviderSchema,
+  attachmentArtifactSchema,
+  eventSchema,
+  projectSchema,
+  runSchema,
+  settingSchema,
+  settingScopeSchema,
+  taskNeedsInputReasonSchema,
+  taskSchema,
+  taskStatusSchema,
+  uuidV7Schema,
+} from "#schema";
+import { z } from "zod";
+
+import { diffCommentSchema, MAX_COMMENTS } from "./comments.js";
+import { API_VERSION } from "./version.js";
+import { executionStateSchema, questionAnswersSchema } from "./execution.js";
+import {
+  projectDiffFileSchema,
+  projectDiffOptionsSchema,
+  projectDiffSchema,
+  taskBranchConflictsSchema,
+  taskBranchesSchema,
+  taskChangesSchema,
+  diffComparisonSchema,
+  directorySchema,
+  taskDiffFileSchema,
+  taskDiffOptionsSchema,
+  taskDiffSchema,
+  workspaceStateSchema,
+} from "./workspace.js";
+
+const idInput = z.object({
+  id: uuidV7Schema,
+});
+
+/** A task, and one of its extra directories with a worktree; without it, the project folder. */
+const directoryInput = idInput.extend({ directory: z.exactOptional(directorySchema) });
+
+/** Leave a field out, or send null, to use the default from settings. */
+const runPreferenceInput = {
+  provider: z.exactOptional(agentProviderSchema.nullable()),
+  model: z.exactOptional(z.string().min(1).nullable()),
+  effortLevel: z.exactOptional(z.string().min(1).nullable()),
+};
+
+/** Replaces the whole list. The app drops repeats that differ only by case. */
+const tagsInput = z.exactOptional(z.array(z.string().trim().min(1).max(MAX_TAG_LENGTH)));
+
+/** An image saved by `attachments.create` that has not been sent yet. */
+const uploadSchema = z.object({
+  id: uuidV7Schema,
+  filename: z.string().min(1).max(255),
+  mediaType: z.string().min(1),
+  byteSize: z.number().int().nonnegative(),
+});
+
+export const MAX_ATTACHMENTS = 10;
+/** Uploads to send with a prompt. Each upload can be sent once. */
+const attachmentsInput = z.exactOptional(
+  z
+    .array(z.object({ id: uuidV7Schema, filename: z.string().min(1).max(255) }))
+    .max(MAX_ATTACHMENTS),
+);
+
+const settingIdentity = {
+  scope: settingScopeSchema,
+  projectId: uuidV7Schema.nullable(),
+  key: z.string().min(1),
+};
+
+function checkSettingScope(
+  value: { scope: "app" | "project"; projectId: string | null },
+  ctx: z.RefinementCtx,
+) {
+  if ((value.scope === "app") !== (value.projectId === null)) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["projectId"],
+      message: "App settings require null projectId; project settings require a projectId",
+    });
+  }
+}
+
+const usageWindow = z.object({
+  usedPercent: z.number().min(0).max(100),
+  resetsAt: z.number().int().nonnegative(),
+});
+
+/** Tokens a turn processed. Each token is counted in exactly one field. */
+const usageTokens = z.object({
+  /** Input the provider had not cached. */
+  input: z.number().int().nonnegative(),
+  cacheRead: z.number().int().nonnegative(),
+  cacheWrite: z.number().int().nonnegative(),
+  /** Includes reasoning. */
+  output: z.number().int().nonnegative(),
+});
+
+export const usageRanges = ["24h", "7d", "30d", "90d"] as const;
+
+export const operations = {
+  "attachments.create": operation(
+    "attachments.create",
+    // A PNG or JPEG data URL; images are resized to the size agents accept.
+    z.object({ filename: z.string().min(1).max(255), dataUrl: z.string().min(1).max(28_000_000) }),
+    z.object({ attachment: uploadSchema }),
+  ),
+  "attachments.read": operation(
+    "attachments.read",
+    idInput,
+    z.object({ dataUrl: z.string().min(1) }),
+  ),
+  "attachments.list": operation(
+    "attachments.list",
+    z.object({ taskId: uuidV7Schema }),
+    z.object({ attachments: z.array(attachmentArtifactSchema) }),
+  ),
+  "tasks.execution": operation("tasks.execution", idInput, executionStateSchema),
+  "tasks.setPermissionMode": operation(
+    "tasks.setPermissionMode",
+    z.object({ id: uuidV7Schema, mode: z.string().min(1).max(100) }),
+    executionStateSchema,
+  ),
+  "tasks.resolveApproval": operation(
+    "tasks.resolveApproval",
+    z.object({
+      id: uuidV7Schema,
+      requestId: uuidV7Schema,
+      decision: z.enum(["allow", "deny"]),
+      note: z.exactOptional(z.string().max(2000)),
+    }),
+    executionStateSchema,
+  ),
+  "tasks.answerQuestion": operation(
+    "tasks.answerQuestion",
+    z.object({ id: uuidV7Schema, requestId: uuidV7Schema, answers: questionAnswersSchema }),
+    executionStateSchema,
+  ),
+  "tasks.workspace": operation("tasks.workspace", idInput, workspaceStateSchema),
+  // Runs Git diffs, so read it for an open task rather than a whole board.
+  "tasks.changes": operation("tasks.changes", idInput, taskChangesSchema),
+  "tasks.diff": operation(
+    "tasks.diff",
+    directoryInput.extend({ compare: z.exactOptional(diffComparisonSchema) }),
+    taskDiffSchema,
+  ),
+  "tasks.diffFile": operation(
+    "tasks.diffFile",
+    directoryInput.extend({
+      path: z.string().min(1),
+      compare: z.exactOptional(diffComparisonSchema),
+    }),
+    taskDiffFileSchema,
+  ),
+  "tasks.diffOptions": operation("tasks.diffOptions", directoryInput, taskDiffOptionsSchema),
+  "tasks.branches": operation("tasks.branches", directoryInput, taskBranchesSchema),
+  // Tests whether `tasks.setBranch` can move a worktree task's own changes onto a branch.
+  "tasks.branchConflicts": operation(
+    "tasks.branchConflicts",
+    directoryInput.extend({ branch: z.string().min(1) }),
+    taskBranchConflictsSchema,
+  ),
+  // With a worktree, changes the branch it merges into, moving only the task's own changes when
+  // the branch lacks commits from the old one. Conflicts there reject the call unless
+  // `resolveConflicts`, which leaves them for the task's agent in a new turn. Otherwise, switches
+  // the project folder.
+  "tasks.setBranch": operation(
+    "tasks.setBranch",
+    directoryInput.extend({
+      branch: z.string().min(1),
+      resolveConflicts: z.exactOptional(z.boolean()),
+    }),
+    taskChangesSchema,
+  ),
+  // Merges every directory. Returns once the merge starts; read its progress with `tasks.workspace`.
+  "tasks.merge": operation("tasks.merge", idInput, workspaceStateSchema),
+  // Answers a failed check: `fix` sends its output to the task's agent, starting a turn.
+  "tasks.resolveCheck": operation(
+    "tasks.resolveCheck",
+    z.object({ id: uuidV7Schema, action: z.enum(["fix", "dismiss"]) }),
+    workspaceStateSchema,
+  ),
+  "agents.usage": operation(
+    "agents.usage",
+    z.object({ provider: agentProviderSchema }),
+    z.object({
+      provider: agentProviderSchema,
+      checkedAt: z.number().int().nonnegative(),
+      observedAt: z.number().int().nonnegative().nullable(),
+      primary: usageWindow.nullable(),
+      weekly: usageWindow.nullable(),
+      detail: z.string(),
+    }),
+  ),
+  // Totals from the session logs agents keep on this device, including sessions started
+  // outside Bottleneck. Costs are estimates at public API prices, in US dollars.
+  "usage.report": operation(
+    "usage.report",
+    z.object({ range: z.enum(usageRanges) }),
+    z.object({
+      range: z.enum(usageRanges),
+      checkedAt: z.number().int().nonnegative(),
+      /** When each period starts, oldest first: hours for `24h`, else days in local time. */
+      periods: z.array(z.number().int().nonnegative()),
+      sessions: z.array(
+        z.object({ provider: agentProviderSchema, count: z.number().int().positive() }),
+      ),
+      usage: z.array(
+        z.object({
+          /** One of `periods`. */
+          period: z.number().int().nonnegative(),
+          provider: agentProviderSchema,
+          model: z.string().min(1),
+          tokens: usageTokens,
+          /** Null when the model has no known price. */
+          cost: z
+            .object({
+              input: z.number().nonnegative(),
+              cacheRead: z.number().nonnegative(),
+              cacheWrite: z.number().nonnegative(),
+              output: z.number().nonnegative(),
+              /** What the cached input would have cost uncached, less what it did cost. */
+              cacheSavings: z.number().nonnegative(),
+            })
+            .nullable(),
+        }),
+      ),
+      /** Agents whose logs exist but could not be read, so their usage is missing. */
+      unreadable: z.array(agentProviderSchema),
+      prices: z.object({
+        source: z.enum(["models.dev", "bundled"]),
+        updatedAt: z.number().int().nonnegative(),
+      }),
+    }),
+  ),
+  "agents.catalog": operation(
+    "agents.catalog",
+    z.object({ provider: agentProviderSchema }),
+    z.object({
+      provider: agentProviderSchema,
+      models: z.array(
+        z.object({
+          id: z.string().min(1),
+          label: z.string().min(1),
+          isDefault: z.boolean(),
+          supportedEfforts: z.array(z.string().min(1)),
+          defaultEffort: z.string().nullable(),
+        }),
+      ),
+    }),
+  ),
+  "meta.versions": operation(
+    "meta.versions",
+    z.object({}),
+    z.object({
+      apiVersion: z.literal(API_VERSION),
+      minSupportedVersion: z.string().min(1),
+      latestVersion: z.string().min(1),
+    }),
+  ),
+  "projects.list": operation(
+    "projects.list",
+    z.object({}),
+    z.object({
+      projects: z.array(projectSchema),
+    }),
+  ),
+  "projects.get": operation(
+    "projects.get",
+    idInput,
+    z.object({
+      project: projectSchema,
+    }),
+  ),
+  "projects.create": operation(
+    "projects.create",
+    z.object({
+      name: z.string().min(1),
+      repoPath: z.string().min(1),
+      defaultBranch: z.exactOptional(z.string().min(1).nullable()),
+      extraDirectoryPaths: z.exactOptional(z.array(z.string().min(1))),
+    }),
+    z.object({ project: projectSchema }),
+  ),
+  "projects.update": operation(
+    "projects.update",
+    z.object({
+      id: uuidV7Schema,
+      name: z.exactOptional(z.string().min(1)),
+      repoPath: z.exactOptional(z.string().min(1)),
+      defaultBranch: z.exactOptional(z.string().min(1).nullable()),
+      extraDirectoryPaths: z.exactOptional(z.array(z.string().min(1))),
+    }),
+    z.object({ project: projectSchema }),
+  ),
+  // Like `tasks.diff*`, for the project's folder without a task. Uncommitted changes by default.
+  "projects.diff": operation(
+    "projects.diff",
+    z.object({ id: uuidV7Schema, compare: z.exactOptional(diffComparisonSchema) }),
+    projectDiffSchema,
+  ),
+  "projects.diffFile": operation(
+    "projects.diffFile",
+    z.object({
+      id: uuidV7Schema,
+      path: z.string().min(1),
+      compare: z.exactOptional(diffComparisonSchema),
+    }),
+    projectDiffFileSchema,
+  ),
+  "projects.diffOptions": operation("projects.diffOptions", idInput, projectDiffOptionsSchema),
+  "epics.create": operation(
+    "epics.create",
+    z.object({
+      projectId: uuidV7Schema,
+      title: z.string().trim().min(1).max(200),
+      body: z.string().max(12000),
+    }),
+    z.object({ task: taskSchema }),
+  ),
+  "epics.update": operation(
+    "epics.update",
+    idInput.extend({ title: z.string().trim().min(1).max(200), body: z.string().max(12000) }),
+    z.object({ task: taskSchema }),
+  ),
+  "epics.addTask": operation(
+    "epics.addTask",
+    idInput.extend({ title: z.string().trim().min(1).max(200), body: z.string().max(12000) }),
+    z.object({ task: taskSchema }),
+  ),
+  "epics.setTask": operation(
+    "epics.setTask",
+    z.object({ taskId: uuidV7Schema, epicId: uuidV7Schema.nullable() }),
+    z.object({ task: taskSchema }),
+  ),
+  /** The conversation with Bottleneck's own agent, or null before its first message. */
+  "conversations.current": operation(
+    "conversations.current",
+    z.object({}),
+    z.object({ task: taskSchema.nullable() }),
+  ),
+  /** Continues the conversation, or starts it. Agent choices apply only when starting it. */
+  "conversations.send": operation(
+    "conversations.send",
+    z
+      .object({
+        message: z.string().trim(),
+        ...runPreferenceInput,
+        attachments: attachmentsInput,
+      })
+      .refine(({ message, attachments }) => message !== "" || Boolean(attachments?.length), {
+        path: ["message"],
+        message: "Enter a message or attach an image",
+      }),
+    z.object({ task: taskSchema }),
+  ),
+  /** Lists tasks, without the agent conversation. */
+  "tasks.list": operation(
+    "tasks.list",
+    z.object({
+      projectId: z.exactOptional(uuidV7Schema),
+      status: z.exactOptional(taskStatusSchema),
+    }),
+    z.object({
+      tasks: z.array(taskSchema),
+    }),
+  ),
+  "tasks.get": operation(
+    "tasks.get",
+    idInput,
+    z.object({
+      task: taskSchema,
+    }),
+  ),
+  "tasks.create": operation(
+    "tasks.create",
+    z.object({
+      projectId: uuidV7Schema,
+      title: z.string().min(1),
+      body: z.string(),
+      ...runPreferenceInput,
+      tags: tagsInput,
+      attachments: attachmentsInput,
+    }),
+    z.object({
+      task: taskSchema,
+    }),
+  ),
+  "tasks.update": operation(
+    "tasks.update",
+    z.object({
+      id: uuidV7Schema,
+      projectId: z.exactOptional(uuidV7Schema),
+      title: z.exactOptional(z.string().min(1)),
+      body: z.exactOptional(z.string()),
+      status: z.exactOptional(taskStatusSchema),
+      needsInputReason: z.exactOptional(taskNeedsInputReasonSchema.nullable()),
+      ...runPreferenceInput,
+      tags: tagsInput,
+      // Appends images to the original prompt of a draft that has never started.
+      attachments: attachmentsInput,
+    }),
+    z.object({
+      task: taskSchema,
+    }),
+  ),
+  "tasks.delete": operation(
+    "tasks.delete",
+    idInput,
+    z.object({
+      task: taskSchema,
+    }),
+  ),
+  "tasks.respond": operation(
+    "tasks.respond",
+    z
+      .object({
+        id: uuidV7Schema,
+        message: z.string().trim(),
+        attachments: attachmentsInput,
+        /** Comments on lines of the task's diff, in the order the message can refer to them. */
+        comments: z.exactOptional(z.array(diffCommentSchema).max(MAX_COMMENTS)),
+      })
+      .refine(
+        ({ message, attachments, comments }) =>
+          message !== "" || Boolean(attachments?.length) || Boolean(comments?.length),
+        { path: ["message"], message: "Enter a reply, attach an image, or add a comment" },
+      ),
+    z.object({ task: taskSchema }),
+  ),
+  "runs.list": operation(
+    "runs.list",
+    z.object({
+      taskId: z.exactOptional(uuidV7Schema),
+    }),
+    z.object({
+      runs: z.array(runSchema),
+    }),
+  ),
+  "events.list": operation(
+    "events.list",
+    z.object({
+      taskId: uuidV7Schema,
+      afterId: z.exactOptional(uuidV7Schema),
+      beforeId: z.exactOptional(uuidV7Schema),
+      order: z.exactOptional(z.enum(["asc", "desc"])),
+      limit: z.exactOptional(z.number().int().min(1).max(500)),
+    }),
+    z.object({ events: z.array(eventSchema) }),
+  ),
+  "settings.get": operation(
+    "settings.get",
+    z.object(settingIdentity).superRefine(checkSettingScope),
+    z.object({ setting: settingSchema.nullable() }),
+  ),
+  "settings.update": operation(
+    "settings.update",
+    z.object({ ...settingIdentity, value: z.json() }).superRefine(checkSettingScope),
+    z.object({ setting: settingSchema }),
+  ),
+} as const;
+
+export type Operations = typeof operations;
+
+export type OperationName = keyof Operations;
+
+function operation<I extends z.ZodType, O extends z.ZodType>(name: string, input: I, output: O) {
+  return { name, input, output };
+}

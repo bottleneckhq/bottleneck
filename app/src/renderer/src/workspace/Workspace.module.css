@@ -1,0 +1,459 @@
+.workspace {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.workspace[hidden] {
+  display: none;
+}
+
+/*
+ * Panes touch with a 1px line between and around them. The layout draws the top
+ * and left lines; each pane leaves room for the ones on its right and bottom.
+ */
+.layout {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  border: solid var(--border);
+  border-width: 1px 0 0 1px;
+  background: var(--border);
+  reading-flow: source-order;
+}
+
+.pane {
+  position: absolute;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  padding: 0 1px 1px 0;
+  reading-order: var(--pane-order);
+}
+
+.pane[data-dragging] {
+  opacity: 0.5;
+}
+
+/* Keep the pointer in the shell when a captured drag crosses a mod frame. */
+.layout[data-pane-pressed]::after {
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  cursor: grabbing;
+  content: "";
+}
+
+.dropIndicator {
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  border: 2px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  pointer-events: none;
+}
+
+.dropIndicator[data-edge="left"] {
+  right: 50%;
+}
+
+.dropIndicator[data-edge="right"] {
+  left: 50%;
+}
+
+.dropIndicator[data-edge="top"] {
+  bottom: 50%;
+}
+
+.dropIndicator[data-edge="bottom"] {
+  top: 50%;
+}
+
+.panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.panePicker {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: min(100%, 320px);
+  min-height: 0;
+  margin-inline: auto;
+  padding: 20px 10px 10px;
+}
+
+.panePicker input {
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.panePicker p {
+  margin: 0;
+  padding: 6px 8px;
+  color: var(--text-dim);
+}
+
+.paneOptions {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.paneOptions button {
+  flex-shrink: 0;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  text-align: left;
+}
+
+.paneOptions button span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.paneOptions hr {
+  flex-shrink: 0;
+  width: 100%;
+  margin: 4px 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+.paneOptions svg {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+}
+
+.modIcon {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  background: currentColor;
+  mask: center / contain no-repeat;
+}
+
+.paneOptions kbd {
+  margin-left: auto;
+  color: var(--text-dim);
+}
+
+.panePicker:focus-within [aria-selected="true"] {
+  border-color: var(--accent);
+  background: var(--hover);
+}
+
+.taskListPane {
+  flex: 1;
+  min-height: 0;
+  padding: 14px 10px 10px;
+  overflow-y: auto;
+}
+
+.taskList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/*
+ * Drawn over the content, because a mod's frame would cover the panel's own shadow. While a
+ * frame has focus, :focus-within can still match the frame that had it before.
+ */
+.layout:not([data-in-frame]) .pane:focus-within::after,
+.pane[data-focused]::after {
+  position: absolute;
+  inset: 0 1px auto 0;
+  height: 2px;
+  background: var(--accent);
+  content: "";
+  pointer-events: none;
+}
+
+/*
+ * A grab area centered on the 1px line between two panes. It sits over mod frames, which would
+ * take the pointer, and under pane handles.
+ */
+.divider {
+  position: absolute;
+  z-index: 1;
+  touch-action: none;
+}
+
+/* A mod's frame would take the pointer as soon as a drag enters it, even with capture. */
+.layout:has(.divider:active) iframe,
+.layout[data-pane-pressed] iframe {
+  pointer-events: none;
+}
+
+.divider[data-split="row"] {
+  width: 7px;
+  margin-left: -4px;
+  cursor: col-resize;
+}
+
+.divider[data-split="column"] {
+  height: 7px;
+  margin-top: -4px;
+  cursor: row-resize;
+}
+
+.divider::after {
+  position: absolute;
+  inset: 0 3px;
+  background: var(--accent);
+  content: "";
+  opacity: 0;
+  transition: opacity 0.12s ease-out;
+}
+
+.divider[data-split="column"]::after {
+  inset: 3px 0;
+}
+
+.divider:hover::after,
+.divider:active::after {
+  opacity: 1;
+}
+
+/* The part of a pane the pointer is not in: its top, or everything below that. See PaneMenu. */
+.sensor {
+  position: absolute;
+  z-index: 2;
+  inset: 0 0 auto;
+  height: 32px;
+}
+
+.sensor[data-near-top] {
+  inset: 32px 0 0;
+  height: auto;
+}
+
+/* Centered on the top edge, so it takes no height and clears the content's own header. */
+.handle {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  z-index: 2;
+  align-items: flex-start;
+  width: 48px;
+  height: 12px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  transform: translateX(-50%);
+}
+
+.handle:hover:not(:disabled) {
+  background: transparent;
+}
+
+.layout[data-can-move] .handle {
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+
+.handle:focus-visible {
+  outline: none;
+}
+
+.grip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  width: 30px;
+  height: 9px;
+  border: 1px solid var(--border);
+  border-top: 0;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text-dim);
+  opacity: 0;
+  transition: opacity 0.12s ease-out;
+}
+
+.grip i {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.pane:hover .sensor[data-near-top] + .handle .grip,
+.pane[data-dragging] .grip,
+.handle:hover .grip,
+.handle:focus-visible .grip,
+.handle:has(+ .menu:popover-open) .grip {
+  opacity: 1;
+}
+
+.handle:hover .grip,
+.handle:has(+ .menu:popover-open) .grip {
+  border-color: var(--text-dim);
+  background: var(--hover);
+  color: var(--text);
+}
+
+.handle:focus-visible .grip {
+  outline: 2px solid var(--accent);
+}
+
+/* Opens under its handle and shifts to stay inside the window. */
+.menu {
+  position-area: bottom;
+  position-try-fallbacks: flip-block;
+  width: 220px;
+  max-height: calc(100vh - 16px);
+  margin: 2px 8px;
+  padding: 6px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--overlay);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+
+.menu:popover-open {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.menu:focus {
+  outline: none;
+}
+
+.menu button {
+  flex-shrink: 0;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+
+.menu button:focus-visible {
+  outline-offset: -2px;
+}
+
+.menu button > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Content choices and actions share one icon column, so their labels line up. */
+.menu [role="menuitem"]:not(:has(> i, > svg))::before {
+  flex-shrink: 0;
+  width: 14px;
+  content: "";
+}
+
+.menu [aria-checked="true"]::after {
+  content: "✓" / "";
+}
+
+.menu kbd {
+  color: var(--text-dim);
+}
+
+.menu hr {
+  width: 100%;
+  margin: 4px 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+.menu svg {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+}
+
+.notice button {
+  display: grid;
+  place-items: center;
+  min-width: 26px;
+  height: 26px;
+  padding: 4px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.notice button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.notice button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.split,
+.splitDown {
+  position: relative;
+  flex-shrink: 0;
+  width: 14px;
+  height: 12px;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+}
+
+.split::after,
+.splitDown::after {
+  position: absolute;
+  content: "";
+}
+
+.split::after {
+  inset: 0 50% 0 auto;
+  border-left: 1px solid currentColor;
+}
+
+.splitDown::after {
+  inset: 50% 0 auto;
+  border-top: 1px solid currentColor;
+}
+
+.status {
+  padding: 12px;
+  color: var(--text-dim);
+}
+
+.notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  color: var(--danger);
+}

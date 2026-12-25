@@ -1,0 +1,417 @@
+import type { Task } from "#schema";
+import type * as ReactModule from "react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+import { App } from "./App";
+import { Board } from "./board/Board";
+import { JournalPane } from "./board/JournalPane";
+import type { AgentCatalog } from "./board/agent-catalog";
+import type * as CatalogModule from "./board/agent-catalog";
+import type * as TabsModule from "./workspace/use-workspace-tabs";
+
+const mocks = vi.hoisted(() => ({
+  modal: null as string | null,
+  board: {
+    defaults: { provider: "codex", model: "deep", effortLevel: "high" },
+    visibility: { disabledProviders: [], disabledModels: { codex: ["hidden"] } },
+    tasks: [],
+    projects: [],
+    projectGroups: [],
+    busy: false,
+    loading: false,
+    journalEnabled: false,
+    saveDefaults: vi.fn().mockResolvedValue(undefined),
+    setError: vi.fn(),
+    updateTask: vi.fn(),
+    shouldMerge: vi.fn(),
+    mergeTask: vi.fn(),
+    confirmDone: vi.fn(),
+  },
+  loadCatalog: vi.fn(),
+  setState: vi.fn(),
+  view: "board",
+  pages: [] as object[],
+  workspace: { splitFocusedPane: vi.fn(), focusSteppedPane: vi.fn(), scrollIntoView: vi.fn() },
+  tabs: {
+    tabs: [
+      { id: "first", number: 1 },
+      { id: "third", number: 3, name: "Release" },
+    ],
+    add: vi.fn(() => "new"),
+    remove: vi.fn(),
+  },
+}));
+vi.mock("./board/use-board", () => ({ useBoard: () => mocks.board }));
+vi.mock("./agent/use-conversation", () => ({ useConversation: () => ({ unread: false }) }));
+vi.mock("./theme/use-theme", () => ({ useTheme: () => ({ themeId: "default" }) }));
+vi.mock("./mods/use-mods", () => ({ useMods: () => ({ pages: mocks.pages }) }));
+vi.mock("./workspace/use-workspace-tabs", async (importOriginal) => ({
+  ...(await importOriginal<typeof TabsModule>()),
+  useWorkspaceTabs: () => mocks.tabs,
+}));
+vi.mock("./board/agent-catalog", async (importOriginal) => ({
+  ...(await importOriginal<typeof CatalogModule>()),
+  loadCatalog: mocks.loadCatalog,
+}));
+// Capture the real App keyboard handler with the existing hook-test approach.
+vi.mock("react", async (importOriginal) => ({
+  ...(await importOriginal<typeof ReactModule>()),
+  useState: (initial: unknown) => [
+    initial === "board" ? mocks.view : initial === null ? mocks.modal : initial,
+    mocks.setState,
+  ],
+  useEffect: (effect: () => void) => effect(),
+  useCallback: (callback: unknown) => callback,
+  useMemo: (factory: () => unknown) => factory(),
+  useRef: () => ({ current: mocks.workspace }),
+}));
+
+const catalog: AgentCatalog = {
+  provider: "codex",
+  models: [
+    {
+      id: "deep",
+      label: "Deep",
+      isDefault: true,
+      supportedEfforts: ["low", "high", "max"],
+      defaultEffort: "high",
+    },
+    { id: "hidden", label: "Hidden", isDefault: false, supportedEfforts: [], defaultEffort: null },
+    {
+      id: "fast",
+      label: "Fast",
+      isDefault: false,
+      supportedEfforts: ["low"],
+      defaultEffort: "low",
+    },
+    {
+      id: "balanced",
+      label: "Balanced",
+      isDefault: false,
+      supportedEfforts: ["high"],
+      defaultEffort: "high",
+    },
+  ],
+};
+let handler: (event: KeyboardEvent) => void;
+let dialog: object | null;
+class Element {
+  isContentEditable = false;
+  closest() {
+    return {};
+  }
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.view = "board";
+  mocks.modal = null;
+  mocks.pages = [];
+  mocks.board.busy = false;
+  mocks.board.loading = false;
+  mocks.board.journalEnabled = false;
+  mocks.loadCatalog.mockResolvedValue(catalog);
+  dialog = null;
+  vi.stubGlobal("HTMLElement", Element);
+  vi.stubGlobal("document", { querySelector: () => dialog });
+  vi.stubGlobal("window", {
+    bottleneck: {},
+    addEventListener: (type: string, listener: typeof handler) => {
+      if (type === "keydown") handler = listener;
+    },
+  });
+});
+afterEach(() => vi.unstubAllGlobals());
+
+async function press(overrides: Partial<KeyboardEvent> = {}) {
+  App();
+  const event = {
+    key: "m",
+    metaKey: false,
+    ctrlKey: false,
+    altKey: false,
+    shiftKey: false,
+    defaultPrevented: false,
+    isComposing: false,
+    target: null,
+    preventDefault: vi.fn(),
+    ...overrides,
+  };
+  handler(event as unknown as KeyboardEvent);
+  await Promise.resolve();
+  await Promise.resolve();
+  return event;
+}
+
+it("M loads the current provider catalog and saves the next visible model", async () => {
+  const event = await press();
+  expect(event.preventDefault).toHaveBeenCalledOnce();
+  expect(mocks.loadCatalog).toHaveBeenCalledWith("codex");
+  expect(mocks.board.saveDefaults).toHaveBeenCalledWith({
+    provider: "codex",
+    model: "fast",
+    effortLevel: "low",
+  });
+});
+
+it.each([
+  ["A", { provider: "claude" }],
+  ["M", { model: "balanced" }],
+  ["E", { effortLevel: "low" }],
+])("cycles backward on Shift+%s", async (key, selection) => {
+  const event = await press({ key, shiftKey: true });
+  expect(event.preventDefault).toHaveBeenCalledOnce();
+  expect(mocks.board.saveDefaults).toHaveBeenCalledWith(expect.objectContaining(selection));
+});
+
+it.each([
+  { target: new Element() },
+  { key: "M", shiftKey: true, target: new Element() },
+  { metaKey: true },
+  { ctrlKey: true },
+  { altKey: true },
+  { isComposing: true },
+  { defaultPrevented: true },
+])("leaves typing and modified or handled keys alone: %o", async (overrides) => {
+  await press(overrides as Partial<KeyboardEvent>);
+  expect(mocks.loadCatalog).not.toHaveBeenCalled();
+  expect(mocks.board.saveDefaults).not.toHaveBeenCalled();
+});
+
+it.each(["busy", "loading", "dialog"])("does not change models while %s", async (state) => {
+  if (state === "dialog") dialog = {};
+  else mocks.board[state as "busy" | "loading"] = true;
+  await press();
+  expect(mocks.loadCatalog).not.toHaveBeenCalled();
+});
+
+it("reports discovery failures without changing the selection", async () => {
+  mocks.loadCatalog.mockRejectedValueOnce(new Error("CLI unavailable"));
+  await press();
+  expect(mocks.board.saveDefaults).not.toHaveBeenCalled();
+  expect(mocks.board.setError).toHaveBeenCalledWith("CLI unavailable");
+});
+
+it.each([
+  [{ key: "d", metaKey: true }, "row"],
+  [{ key: "D", ctrlKey: true, shiftKey: true }, "column"],
+])("splits the focused Workspace pane for %o", async (keys, direction) => {
+  mocks.view = "first";
+  const event = await press(keys);
+  expect(event.preventDefault).toHaveBeenCalledOnce();
+  expect(mocks.workspace.splitFocusedPane).toHaveBeenCalledExactlyOnceWith(direction);
+});
+
+it.each([
+  { key: "b", metaKey: true },
+  { key: "b", ctrlKey: true, target: new Element() as unknown as HTMLElement },
+])("toggles Bot with %o", async (keys) => {
+  const event = await press(keys);
+  expect(event.preventDefault).toHaveBeenCalledOnce();
+  const toggles = mocks.setState.mock.calls.flat().filter((value) => typeof value === "function");
+  expect(toggles).toHaveLength(1);
+  expect(toggles[0](false)).toBe(true);
+  expect(toggles[0](true)).toBe(false);
+});
+
+it("does not toggle Bot on held keys, the rebuild shortcut, or over a dialog", async () => {
+  const shortcut = { key: "b", metaKey: true };
+  const repeat = await press({ ...shortcut, repeat: true });
+  expect(repeat.preventDefault).toHaveBeenCalledOnce();
+  const rebuild = await press({ ...shortcut, key: "B", shiftKey: true });
+  expect(rebuild.preventDefault).not.toHaveBeenCalled();
+  dialog = {};
+  const blocked = await press(shortcut);
+  expect(blocked.preventDefault).not.toHaveBeenCalled();
+  expect(mocks.setState).not.toHaveBeenCalledWith(expect.any(Function));
+});
+
+it("opens the journal note with Cmd/Ctrl+J from any page, but not over a dialog", async () => {
+  mocks.board.journalEnabled = true;
+  const event = await press({ key: "j", metaKey: true });
+  expect(event.preventDefault).toHaveBeenCalledOnce();
+  mocks.view = "first";
+  await press({ key: "j", ctrlKey: true, target: new Element() as unknown as HTMLElement });
+  expect(mocks.setState.mock.calls.filter(([value]) => value === "journal")).toHaveLength(2);
+
+  mocks.setState.mockClear();
+  await press({ key: "j" });
+  dialog = {};
+  await press({ key: "j", metaKey: true });
+  expect(mocks.setState).not.toHaveBeenCalledWith("journal");
+});
+
+/** What App set besides null, which it sets on every render here. */
+const shown = () => mocks.setState.mock.calls.flat().filter((value) => value !== null);
+
+it("opens the journal when Cmd/Ctrl+J is pressed in its dialog, without adding a tab", async () => {
+  mocks.pages = [modPage("bottleneck.notes", "Notes")];
+  mocks.modal = "journal";
+  dialog = {};
+  await press({ key: "j", metaKey: true, repeat: true });
+  await press({ key: "j" });
+  expect(shown()).toEqual([]);
+
+  mocks.view = "first";
+  const target = new Element() as unknown as HTMLElement;
+  const event = await press({ key: "j", metaKey: true, target });
+  expect(event.preventDefault).toHaveBeenCalledOnce();
+  // It remembers the page to go back to.
+  expect(shown()).toEqual(["first", "journal"]);
+  expect(mocks.tabs.add).not.toHaveBeenCalled();
+
+  // Over the open journal, it keeps the first page to go back to.
+  mocks.setState.mockClear();
+  mocks.view = "journal";
+  await press({ key: "j", metaKey: true });
+  expect(shown()).toEqual([]);
+});
+
+it("explains why the journal can't open while Notes is off", async () => {
+  mocks.modal = "journal";
+  await press({ key: "j", metaKey: true });
+  expect(mocks.board.setError).toHaveBeenCalledWith(expect.stringContaining("Turn on Notes"));
+  expect(mocks.setState).not.toHaveBeenCalledWith("journal");
+});
+
+it("shows the journal until Escape closes it or the user goes elsewhere", async () => {
+  mocks.pages = [modPage("bottleneck.notes", "Notes")];
+  expect(find(App(), JournalPane)).toBeUndefined();
+  mocks.view = "journal";
+  expect(find(App(), JournalPane)).toBeDefined();
+
+  await press({ key: "Escape", repeat: true });
+  dialog = {};
+  await press({ key: "Escape" });
+  expect(shown()).toEqual([]);
+  dialog = null;
+  await press({ key: "Escape" });
+  // Back to the page it was opened from.
+  expect(shown()).toEqual([""]);
+  await press({ key: "1", code: "Digit1", metaKey: true });
+  expect(mocks.setState).toHaveBeenCalledWith("board");
+});
+
+it("leaves Cmd/Ctrl+J alone while the experimental journal is off", async () => {
+  const event = await press({ key: "j", metaKey: true });
+  expect(event.preventDefault).not.toHaveBeenCalled();
+  expect(mocks.setState).not.toHaveBeenCalledWith("journal");
+});
+
+it("splits only in Workspace, without a dialog, and once per press", async () => {
+  await press({ key: "d", metaKey: true });
+  mocks.view = "first";
+  await press({ key: "d" });
+  await press({ key: "d", metaKey: true, repeat: true });
+  dialog = {};
+  await press({ key: "d", metaKey: true });
+  expect(mocks.workspace.splitFocusedPane).not.toHaveBeenCalled();
+});
+
+it("cycles Workspace panes with brackets, leaving Shift to pages", async () => {
+  await press({ key: "]", code: "BracketRight", metaKey: true });
+  expect(mocks.workspace.focusSteppedPane).not.toHaveBeenCalled();
+  mocks.view = "first";
+  await press({ key: "]", code: "BracketRight", metaKey: true });
+  await press({ key: "[", code: "BracketLeft", ctrlKey: true });
+  await press({ key: "}", code: "BracketRight", metaKey: true, shiftKey: true });
+  expect(mocks.workspace.focusSteppedPane.mock.calls).toEqual([[1], [-1]]);
+});
+
+type Node = { type?: unknown; props?: { children?: unknown } };
+
+function find(node: unknown, type: unknown): Node | undefined {
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const match = find(child, type);
+      if (match) return match;
+    }
+    return undefined;
+  }
+  const element = node as Node | null | undefined;
+  if (element && element.type === type) return element;
+  return element?.props ? find(element.props.children, type) : undefined;
+}
+
+function text(node: unknown): string {
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(text).join("");
+  const element = node as Node | null | undefined;
+  return element?.props ? text(element.props.children) : "";
+}
+
+const modPage = (id: string, title: string) => ({
+  manifest: { id, page: { title } },
+  bundled: true,
+  enabled: true,
+});
+
+it("lists the board, each workspace, and New workspace in the navbar, but no mods", () => {
+  mocks.pages = [modPage("bottleneck.terminal", "Terminal"), modPage("personal.notes", "Notes")];
+  const nav = find(App(), "nav");
+  const [board, tabs, add] = [nav?.props?.children].flat() as Node[];
+  expect(text(board).trim()).toBe("Board");
+  expect([tabs?.props?.children].flat().map(text)).toEqual(["Workspace 1", "Release"]);
+  expect(text(add).trim()).toBe("");
+  expect(add?.props).toHaveProperty("title", "New workspace (⌘T)");
+});
+
+it("opens one workspace per Cmd/Ctrl+T press, from the board or a workspace", async () => {
+  const event = await press({ key: "t", metaKey: true });
+  expect(event.preventDefault).toHaveBeenCalledOnce();
+  mocks.view = "first";
+  await press({ key: "t", ctrlKey: true });
+  expect(mocks.tabs.add).toHaveBeenCalledTimes(2);
+
+  await press({ key: "t", metaKey: true, repeat: true });
+  await press({ key: "T", metaKey: true, shiftKey: true });
+  await press({ key: "t" });
+  dialog = {};
+  await press({ key: "t", metaKey: true });
+  expect(mocks.tabs.add).toHaveBeenCalledTimes(2);
+});
+
+const moveCards = () =>
+  (find(App(), Board)?.props as ReactModule.ComponentProps<typeof Board>).onMove;
+const card = (id: string) => ({ id, title: `Task ${id}`, needsInputReason: null }) as Task;
+
+it("waits for each card move and reports individual failures after moving the rest", async () => {
+  mocks.board.updateTask
+    .mockRejectedValueOnce(new Error("Could not move"))
+    .mockResolvedValueOnce(undefined);
+
+  const moving = moveCards()([card("a"), card("b")], "needs_input");
+  expect(mocks.board.updateTask).toHaveBeenCalledExactlyOnceWith({
+    id: "a",
+    status: "needs_input",
+    needsInputReason: "question",
+  });
+  await moving;
+
+  expect(mocks.board.updateTask).toHaveBeenLastCalledWith({
+    id: "b",
+    status: "needs_input",
+    needsInputReason: "question",
+  });
+  expect(mocks.board.setError).toHaveBeenCalledWith("Task a: Could not move");
+});
+
+it("checks merge and discard rules per card when moving a group to Done", async () => {
+  const [review, canceled, done] = [card("review"), card("canceled"), card("done")] as const;
+  mocks.board.shouldMerge.mockResolvedValueOnce(true).mockResolvedValue(false);
+  mocks.board.mergeTask.mockResolvedValueOnce({ phase: "ready" });
+  mocks.board.confirmDone.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+
+  await moveCards()([review, canceled, done], "done");
+
+  expect(mocks.board.mergeTask).toHaveBeenCalledExactlyOnceWith(review);
+  expect(mocks.board.confirmDone.mock.calls).toEqual([
+    [canceled, true],
+    [done, true],
+  ]);
+  expect(mocks.board.updateTask).toHaveBeenCalledExactlyOnceWith({
+    id: done.id,
+    status: "done",
+    needsInputReason: null,
+  });
+});

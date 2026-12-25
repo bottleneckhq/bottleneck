@@ -1,0 +1,11 @@
+dist
+out
+node_modules
+coverage
+.turbo
+pnpm-lock.yaml
+**/__snapshots__
+# Keep the hand-edited product docs out of format checks.
+README.md
+# Logo SVGs are authored assets; keep them byte-for-byte.
+brand/

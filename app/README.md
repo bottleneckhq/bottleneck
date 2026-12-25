@@ -1,0 +1,397 @@
+# Bottleneck desktop app
+
+All JavaScript source and tooling live in this directory. The local foundation
+uses Electron, React, electron-vite, CSS Modules, Zod, and built-in `node:sqlite`.
+It has no separate SQLite driver or root JavaScript workspace.
+
+Run commands from `app/`, with Node 22.13 or later and the pnpm version declared
+in `package.json`:
+
+```sh
+pnpm install --frozen-lockfile
+pnpm exec install-electron
+pnpm dev
+```
+
+```sh
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm build
+pnpm start
+```
+
+`build` creates bundles in `out/`; it does not create a signed installer.
+Electron 44 requires an explicit `pnpm exec install-electron` to download its
+platform executable. Installing the JavaScript dependency alone does not fetch
+that executable. Run the installer again after changing Electron versions; it
+does nothing when the matching executable is already installed.
+The app displays a six-column board, project filtering, search, a task composer,
+and a full-width task workspace with paginated activity. Project creation, saved
+agent defaults, task creation, edits, status movement, and soft deletion use the
+real preload → IPC → service → SQLite path.
+
+The project filter sits in the title bar, to the right of **Settings**. It is a
+folder icon until you choose a project or group, then shows its name. Choosing a
+project from any page opens the board filtered to it.
+
+On the board, press **P** to open the project filter with search focused. Type
+part of a project name and press **Enter** to filter to the highlighted match.
+Use **↑** and **↓** to highlight a different match. To return to **All projects**,
+start typing its name or press **Backspace** in the empty search, then press
+**Enter**. **Esc** dismisses the picker and keeps the current filter.
+
+Click **+ Create group** at the bottom of the picker, type a name, and press
+**Enter** to add a project group. Drag projects onto a group to move them into
+it; **Esc** cancels a drag. Click a group to filter the board to all of its
+projects and expand it; click it again to collapse it. The trash
+icon on a grouped project's row takes it out of the group without deleting the
+project. An empty group has its own trash icon, which deletes the group.
+Searching lists matching projects and groups, plus the projects in those groups.
+
+Press **⌘K** on any page to search task titles and prompts in a centered dialog.
+Use **↑** and **↓** to highlight a match and **Enter** to open it. Search covers
+only the filtered project or group when the project filter is set.
+
+The journal is experimental and off by default. Turn on **Settings → Experimental →
+Enable journal**, then press **⌘J** on any page to add a thought or to-do without making a
+task. **⌘Enter** saves it and returns you to what you were doing, **Enter** adds a
+line, and **Esc** discards it. Press **⌘J** again to open the journal,
+where you can read and edit it; an unsaved note waits for the next **⌘J**. **Esc** or going
+to another page closes the journal. Notes are saved with the time in
+`~/.bottleneck/app/journal.md`, which you can edit in any editor. To go over them, start
+a task in **General**, such as "Review my journal. What have I missed?" Agents in other
+projects aren't told about the journal, so give them the file's path.
+
+Press **⌘P**, or click **+ Create project** at the bottom of the project filter's
+picker, then **Browse…** to select any folder, such as a Git
+repository, with the native folder picker. The folder name fills the project
+name when it is blank; you can also type a folder path. Use **Add directory…** to select
+extra directories and **Remove** to drop them. Folder paths stay on this
+device. Click the **agent selector in the toolbar** to choose the agent, model,
+and effort for new tasks in a dropdown below it. Each change applies at once;
+**Esc** or a click outside closes the dropdown. The selector shows the provider's
+logo or the **Custom** label, and its tooltip names the selected provider. Each
+agent remembers its own model and effort when you switch providers there or
+with A, including across app restarts. **Settings → Models** lists every provider
+and its reported models, with saved toggles to hide agents or individual models from
+pickers and shell `#` suggestions. A skips disabled agents. Saved selections
+remain visible, marked disabled where applicable, until explicitly changed;
+these visibility preferences do not block execution or alter existing tasks.
+Settings retains disabled and saved unverified models so they can be re-enabled.
+Model dropdowns refresh from the installed CLI when opened. The refresh
+icon in the agent dropdowns and the task detail's agent dialog, or **Refresh models** in
+Settings, retries discovery. Codex effort choices follow the selected model's reported
+capabilities. Claude labels the existing model
+aliases with the versions reported by the installed CLI, such as Opus 5.5.
+If the CLI cannot resolve an alias during discovery, its label says
+“version unavailable.” The task's activity shows the starting model ID when
+Claude reports it. The model picker shows current alias mappings, which can
+change over time.
+Grok, Antigravity, and OpenCode models are also read from their CLIs; custom discovery is not supported. CLI default leaves the preference
+unset; draft task defaults inherit app/project settings at first queue entry.
+Previously saved choices remain visible when absent from the catalog.
+New task has the same compact selector beside its project. Its dropdown changes
+only that task. It shows the current app agent, model, and effort as selected values
+rather than `App default (…)` entries. Until you pick one, they only preview
+the defaults: the task is saved unassigned and resolves its defaults at first
+queue entry.
+
+Press ⌘N or click the **New task** icon to compose a task. Drag a card between columns to
+change its status. Shift-click task cards to select or deselect them, then drag any
+selected card to move the group to another column. Click an empty spot on the board
+or press Esc while a board card has focus to clear the selection. Changes and activity persist across
+restarts; no demo records are inserted into the user's database.
+
+Right-click a task card or a task in a navbar status count dropdown and choose
+**Copy task ID** to copy its full UUID. **Shift+F10** opens the same menu when
+the card or row has keyboard focus.
+
+In a task prompt or reply, type `@` and part of a project name to switch projects,
+or `#` to choose an agent, model, or effort. `#agent`, `#model`, and `#effort`
+filter the suggestions; `#model` lists models for the current agent, while a
+model name also finds models from other discovered agents. Selecting a model
+also selects its agent. Effort choices follow the selected model's capabilities.
+Use Up/Down and Enter or Tab to apply a suggestion, or Escape to dismiss it.
+Suggestions appear beside the typed shortcut, directly below its text line,
+and follow wrapping and scrolling. They flip above the line when space is tight.
+Focusing a recovered prompt also opens suggestions for a shortcut at the caret.
+Applying a suggestion removes its shortcut text and updates the existing
+controls. New task saves the prompt and selections together for recovery.
+
+The draft prompt editor, Edit task dialog, and task-detail replies
+all support these shortcuts. Project, agent, and model can change before the
+first run. Once work starts they stay fixed, including across retries and
+restarts; effort can still change between runs. Queued tasks that have never
+started can change their settings; working tasks and queued follow-ups wait
+until the turn finishes. Unavailable suggestions explain these restrictions.
+Save edits or send the reply to apply the selections. Reply settings are saved
+before the reply is submitted; failures keep the reply text and selections.
+
+New task saves your unsent prompt, project, and agent choices in SQLite after
+500 ms without another edit. A small footer spinner appears while changes
+are pending or saving. Closing the dialog flushes pending edits immediately.
+After closing the dialog or restarting the app, reopen **New task** to
+continue. Creating the task clears the saved composer prompt; a failed creation
+keeps it. The dialog reports recovery/save failures instead of silently discarding
+your text.
+
+## Running a task
+
+Install and authenticate the Codex or Claude CLI in a terminal first (for
+Codex, use `codex login`). Select the provider in the task or agent defaults,
+then move a card to **Queued** on the board
+or press Cmd/Ctrl+Enter in task detail to save and queue a draft or retry a task
+waiting on input. Cmd/Ctrl+Shift+Enter marks the task done; a
+reviewed worktree task merges first, then a second press marks it done. Cmd/Ctrl+W or Esc
+closes task detail. The dispatcher starts the selected CLI automatically, and
+**Working** reflects a running attempt. Manually moving a card to Working
+requests a queued attempt and respects the same concurrency limits.
+
+Task detail has a project link and task actions at the
+top, a title and compact agent selector beside the status, and a full-height
+activity feed with the current prompt pinned above commands, file changes,
+messages, and errors. Tags appear beside the status badge. Click the tag icon
+beside the task ID to open the entry field above the tags. Activity opens at
+the latest output and follows new
+entries while at the bottom. Scroll up to load older history without losing
+your position; the down arrow returns to the latest output. Click an image
+thumbnail or focus it and press **Enter** to open a larger preview. Press
+**Esc**, click outside the preview, or use its close button to return to the
+activity log. Each command the
+agent runs appears as one truncated line (hover for the full command), while
+raw command results are hidden. Timeline timestamps use the same inset and
+type size across event types. Agent responses render
+Markdown, including tables, task lists, and code blocks. Web links open in
+your browser, file links open in their default app, and raw HTML shows as
+text. Before its first run, a draft shows a prompt editor with **Save draft**
+(Cmd/Ctrl+S) and **Queue** (Cmd/Ctrl+Enter), matching New task. **Save draft**
+saves the edits and closes task detail. **Task actions → Mark done** also
+completes a draft. Open **Task actions → Edit task** to change
+the title or prompt of an inactive task. Before its first run, you can also
+choose a different **Project** there and click **Save changes**. Agent settings
+open from the compact selector. Unsaved edits are preserved during polling.
+
+For tasks in Queued, Working, Needs input, Review, or Done, a reply box
+appears below the output. Type a follow-up and click **Send** or
+press Cmd/Ctrl+Enter to continue the recorded local provider session. Each reply is saved
+in the activity feed; the original task title and prompt stay unchanged. Replies
+sent while queued or working are added to the next turn after the current turn
+succeeds. You can send multiple replies and keep iterating. Failed sends preserve
+your text. **Retry last attempt** retries a failed turn without adding a message.
+
+The board and activity refresh automatically. Successful attempts move to
+**Pending approval** for review. A failed launch or run moves to **Needs input**
+with the explanation in Activity. After fixing it, queue a new attempt.
+
+Press ⌘T, or click **+** in the navbar, to open a workspace in a new tab. It shows
+mods and task details side by side in split panes.
+Click the open workspace's tab to rename it.
+The handle at the top center of each pane opens a menu to choose its content,
+split, clear, or close it. ⌘D splits the focused pane to the right, ⌘⇧D splits it
+down, and ⌘W closes it. Closing the last pane closes the workspace. ⌘[ and ⌘] move to the previous and next pane.
+
+Choose **Task List** from a pane menu to see a scrollable column of task cards
+across projects and statuses, most recently updated first. Select a card to open
+its task details. Open workspaces and their layouts return on the next launch.
+
+Terminal, Code Diff, Git Visualizer, and Notes are bundled frontend mods. **Settings → Mods**
+enables or disables pages and reports mod errors. Personal mods load from
+`~/.bottleneck/app/mods/`; `BOTTLENECK_MODS_DIR` selects a separate directory for testing.
+See [the mod format and SDK](../docs/app-v1/mods.md) for the manifest, namespaced
+storage, permissions, and hot reload. Disabling a mod keeps saved preferences
+but unloads its unsent in-memory drafts.
+
+In **Settings → Mods → Add mod**, paste a shared mod's JSON and click
+**Install mod**, or choose **Use example mod** for a working themed page.
+Personal mods have **Edit** and **Copy mod** actions. Saving code reloads the
+mod immediately; copying includes its manifest, JavaScript, and CSS, without
+your settings or app data. Replacing an existing personal ID requires an
+explicit checkbox and preserves its saved settings. Bundled mods can be copied
+and installed under a different manifest ID. Browser-ready JavaScript/CSS needs
+no app rebuild; React/JSX or TypeScript must be compiled before sharing.
+
+Agents run in the project's folder, or in a separate Git worktree for each task
+when that is on for the project; see [task worktrees](../docs/app-v1/worktrees.md).
+`BOTTLENECK_WORKTREES_DIR` selects a separate directory for testing. Moving a task out of Working, or archiving it, requests
+cancellation. Its execution slot remains
+reserved until the child process closes. Quitting the app also stops its runs.
+
+Agent, model, and effort defaults are captured when a task first enters Queued.
+Changing defaults affects future queue entries and leaves assigned cards alone.
+Once the first run starts, its project, agent, and model stay fixed for retries and
+follow-ups, even after stopping the task or restarting the app. Effort can still
+be edited while the task is inactive.
+
+By default there is no overall limit on runs, and one runs per project. The app-scoped
+`execution.limits` setting accepts `{ "global": 2, "perProject": 1 }` through
+the existing settings API; each limit must be an integer from 1 to 32,
+and a null `global` means no limit. Agent
+preferences resolve from task, project, then app defaults at queue entry. The
+task detail uses task actions and keyboard shortcuts for execution, without
+status/reason dropdowns or a separate run-settings panel in task detail.
+
+Startup marks abandoned attempts interrupted and does not silently resume them.
+Cards previously advanced to Working without a real run move to Needs input;
+queue them to start. If a remembered process ID still exists after a crash,
+Bottleneck conservatively holds its slot until it exits instead of starting a
+duplicate or signalling an unverified process. Check Activity for details.
+
+Codex uses its JSONL command interface; Claude uses its streaming JSON CLI
+interface without an SDK dependency. Follow-up turns resume the exact saved
+local session for that provider and device. If no provider session is
+available, the next turn receives the original task and saved user/agent messages
+as context. Interactive approval escalation, live steering within a running turn,
+budgets, and a full terminal remain later work. Explicit model overrides are
+stored in runs; when the CLI chooses its model, the run records `cli-default`
+rather than guessing an actual model name. Cost remains null when not reported.
+Grok, Antigravity, and OpenCode run over ACP; Antigravity requires macOS. Custom providers exist in the contract but cannot execute yet.
+See the [official CLI reference](https://learn.chatgpt.com/docs/developer-commands?surface=cli)
+for the underlying execution flags.
+
+## Source layout
+
+| Path | Responsibility |
+| --- | --- |
+| `src/contract/schema/` | Zod domain schemas, imported as `#schema` |
+| `src/contract/api/` | Operation schemas and validated client, imported as `#api` |
+| `src/main/db/` | SQLite connection, transaction helper, and numbered migrations |
+| `src/main/repositories/` | Device identity, projects, tasks, runs, settings, and timeline persistence |
+| `src/main/services/` | Project validation, task mutations, and settings with atomic outbox writes |
+| `src/main/execution/` | Persisted run lifecycle, queue dispatch, concurrency, and recovery |
+| `src/main/agents/` | Codex/Claude/Grok/Antigravity/OpenCode CLI adapters, output decoding, model catalog, and account usage |
+| `src/main/ipc/` | Sender/version/input/output validation and typed handler dispatch |
+| `src/main/mods/` | Manifest/assets, namespaced API access, and mod file watching |
+| `src/main/window.ts` | Hardened BrowserWindow and navigation restrictions |
+| `src/preload/` | The narrow data API and native folder-picker bridge |
+| `src/renderer/src/board/` | Board, task composer/detail, and data hooks using the public API client |
+| `src/renderer/src/mods/` | Generic sandboxed page host and mod settings state |
+| `src/renderer/mods/` | Browser SDK and self-contained bundled mods |
+| `src/contract/mod/` | Mod manifest and frame-message contracts |
+
+The app implements `agents.catalog`, `agents.usage`, `meta.versions`, `projects.list`, `projects.get`,
+`projects.create`, `projects.update`, all existing `tasks.*` operations, `events.list`,
+`settings.get`, `settings.update`, and `runs.list`. The
+[API reference](src/contract/api/README.md) describes each operation. See the
+[data architecture](../docs/app-v1/data-architecture.md) for task assignment,
+event-based replies, settings, and local-file boundaries.
+
+Each migration runs transactionally. Applied SQL is checksummed so edits to
+applied migrations are rejected. Add migrations rather than rewriting applied
+ones. Projects retain unknown fields and write their change-log entry in the
+same transaction. The change log is groundwork for later sync, not a sync engine.
+Task changes likewise commit their record, timeline event, and both outbox rows
+together. Unchanged updates produce no duplicate event. Leaving `needs_input`
+clears the reason; entering it requires a reason. All status moves use the
+existing update API and go through the same service.
+
+The preload also exposes `pickFolder()` for the desktop's native directory
+dialog. It accepts no paths or arbitrary options and is restricted to the
+trusted app window, using the same sender checks as data API calls. The dialog
+opens in the parent of the folder last picked this session, else of this
+device's most recently saved project folder, else the home folder. Project
+creation still validates the selected repository through `projects.create`.
+`projectPaths(projectId)` likewise lets only the trusted window read a
+project's folder and extra directories on this device, for the project page and
+Edit project form; `projects.update` saves them. `openFile(taskId, href)` opens a
+file link from a task's output, resolving relative links from the task's project
+folder.
+These desktop IPC additions do not change the domain API snapshot.
+
+## Local data
+
+The app stores `bottleneck.db` and images in `~/.bottleneck/data`, shared with the
+[CLI](../cli/README.md). It copies them once from Electron's application-data
+directory, where earlier builds kept them, and leaves the originals. The device identifier is persisted there across restarts.
+Only one app instance can own the same profile.
+
+Use a separate data directory for development or manual testing:
+
+```sh
+BOTTLENECK_USER_DATA=/absolute/path/to/test-profile pnpm dev
+```
+
+The override's directory is created when necessary. `ELECTRON_RENDERER_URL` is
+used by electron-vite in development; packaged apps ignore it. The production
+HTML restricts scripts to bundled code. Development additionally permits the
+inline React refresh preamble.
+
+A built-in **General** project
+runs tasks outside a repository. The outbox prepares for future sync;
+neither mod source files nor provider session files are synchronized.
+
+## Troubleshooting
+
+If `pnpm dev` builds main/preload but fails with `Error: Electron uninstall`,
+Electron's executable has not been downloaded. From `app/`, run:
+
+```sh
+pnpm exec install-electron
+pnpm dev
+```
+
+The installer needs network access to Electron's release downloads unless the
+matching release is already cached. This error does not require changing the
+Electron version or reinstalling the app's other dependencies.
+
+Main/preload edits do not automatically restart
+Electron or reload the window. After running tasks finish, press **Cmd+Shift+B**
+(**Ctrl+Shift+B** on Windows/Linux) to rebuild and restart. The app checks for
+live execution before building and again before relaunching, including processes
+that are still stopping or were recovered after an interruption. If work is
+active, wait for it to finish and press the shortcut again. Build failures keep
+the current app running and display the error. A progress dialog appears while
+the build runs. Renderer hot updates remain available during `pnpm dev`;
+after Cmd+Shift+B, the relaunched app uses the newly built renderer.
+
+If a newly added operation fails with `unknown_operation`, apply it with Cmd+Shift+B
+after tasks finish. Reloading only the renderer leaves the old main process
+running. For an already running instance without this shortcut, quit after work
+finishes and run `pnpm dev` once to load the new workflow.
+
+Codex live model discovery uses the public `agents.catalog` operation and Codex's
+[documented app-server model list](https://learn.chatgpt.com/docs/app-server).
+It uses the same device-local executable override and environment as task runs,
+creates no task or agent turn, and bounds process lifetime and output.
+
+The public `agents.usage` operation also reports account quota where available:
+Codex reads local quota reports, Claude invokes its CLI's `/usage` report, and
+Grok reads the percentage and reset time from the CLI billing report that
+`/usage` shows, and Antigravity runs print-mode `/usage` only when it is
+selected or refreshed, reporting the model group closest to its weekly limit. Missing or unsupported reports return null windows and
+availability detail. This is separate from the token/cost usage recorded for
+an individual run.
+
+The title bar shows one line per allowance, with the percentage beside its
+reset time. Weekly resets include the weekday, and hovering over a line shows
+the full reset date and report details. Click the usage readout to refresh it.
+When you switch agents, the title bar shows that agent's last report from this
+app session while checking for an update.
+
+## Icon credits
+
+The New task worktree icon uses Microsoft’s VS Code Codicons `worktree` glyph,
+embedded as inline SVG. [Source artwork](https://github.com/microsoft/vscode-codicons/blob/main/src/icons/worktree.svg) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+
+The Code Diff, Git Visualizer, Notes, Task List, Task Detail, and generic mod
+icons are from [Lucide](https://lucide.dev), embedded as inline SVG.
+[ISC License](https://github.com/lucide-icons/lucide/blob/main/LICENSE), copyright
+Lucide Icons and Contributors.
+
+The Claude, Codex, Grok, Antigravity, and OpenCode marks are from
+[Lobe Icons](https://github.com/lobehub/lobe-icons), embedded as inline SVG.
+[MIT License](https://github.com/lobehub/lobe-icons/blob/master/LICENSE), copyright
+LobeHub. The marks are trademarks of their respective owners.
+
+## Board task workspaces
+
+Select a board task to open its workspace. Use the pane menu to split it and choose a mod for the new pane. Each task remembers its layout: click the same board task to return to it, even after pressing Esc, marking the task done, or restarting Bottleneck. Task workspaces stay out of the navbar. Press Esc to return to the board. Terminals in the workspace keep running until you mark the task done, close their pane, or quit Bottleneck. Closing the last pane also closes it, and resets the layout to the task details alone.
+
+### Running an OpenCode task
+
+Install OpenCode 2 and check `opencode models --standalone` in a terminal.
+Use `opencode auth login` to connect additional providers. In New task, select
+OpenCode and a model, then open **Choose mode** and select **OpenCode · No sandbox**.
+OpenCode can run commands and change files as your user without asking, depending
+on its rules. Only use it with trusted projects. Refresh models after connecting
+a provider. See [OpenCode limits](../docs/app-v1/agent-limits.md#opencode).

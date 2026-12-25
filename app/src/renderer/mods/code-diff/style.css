@@ -1,0 +1,545 @@
+:root {
+  color-scheme: dark;
+  background: var(--surface);
+  color: var(--text);
+  font: var(--font-size, 13px) var(--font, system-ui);
+  --diff-added: var(--status-done, #54a674);
+  --diff-removed: light-dark(#a62f38, #ef8391);
+}
+
+:root[data-scheme="light"] {
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+#root {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+
+.toolbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 49px;
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.toolbar-actions {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
+
+.icon-button {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  place-items: center;
+}
+
+.icon-button:disabled {
+  opacity: 0.5;
+}
+
+.comparison {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+h1 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.arrow {
+  color: var(--text-dim);
+}
+
+/*
+ * Grid gives the branch and the branch menu equal shares of tight space, so
+ * neither shrinks alone. Either keeps its full width when the other is short.
+ */
+.branches {
+  display: grid;
+  flex: 0 1 auto;
+  grid-auto-columns: minmax(auto, max-content);
+  grid-auto-flow: column;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+}
+
+.branch {
+  min-width: 4ch;
+  overflow: hidden;
+  color: var(--text-dim);
+  font: 11px var(--mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+button,
+select {
+  max-width: 100%;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+}
+
+select.menu {
+  min-width: 0;
+  padding-inline-end: 22px;
+  border-color: transparent;
+  appearance: none;
+  background-color: transparent;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--text-dim) 50%),
+    linear-gradient(-45deg, transparent 50%, var(--text-dim) 50%);
+  background-position:
+    right 12px center,
+    right 8px center;
+  background-size: 4px 4px;
+  background-repeat: no-repeat;
+  text-overflow: ellipsis;
+}
+
+select.kind,
+select.directory {
+  flex: none;
+  background-color: var(--surface-2);
+  font-weight: 600;
+}
+
+select.directory {
+  flex-shrink: 1;
+}
+
+select.menu:hover {
+  background-color: var(--hover);
+}
+
+option {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+button:not(:disabled),
+select,
+summary {
+  cursor: pointer;
+}
+
+button:hover:not(:disabled),
+summary:hover {
+  background: var(--hover);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* Find */
+.find {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.find-input {
+  flex: 0 1 280px;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.find-count {
+  flex: 1;
+  color: var(--text-dim);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+::highlight(find) {
+  background-color: color-mix(in srgb, var(--status-needs-input, #f5c451) 38%, transparent);
+}
+
+::highlight(find-current) {
+  background-color: var(--accent);
+  color: var(--text-on-accent);
+}
+
+.files {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-gutter: stable;
+}
+
+.notice,
+.project-picker {
+  margin: 0;
+  padding: 14px;
+  color: var(--text-dim);
+}
+
+.notice[role="alert"] {
+  color: var(--diff-removed);
+}
+
+.preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.project-picker {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+
+.file {
+  border-bottom: 1px solid var(--border);
+}
+
+.file > summary {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 36px;
+  padding: 7px 14px;
+  background: var(--surface);
+  list-style: none;
+}
+
+.file > summary::-webkit-details-marker {
+  display: none;
+}
+
+.file > summary::before {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin: 0 3px 0 1px;
+  border: solid var(--text-dim);
+  border-width: 0 1px 1px 0;
+  content: "";
+  transform: rotate(-45deg);
+}
+
+.file[open] > summary::before {
+  transform: rotate(45deg);
+}
+
+.file-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font: 12px var(--mono);
+}
+
+.file-count {
+  flex: none;
+  font: 11px var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.additions {
+  color: var(--diff-added);
+}
+
+.deletions {
+  color: var(--diff-removed);
+}
+
+.patch {
+  container-type: inline-size;
+  overflow: auto;
+  background: var(--bg);
+  font: 12px / 1.6 var(--mono, monospace);
+  tab-size: 4;
+}
+
+.patch-grid {
+  display: grid;
+  grid-template-columns: auto auto 2ch 1fr;
+  min-width: max-content;
+}
+
+.hunk,
+.metadata {
+  grid-column: 1 / -1;
+  padding-inline: 14px;
+  color: var(--text-dim);
+  white-space: pre;
+}
+
+.hunk,
+.gap {
+  background: var(--surface-2);
+}
+
+.gap {
+  grid-column: 1 / -1;
+}
+
+/* Stays in view while long lines scroll sideways. */
+.gap-controls {
+  position: sticky;
+  left: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+}
+
+.gap-controls button {
+  padding: 1px 7px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-dim);
+  font: 11px var(--mono, monospace);
+}
+
+.gap-controls button:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.gap-scope {
+  color: var(--text-dim);
+  white-space: pre;
+}
+
+.gap-error {
+  color: var(--diff-removed);
+}
+
+.line {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+
+.line > span {
+  white-space: pre;
+}
+
+.number,
+.sign {
+  user-select: none;
+}
+
+.number {
+  min-width: 4ch;
+  padding-inline: 4px;
+  color: var(--text-dim);
+  text-align: end;
+}
+
+.code {
+  padding-inline-end: 14px;
+}
+
+.line.added {
+  background: color-mix(in srgb, var(--diff-added) 14%, var(--bg));
+}
+
+.line.removed {
+  background: color-mix(in srgb, var(--diff-removed) 14%, var(--bg));
+}
+
+.added .sign {
+  color: var(--diff-added);
+}
+
+.removed .sign {
+  color: var(--diff-removed);
+}
+
+/* Comments on lines, sent with the task's next reply */
+.sign {
+  position: relative;
+}
+
+.add-comment {
+  position: absolute;
+  inset: 0 auto auto 50%;
+  display: grid;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--text-on-accent);
+  font: 600 14px / 1 var(--font, system-ui);
+  transform: translateX(-50%);
+}
+
+.add-comment:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.can-comment .number {
+  cursor: pointer;
+}
+
+.line.commented > .number {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.line.selecting {
+  background: color-mix(in srgb, var(--accent) 28%, var(--bg));
+}
+
+.comment {
+  grid-column: 1 / -1;
+  border-block: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font: var(--font-size, 13px) / 1.5 var(--font, system-ui);
+}
+
+/* Fits the pane and stays in view while long lines scroll sideways. */
+.comment-card {
+  position: sticky;
+  left: 0;
+  display: grid;
+  gap: 6px;
+  width: min(100cqw, 720px);
+  padding: 8px 14px;
+}
+
+.comment-header,
+.comment-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.comment-place {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+.comment-outdated {
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--status-needs-input);
+  font-size: 11px;
+}
+
+.comment-card button {
+  padding: 2px 8px;
+  font-size: 12px;
+}
+
+.comment-card button:disabled {
+  opacity: 0.5;
+}
+
+.comment-card button.primary:not(:disabled) {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--text-on-accent);
+}
+
+.comment-card button.primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.comment-text,
+.comment-error,
+.comment-excerpt {
+  margin: 0;
+}
+
+.comment-text {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.comment-error {
+  color: var(--diff-removed);
+}
+
+.comment-excerpt {
+  max-height: 160px;
+  padding: 6px 8px;
+  overflow: auto;
+  background: var(--bg);
+  font: 12px / 1.6 var(--mono, monospace);
+}
+
+.comment-input {
+  width: 100%;
+  min-height: 56px;
+  max-height: 40vh;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+  color: var(--text);
+  field-sizing: content;
+  font: inherit;
+  resize: vertical;
+}
+
+.comment-hint {
+  flex: 1;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+.outdated {
+  border-bottom: 1px solid var(--border);
+}
+
+.outdated .comment-card {
+  width: min(100%, 720px);
+}

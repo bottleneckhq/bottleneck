@@ -1,0 +1,901 @@
+import { GENERAL_PROJECT_ID, type Task, type TaskStatus } from "#schema";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import { modDocsUrl } from "../../shared/browser";
+import type { FileSelection } from "../../shared/files";
+import type { MergeRequest } from "../../shared/ipc";
+import { codeDiffMod } from "../mods/code-diff/manifest";
+import { notesMod } from "../mods/notes/manifest";
+import styles from "./App.module.css";
+import { AgentButton } from "./agent/AgentButton";
+import { ConversationPane } from "./agent/ConversationPane";
+import { useConversation } from "./agent/use-conversation";
+import { DefaultAgentPicker } from "./board/AgentPicker";
+import { AgentVisibilityContext } from "./board/agent-visibility";
+import { AgentUsage } from "./board/AgentUsage";
+import { Board } from "./board/Board";
+import { Composer } from "./board/Composer";
+import { JournalDialog } from "./board/JournalDialog";
+import { JournalPane } from "./board/JournalPane";
+import { MergeDialog } from "./board/MergeDialog";
+import { ProjectDetail } from "./board/ProjectDetail";
+import { TaskDetail } from "./board/TaskDetail";
+import { TaskIdMenu } from "./board/TaskIdMenu";
+import { TaskReferenceNavigation } from "./board/TaskReferences";
+import { fileSelectionKey, FilesPane } from "./files/FilesPane";
+import { CodeDiffHost } from "./mods/CodeDiffHost";
+import { focusFrame } from "./mods/ModHost";
+import { useMods } from "./mods/use-mods";
+import { findTheme, resolveTheme } from "./theme/themes";
+import { ProjectDialog } from "./board/ProjectDialog";
+import { SearchDialog } from "./board/SearchDialog";
+import { SettingsDialog, type SettingsPage } from "./board/SettingsDialog";
+import { loadCatalog, selectedModel } from "./board/agent-catalog";
+import type { AgentDefaults } from "./board/preferences";
+import type { ProjectGroup } from "./board/project-groups";
+import {
+  adjacentPage,
+  dialogOpen,
+  hasCommand,
+  isEditable,
+  isPlain,
+  nextCatalogEffort,
+  nextCatalogModel,
+  nextProvider,
+  numberedPage,
+  pageNumber,
+  pageStep,
+  paneStep,
+} from "./board/shortcuts";
+import {
+  AttentionIcon,
+  BoardIcon,
+  CloseIcon,
+  GearIcon,
+  NewTaskIcon,
+  PlusIcon,
+  BottleneckMark,
+} from "./board/icons";
+import { ProjectFilter, type ProjectFilterHandle } from "./board/ProjectFilter";
+import { StatusCounter } from "./board/StatusCounter";
+import { errorMessage } from "./board/task-display";
+import { useBoard } from "./board/use-board";
+import { useTheme } from "./theme/use-theme";
+import { UsageDialog } from "./usage/UsageDialog";
+import { useWindowControlsOverlay } from "./use-window-controls";
+import { Modal } from "./board/Modal";
+import { Workspace, type WorkspaceHandle } from "./workspace/Workspace";
+import { browserContent, tabLayoutSetting, taskLayoutSetting } from "./workspace/layout";
+import { TabNameInput } from "./workspace/TabNameInput";
+import { tabName, useWorkspaceTabs } from "./workspace/use-workspace-tabs";
+
+export function App() {
+  const board = useBoard();
+  const [agentOpen, setAgentOpen] = useState(false);
+  const conversation = useConversation(agentOpen);
+  const theme = useTheme();
+  const windowControls = useWindowControlsOverlay();
+  const mods = useMods();
+  const modTheme = useMemo(() => resolveTheme(findTheme(theme.themeId)), [theme.themeId]);
+  /** The chosen project or project group; empty for all projects. */
+  const [chosenFilter, setChosenFilter] = useState("");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [diffTaskId, setDiffTaskId] = useState<string | null>(null);
+  const detailDiff = useRef<HTMLElement>(null);
+  const detailFiles = useRef<HTMLElement>(null);
+  const [detailFile, setDetailFile] = useState<{ taskId: string; selection: FileSelection }>();
+  const [filesDirty, setFilesDirty] = useState(false);
+  const [projectPageId, setProjectPageId] = useState<string | null>(null);
+  const [epicPageId, setEpicPageId] = useState<string>();
+  const [view, setView] = useState("board");
+  const [openedViews, setOpenedViews] = useState<string[]>([]);
+  const [taskWorkspaces, setTaskWorkspaces] = useState<{ id: string; taskId: string }[]>([]);
+  const [openTerminalTaskIds, setOpenTerminalTaskIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const terminalTaskIds = board.showTerminalIndicators ? openTerminalTaskIds : undefined;
+  const updateTerminalPane = useCallback((taskId: string, open: boolean) => {
+    setOpenTerminalTaskIds((current) => {
+      if (current.has(taskId) === open) return current;
+      const next = new Set(current);
+      if (open) next.add(taskId);
+      else next.delete(taskId);
+      return next;
+    });
+  }, []);
+  const enabledPages = mods.pages.filter((page) => page.enabled);
+  const codeDiff = enabledPages.find(
+    (page) => page.bundled && page.manifest.id === codeDiffMod.manifest.id,
+  );
+  const workspaceTabs = useWorkspaceTabs(board.setError);
+  const tabs = workspaceTabs.tabs ?? [];
+  const [renamingTab, setRenamingTab] = useState<string | null>(null);
+  const pages = ["board", ...tabs.map(({ id }) => id)];
+  const taskWorkspaceActive = taskWorkspaces.some(({ id }) => id === view);
+  /** Notes, which shows the journal over the page it was opened from until the user leaves. */
+  const journalPage = enabledPages.find(
+    (page) => page.bundled && page.manifest.id === notesMod.manifest.id,
+  );
+  const journalOpen = view === "journal" && journalPage !== undefined;
+  const [journalFrom, setJournalFrom] = useState("");
+  const activeView = journalOpen || taskWorkspaceActive || pages.includes(view) ? view : "board";
+  const inWorkspace = activeView !== "board" && !journalOpen;
+  const workspace = useRef<WorkspaceHandle>(null);
+  const currentTab = useRef<HTMLSpanElement>(null);
+  const [modal, setModal] = useState<
+    "task" | "project" | "editProject" | "settings" | "search" | "journal" | "usage" | null
+  >(null);
+  /** The journal note being typed, kept while the journal itself is open. */
+  const [journalNote, setJournalNote] = useState("");
+  const [settingsPage, setSettingsPage] = useState<SettingsPage>("general");
+  const [taskDirty, setDirty] = useState(false);
+  const taskFileDirty = detailFile?.taskId === selectedId && filesDirty;
+  const agentFileOpen = detailFile !== undefined && detailFile.taskId === conversation.task?.id;
+  const dirty = taskDirty || taskFileDirty;
+  const [movingCards, setMovingCards] = useState(false);
+  const [rebuilding, setRebuilding] = useState(false);
+  const [mergeRequest, setMergeRequest] = useState<MergeRequest | null>(null);
+  const projectFilter = useRef<ProjectFilterHandle>(null);
+  const selected = board.tasks.find((task) => task.id === selectedId);
+  const projectPage =
+    activeView === "board" ? board.projects.find((item) => item.id === projectPageId) : undefined;
+  const boardVisible = activeView === "board" && !selected && !projectPage;
+  const filterProject = board.projects.find((project) => project.id === chosenFilter);
+  const filterGroup = board.projectGroups.find((group) => group.id === chosenFilter);
+  // A deleted project or group no longer filters.
+  const filterId = filterProject?.id ?? filterGroup?.id ?? "";
+  const visible = useMemo(
+    () =>
+      board.tasks.filter(
+        (task) =>
+          !task.epic &&
+          (filterGroup
+            ? filterGroup.projectIds.includes(task.projectId)
+            : !filterId || task.projectId === filterId),
+      ),
+    [board.tasks, filterGroup, filterId],
+  );
+
+  const toggleAgent = () => setAgentOpen((open) => !open);
+
+  useEffect(() => window.bottleneck.onDevelopmentRebuild?.(setRebuilding), []);
+  useEffect(() => window.bottleneck.onMergeRequest?.(setMergeRequest), []);
+
+  // Re-subscribes every render so the handler always sees current state.
+  useEffect(() => {
+    const shortcut = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || rebuilding) return;
+      if (event.key === "?" && isPlain(event) && !isEditable(event.target)) {
+        if (modal === "settings" && settingsPage === "shortcuts" && !board.busy) {
+          event.preventDefault();
+          setModal(null);
+        } else if (!modal && !dialogOpen()) {
+          event.preventDefault();
+          openSettings("shortcuts");
+        }
+        return;
+      }
+      const key = event.key.toLowerCase();
+      if (modal === "journal" && key === "j" && hasCommand(event) && !event.shiftKey) {
+        event.preventDefault();
+        if (!event.repeat) openJournal();
+        return;
+      }
+      if (modal || dialogOpen() || board.loading) return;
+      const step = pageStep(event);
+      if (step) {
+        event.preventDefault();
+        const next = adjacentPage(pages, pages.includes(activeView) ? activeView : "board", step);
+        if (next !== activeView) changeView(next);
+        return;
+      }
+      const pane = paneStep(event);
+      if (pane && inWorkspace && !selectedId) {
+        event.preventDefault();
+        workspace.current?.focusSteppedPane(pane);
+        return;
+      }
+      const number = pageNumber(event);
+      if (number) {
+        event.preventDefault();
+        const next = numberedPage(pages, number);
+        if (next && next !== activeView) changeView(next);
+        return;
+      }
+      if (hasCommand(event)) {
+        if (key === ",") {
+          event.preventDefault();
+          if (!board.busy) openSettings();
+        } else if (key === "b" && !event.shiftKey) {
+          event.preventDefault();
+          if (!event.repeat) toggleAgent();
+        } else if (key === "j" && !event.shiftKey && board.journalEnabled) {
+          event.preventDefault();
+          setModal("journal");
+        } else if (key === "k") {
+          event.preventDefault();
+          setModal("search");
+        } else if (key === "n") {
+          event.preventDefault();
+          openComposer();
+        } else if (key === "t" && !event.shiftKey) {
+          event.preventDefault();
+          if (!event.repeat) openNewWorkspace();
+        } else if (key === "p") {
+          event.preventDefault();
+          if (!board.busy) setModal("project");
+        } else if (key === "d" && inWorkspace && !selectedId) {
+          event.preventDefault();
+          if (!event.repeat) workspace.current?.splitFocusedPane(event.shiftKey ? "column" : "row");
+        }
+        return;
+      }
+      if (!isPlain(event)) return;
+      if (event.key === "Escape") {
+        if (selectedId) closeDetail();
+        else if (
+          (journalOpen || taskWorkspaceActive) &&
+          !event.repeat &&
+          !document.querySelector(":popover-open")
+        ) {
+          if (journalOpen) closeJournal();
+          else workspace.current?.leaveWorkspace();
+        } else if (projectPage) setProjectPageId(null);
+        return;
+      }
+      if (isEditable(event.target)) return;
+      const cycleStep = event.shiftKey ? -1 : 1;
+      if (key === "p" && !event.shiftKey && boardVisible) {
+        event.preventDefault();
+        projectFilter.current?.open();
+      } else if (key === "a") {
+        event.preventDefault();
+        saveDefaults(nextProvider(board.defaults, board.visibility, cycleStep));
+      } else if (key === "m" || key === "e") {
+        event.preventDefault();
+        const defaults = board.defaults;
+        if (board.busy) return;
+        void loadCatalog(defaults.provider)
+          .then((catalog) => {
+            const next =
+              key === "m"
+                ? nextCatalogModel(defaults, catalog, board.visibility, cycleStep)
+                : nextCatalogEffort(defaults, selectedModel(catalog, defaults.model), cycleStep);
+            if (next) saveDefaults(next);
+          })
+          .catch((reason) => board.setError(errorMessage(reason)));
+      }
+    };
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  });
+
+  // Cmd/Ctrl+W closes the frontmost detail or delegates to the active workspace.
+  useEffect(() =>
+    window.bottleneck.onCloseRequest?.(() => {
+      if (rebuilding || modal || dialogOpen() || board.loading) return;
+      if (document.activeElement?.closest("[data-agent-pane]")) setAgentOpen(false);
+      else if (detailFiles.current?.contains(document.activeElement)) closeDetailFiles();
+      else if (detailDiff.current?.contains(document.activeElement)) setDiffTaskId(null);
+      else if (selectedId) closeDetail();
+      else if (projectPage) setProjectPageId(null);
+      else if (journalOpen) closeJournal();
+      else if (inWorkspace) workspace.current?.closeFocusedPane();
+    }),
+  );
+
+  // More tabs can be open than fit, so scroll to the one shown.
+  useEffect(() => {
+    currentTab.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [activeView]);
+
+  useEffect(() => {
+    setDiffTaskId(null);
+  }, [selectedId]);
+
+  // The app menu's About and Check for Updates open Settings → About.
+  useEffect(() =>
+    window.bottleneck.onAboutRequest?.(() => {
+      if (rebuilding) return;
+      if (modal === "settings") {
+        if (!mods.busy) setSettingsPage("about");
+      } else if (!modal && !dialogOpen()) {
+        openSettings("about");
+      }
+    }),
+  );
+
+  function openComposer() {
+    if (board.projects.length > 0 && !board.busy) setModal("task");
+  }
+  function openSettings(page: SettingsPage = "general") {
+    setSettingsPage(page);
+    setModal("settings");
+  }
+  function saveDefaults(next: AgentDefaults) {
+    if (board.busy) return;
+    void board.saveDefaults(next).catch((reason) => board.setError(errorMessage(reason)));
+  }
+  /** Returns whether the groups were saved; a failure shows in the board's error message. */
+  async function saveProjectGroups(groups: ProjectGroup[]): Promise<boolean> {
+    try {
+      await board.saveProjectGroups(groups);
+      return true;
+    } catch (reason) {
+      board.setError(errorMessage(reason));
+      return false;
+    }
+  }
+  function closeDetailFiles() {
+    if (!filesDirty || window.confirm("Discard unsaved file changes?")) setDetailFile(undefined);
+  }
+  function selectDetailFile(taskId: string, selection: FileSelection) {
+    if (
+      detailFile?.taskId === taskId &&
+      fileSelectionKey(detailFile.selection) === fileSelectionKey(selection)
+    ) {
+      detailFiles.current?.focus();
+      return;
+    }
+    if (filesDirty && !window.confirm("Discard unsaved file changes?")) return;
+    setDetailFile({ taskId, selection });
+  }
+  function closeDetail() {
+    if (!dirty || window.confirm("Discard unsaved changes?")) setSelectedId(null);
+  }
+  function changeView(next: string) {
+    if (dirty && !window.confirm("Discard unsaved changes?")) return;
+    showView(next);
+  }
+  function showView(next: string) {
+    setSelectedId(null);
+    setProjectPageId(null);
+    setView(next);
+    if (next !== "board")
+      setOpenedViews((current) => (current.includes(next) ? current : [...current, next]));
+  }
+  function openNewWorkspace() {
+    if (!workspaceTabs.tabs || (dirty && !window.confirm("Discard unsaved changes?"))) return;
+    const id = workspaceTabs.add();
+    if (id) showView(id);
+  }
+  async function openModDocumentation() {
+    if (dirty && !window.confirm("Discard unsaved changes?")) return;
+    const id = await workspaceTabs.addWithLayout("Documentation", {
+      paneId: window.crypto.randomUUID(),
+      content: browserContent(modDocsUrl),
+    });
+    if (!id) return;
+    showView(id);
+    setModal(null);
+  }
+  /** Swaps the journal dialog for the journal. An unsaved note waits in the dialog. */
+  function openJournal() {
+    if (!journalPage) board.setError("Turn on Notes in Settings → Mods to open the journal.");
+    else if (!journalOpen) {
+      if (dirty && !window.confirm("Discard unsaved changes?")) return;
+      setSelectedId(null);
+      setJournalFrom(activeView);
+      setView("journal");
+    }
+    setModal(null);
+  }
+  function closeJournal() {
+    setView(journalFrom);
+  }
+  /** Closes the active tab once its unsaved edits, and those of a detail over it, can go. */
+  function closeActiveTab() {
+    if (dirty && !window.confirm("Discard unsaved changes?")) return;
+    workspace.current?.closeWorkspace();
+  }
+  /** Shows the next tab, else the previous one, or the board after the last tab. */
+  function removeTab(id: string) {
+    const index = tabs.findIndex((tab) => tab.id === id);
+    workspaceTabs.remove(id);
+    showView((tabs[index + 1] ?? tabs[index - 1])?.id ?? "board");
+  }
+
+  /** Filters the board to a project or project group, or to all projects when `id` is empty. */
+  function changeFilter(id: string) {
+    if (id === filterId && boardVisible) return;
+    if (dirty && !window.confirm("Discard unsaved changes?")) return;
+    setChosenFilter(id);
+    setSelectedId(null);
+    setProjectPageId(null);
+    setView("board");
+  }
+  function openProjectPage(id: string, epicId?: string) {
+    if (projectPage?.id === id && !selectedId && !epicId) {
+      closeDetail();
+      return;
+    }
+    if (dirty && !window.confirm("Discard unsaved changes?")) return;
+    setSelectedId(null);
+    setProjectPageId(id);
+    setEpicPageId(epicId);
+    setView("board");
+  }
+  function openBoardTask(taskId: string) {
+    const id = `workspace:${taskId}`;
+    setTaskWorkspaces((current) =>
+      current.some((item) => item.id === id) ? current : [...current, { id, taskId }],
+    );
+    setView(id);
+  }
+  function selectTask(id: string) {
+    const task = board.tasks.find((item) => item.id === id);
+    if (task?.epic) {
+      openProjectPage(task.projectId, id);
+      return;
+    }
+    if (id !== selectedId && dirty && !window.confirm("Discard unsaved changes?")) return;
+    if (journalOpen) closeJournal();
+    setSelectedId(id);
+  }
+  function openTaskReference(id: string) {
+    if (board.tasks.some((task) => task.id === id)) selectTask(id);
+    else board.setError("This task is unavailable on this device.");
+  }
+  async function moveTasks(tasks: Task[], status: TaskStatus) {
+    setMovingCards(true);
+    const failures: string[] = [];
+    try {
+      // The board writes one task at a time and can prompt before finishing worktree tasks.
+      for (const task of tasks) {
+        const { id } = task;
+        try {
+          if (dirty && id === selectedId && (status === "queued" || status === "working"))
+            throw new Error("Save your changes before queuing this task.");
+          // A worktree task merges first and stays in review to verify. Moving it again finishes it.
+          if (status === "done" && (await board.shouldMerge(task))) {
+            const { phase } = await board.mergeTask(task);
+            if (phase !== "merged") continue;
+          } else {
+            if (status === "done" && !(await board.confirmDone(task, tasks.length > 1))) continue;
+            await board.updateTask({
+              id,
+              status,
+              needsInputReason:
+                status === "needs_input" ? (task.needsInputReason ?? "question") : null,
+            });
+          }
+          if (status === "done") setSelectedId((current) => (current === id ? null : current));
+        } catch (reason) {
+          const message = errorMessage(reason);
+          failures.push(tasks.length > 1 ? `${task.title}: ${message}` : message);
+        }
+      }
+      if (failures.length > 0) board.setError(failures.join("\n"));
+    } finally {
+      setMovingCards(false);
+    }
+  }
+
+  const shell = (
+    <AgentVisibilityContext value={board.visibility}>
+      <main className={styles.app} data-app-state={board.loading ? "loading" : "ready"}>
+        <header className={styles.titlebar} data-window-controls={windowControls ? "" : undefined}>
+          <div className={styles.titlebarLeft}>
+            <button
+              className={styles.brand}
+              title="bottleneck · Go to board"
+              aria-label="bottleneck, go to board"
+              onClick={() => changeView("board")}
+            >
+              <BottleneckMark className={styles.brandMark} />
+              <strong>bottleneck</strong>
+            </button>
+            <DefaultAgentPicker board={board} />
+            <AgentUsage
+              key={board.defaults.provider}
+              provider={board.defaults.provider}
+              onOpen={() => setModal("usage")}
+            />
+          </div>
+          <nav className={styles.viewNav} aria-label="Workspace views">
+            <button
+              aria-current={activeView === "board" ? "page" : undefined}
+              onClick={() => changeView("board")}
+            >
+              <BoardIcon /> Board
+            </button>
+            {tabs.length > 0 && (
+              <div className={styles.workspaceTabs}>
+                {tabs.map((tab) => {
+                  const { id } = tab;
+                  const name = tabName(tab);
+                  const current = activeView === id;
+                  // Under a task's detail, a click goes back to the workspace instead.
+                  const renames = current && !selected;
+                  return (
+                    <span
+                      key={id}
+                      ref={current ? currentTab : undefined}
+                      className={styles.workspaceTab}
+                      data-current={current ? "" : undefined}
+                    >
+                      {renamingTab === id ? (
+                        <TabNameInput
+                          name={name}
+                          current={current}
+                          onRename={(next) => workspaceTabs.rename(id, next)}
+                          onClose={() => setRenamingTab(null)}
+                        />
+                      ) : (
+                        <button
+                          aria-current={current ? "page" : undefined}
+                          title={renames ? `${name} · Click to rename` : name}
+                          onClick={() => (renames ? setRenamingTab(id) : changeView(id))}
+                        >
+                          <span className={styles.tabName}>{name}</span>
+                        </button>
+                      )}
+                      {current && (
+                        <button
+                          className={styles.closeTab}
+                          aria-label={`Close ${name}`}
+                          title="Close workspace"
+                          onClick={closeActiveTab}
+                        >
+                          <CloseIcon />
+                        </button>
+                      )}
+                    </span>
+                  );
+                })}
+              </div>
+            )}
+            <button
+              aria-label="New workspace"
+              title="New workspace (⌘T)"
+              disabled={board.loading || !workspaceTabs.tabs}
+              onClick={openNewWorkspace}
+            >
+              <PlusIcon />
+            </button>
+          </nav>
+          <div className={styles.titlebarRight}>
+            <StatusCounter
+              statuses={["working"]}
+              tasks={board.tasks}
+              projects={board.projects}
+              describe={(count) => `${count} ${count === 1 ? "task" : "tasks"} working`}
+              icon={<span className={styles.pillSpinner} aria-hidden="true" />}
+              onSelect={selectTask}
+            />
+            <StatusCounter
+              statuses={["needs_input", "pending_approval"]}
+              tasks={board.tasks}
+              projects={board.projects}
+              describe={(count) =>
+                `${count} ${count === 1 ? "task needs" : "tasks need"} your attention`
+              }
+              icon={<AttentionIcon />}
+              onSelect={selectTask}
+            />
+            <button
+              className={styles.iconButton}
+              aria-label="Settings"
+              title="Settings"
+              disabled={board.loading || board.busy}
+              onClick={() => openSettings()}
+            >
+              <GearIcon />
+            </button>
+            <AgentButton
+              open={agentOpen}
+              unread={conversation.unread}
+              disabled={board.loading}
+              onToggle={toggleAgent}
+            />
+            <ProjectFilter
+              ref={projectFilter}
+              projects={board.projects}
+              groups={board.projectGroups}
+              tasks={board.tasks}
+              value={filterId}
+              disabled={board.loading}
+              createDisabled={board.busy}
+              onChange={changeFilter}
+              onCreateProject={() => setModal("project")}
+              onGroupsChange={saveProjectGroups}
+            />
+            <button
+              className={styles.iconButton}
+              aria-label="New task"
+              title="New task (⌘N)"
+              disabled={board.loading || board.busy || board.projects.length === 0}
+              onClick={() => setModal("task")}
+            >
+              <NewTaskIcon />
+            </button>
+          </div>
+        </header>
+        {board.error && (
+          <div className={styles.errorBanner} role="alert">
+            <span>{board.error}</span>
+            <button onClick={() => board.setError(null)} aria-label="Dismiss error">
+              ×
+            </button>
+          </div>
+        )}
+        {board.loading ? (
+          <div className={styles.loading} role="status">
+            Opening your workspace…
+          </div>
+        ) : (
+          <div className={styles.workspace}>
+            <section className={styles.boardPane} hidden={!boardVisible}>
+              <Board
+                key={filterId}
+                tasks={visible}
+                projects={board.projects}
+                runningTaskIds={board.runningTaskIds}
+                cliTaskIds={board.cliTaskIds}
+                activityPreviews={board.activityPreviews}
+                cardWorkspaces={board.cardWorkspaces}
+                terminalTaskIds={terminalTaskIds}
+                showWarmCacheIndicators={boardVisible && board.showWarmCacheIndicators}
+                selectedId={selectedId}
+                busy={board.busy || movingCards}
+                onSelect={openBoardTask}
+                onMove={moveTasks}
+                onCreate={() => setModal("task")}
+              />
+            </section>
+            {tabs
+              .filter(({ id }) => openedViews.includes(id))
+              .map(({ id }) => (
+                <Workspace
+                  key={id}
+                  setting={tabLayoutSetting(id)}
+                  ref={activeView === id ? workspace : null}
+                  active={activeView === id && !selected}
+                  board={board}
+                  mods={mods}
+                  theme={modTheme}
+                  terminalTaskIds={terminalTaskIds}
+                  onOpenTask={selectTask}
+                  onOpenProject={openProjectPage}
+                  onCloseWorkspace={() => removeTab(id)}
+                />
+              ))}
+            {taskWorkspaces.map(({ id, taskId }) => (
+              <Workspace
+                key={id}
+                setting={taskLayoutSetting(taskId)}
+                initialTaskId={taskId}
+                ref={activeView === id ? workspace : null}
+                active={activeView === id && !selected}
+                shown={activeView === id}
+                board={board}
+                mods={mods}
+                theme={modTheme}
+                terminalTaskIds={terminalTaskIds}
+                onOpenTask={selectTask}
+                onOpenProject={openProjectPage}
+                onTerminalPaneChange={updateTerminalPane}
+                onHideWorkspace={() => changeView("board")}
+                onCloseWorkspace={() => {
+                  setTaskWorkspaces((current) => current.filter((item) => item.id !== id));
+                  setView((current) => (current === id ? "board" : current));
+                }}
+              />
+            ))}
+            {journalOpen && (
+              <JournalPane
+                page={journalPage}
+                sdk={mods.sdk}
+                theme={modTheme}
+                onOpenTask={selectTask}
+              />
+            )}
+            {projectPage && !selected && (
+              <ProjectDetail
+                key={projectPage.id}
+                project={projectPage}
+                initialEpicId={epicPageId}
+                onOpenEpic={setEpicPageId}
+                onEpicsChange={() => void board.refresh()}
+                tasks={board.tasks.filter((task) => task.projectId === projectPage.id)}
+                runningTaskIds={board.runningTaskIds}
+                cliTaskIds={board.cliTaskIds}
+                activityPreviews={board.activityPreviews}
+                cardWorkspaces={board.cardWorkspaces}
+                terminalTaskIds={terminalTaskIds}
+                onClose={() => setProjectPageId(null)}
+                onShowOnBoard={() => changeFilter(projectPage.id)}
+                onEdit={
+                  projectPage.id === GENERAL_PROJECT_ID
+                    ? undefined
+                    : () => {
+                        if (!board.busy) setModal("editProject");
+                      }
+                }
+                onSelectTask={selectTask}
+              />
+            )}
+            {selected && (
+              <TaskDetail
+                key={selected.id}
+                task={selected}
+                project={board.projects.find((item) => item.id === selected.projectId)}
+                board={board}
+                hasShortcutFocus={() => !document.activeElement?.closest("[data-agent-pane]")}
+                onClose={() => {
+                  if (!taskFileDirty || window.confirm("Discard unsaved file changes?"))
+                    setSelectedId(null);
+                }}
+                onOpenFile={(href) => selectDetailFile(selected.id, { kind: "link", href })}
+                onOpenProject={() => openProjectPage(selected.projectId, selected.epicId)}
+                onDirtyChange={setDirty}
+                onOpenDiff={
+                  codeDiff
+                    ? () => {
+                        if (diffTaskId === selected.id)
+                          focusFrame(detailDiff.current?.querySelector("iframe") ?? null);
+                        else setDiffTaskId(selected.id);
+                      }
+                    : undefined
+                }
+              />
+            )}
+            {detailFile && (detailFile.taskId === selected?.id || agentFileOpen) && (
+              <section
+                ref={detailFiles}
+                className={styles.detailDiff}
+                tabIndex={-1}
+                aria-label="Files pane"
+              >
+                <button
+                  type="button"
+                  className={`${styles.iconButton} ${styles.closeDetailDiff}`}
+                  aria-label="Close Files pane"
+                  title="Close Files pane"
+                  onClick={closeDetailFiles}
+                >
+                  <CloseIcon />
+                </button>
+                <FilesPane
+                  key={detailFile.taskId}
+                  taskId={detailFile.taskId}
+                  projects={board.projects}
+                  selection={detailFile.selection}
+                  onSelect={(selection) => selectDetailFile(detailFile.taskId, selection)}
+                  onDirtyChange={setFilesDirty}
+                />
+              </section>
+            )}
+            {selected && codeDiff && diffTaskId === selected.id && (
+              <section ref={detailDiff} className={styles.detailDiff} aria-label="Code Diff pane">
+                <button
+                  type="button"
+                  className={`${styles.iconButton} ${styles.closeDetailDiff}`}
+                  aria-label="Close Code Diff pane"
+                  title="Close Code Diff pane"
+                  onClick={() => setDiffTaskId(null)}
+                >
+                  <CloseIcon />
+                </button>
+                <CodeDiffHost
+                  key={selected.id}
+                  page={codeDiff}
+                  projectId={selected.projectId}
+                  taskId={selected.id}
+                  taskStatus={selected.status}
+                  sdk={mods.sdk}
+                  active
+                  theme={modTheme}
+                  onOpenTask={selectTask}
+                />
+              </section>
+            )}
+            {agentOpen && (
+              <ConversationPane
+                conversation={conversation}
+                board={board}
+                onClose={() => setAgentOpen(false)}
+                onOpenFile={(taskId, href) => selectDetailFile(taskId, { kind: "link", href })}
+                hasUnsavedFileChanges={agentFileOpen && filesDirty}
+              />
+            )}
+          </div>
+        )}
+        {modal === "task" && (
+          <Composer
+            projects={board.projects}
+            projectId={
+              projectPage?.id ??
+              (filterGroup
+                ? board.projects.find((project) => filterGroup.projectIds.includes(project.id))?.id
+                : filterProject?.id) ??
+              ""
+            }
+            board={board}
+            onClose={() => setModal(null)}
+          />
+        )}
+        {modal === "project" && (
+          <ProjectDialog
+            board={board}
+            onClose={() => setModal(null)}
+            onSaved={() => setModal(null)}
+          />
+        )}
+        {modal === "editProject" && projectPage && (
+          <ProjectDialog
+            board={board}
+            project={projectPage}
+            onClose={() => setModal(null)}
+            onSaved={() => setModal(null)}
+          />
+        )}
+        {modal === "search" && (
+          <SearchDialog
+            tasks={visible}
+            projects={board.projects}
+            scope={filterProject?.name ?? filterGroup?.name}
+            showProjects={!filterProject}
+            onClose={() => setModal(null)}
+            onSelect={(id) => {
+              setModal(null);
+              selectTask(id);
+            }}
+          />
+        )}
+        {modal === "journal" && (
+          <JournalDialog
+            text={journalNote}
+            onTextChange={setJournalNote}
+            onClose={() => {
+              // A save can finish after another dialog replaced this one.
+              setModal((current) => (current === "journal" ? null : current));
+              setJournalNote("");
+            }}
+          />
+        )}
+        {modal === "usage" && <UsageDialog onClose={() => setModal(null)} />}
+        {modal === "settings" && (
+          <SettingsDialog
+            board={board}
+            theme={theme}
+            mods={mods}
+            page={settingsPage}
+            onPageChange={setSettingsPage}
+            onOpenDocumentation={workspaceTabs.tabs ? openModDocumentation : undefined}
+            onClose={() => setModal(null)}
+          />
+        )}
+        {mergeRequest && (
+          <MergeDialog
+            key={mergeRequest.id}
+            request={mergeRequest}
+            onAnswer={(answer) => {
+              setMergeRequest(null);
+              void window.bottleneck
+                .answerMerge(mergeRequest.id, answer)
+                .catch((reason) => board.setError(errorMessage(reason)));
+            }}
+          />
+        )}
+        {rebuilding && (
+          <Modal
+            title="Rebuilding Bottleneck"
+            busy
+            onClose={() => {}}
+            className={styles.rebuildModal}
+          >
+            <p className={styles.rebuildStatus} role="status" aria-live="polite" aria-busy="true">
+              Rebuilding and relaunching Bottleneck…
+            </p>
+          </Modal>
+        )}
+      </main>
+    </AgentVisibilityContext>
+  );
+  return (
+    <TaskReferenceNavigation value={openTaskReference}>
+      <TaskIdMenu onError={board.setError}>{shell}</TaskIdMenu>
+    </TaskReferenceNavigation>
+  );
+}

@@ -1,0 +1,80 @@
+.browser {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* The top padding leaves room for the pane handle centered on the pane's top border. */
+.toolbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 8px 6px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.iconButton {
+  display: grid;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-dim);
+  place-items: center;
+}
+
+.iconButton:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.address {
+  flex: 1;
+  height: 28px;
+  margin: 0 4px;
+  padding: 4px 8px;
+}
+
+/* The native page is drawn over this area; it shows only while the page is hidden. */
+.page {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.page:focus {
+  outline: none;
+}
+
+.snapshot {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top left;
+}
+
+.status {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 16px;
+  color: var(--text-dim);
+}
+
+.status p {
+  margin: 0;
+}
+
+.status[role="alert"] {
+  color: var(--danger);
+}

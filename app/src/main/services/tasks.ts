@@ -1,0 +1,312 @@
+import { MAX_ATTACHMENTS, type Operations } from "#api";
+import { taskSchema, uuidv7, type Task } from "#schema";
+import type { z } from "zod";
+
+import { executionKey, permissionModeKey } from "../../shared/execution.js";
+import { cleanTags } from "../../shared/task-tags.js";
+import { taskWorktreeKey } from "../../shared/worktrees.js";
+import { transaction, type Database } from "../db/connection.js";
+import { ApiError } from "../ipc/router.js";
+import { createEventsRepository } from "../repositories/events.js";
+import { createProjectsRepository } from "../repositories/projects.js";
+import { createTasksRepository } from "../repositories/tasks.js";
+import { createRunsRepository } from "../repositories/runs.js";
+import { createSettingsRepository } from "../repositories/settings.js";
+import { assignTaskAgent } from "./agent-assignment.js";
+import type { AttachmentsService } from "./attachments.js";
+import { isExternal } from "./external-runs.js";
+import { createSettingsService } from "./settings.js";
+
+type Input<Name extends keyof Operations> = z.output<Operations[Name]["input"]>;
+const mutableFields = [
+  "projectId",
+  "title",
+  "body",
+  "status",
+  "needsInputReason",
+  "provider",
+  "model",
+  "effortLevel",
+  "tags",
+] as const;
+
+/** Owns each task mutation and the timeline/outbox writes that accompany it. */
+export function createTasksService(
+  db: Database,
+  deviceId: string,
+  now = Date.now,
+  attachments?: AttachmentsService,
+) {
+  const tasks = createTasksRepository(db);
+  const projects = createProjectsRepository(db);
+  const events = createEventsRepository(db);
+  const runs = createRunsRepository(db);
+  const savedSettings = createSettingsRepository(db);
+  const settings = createSettingsService(db, deviceId, now);
+
+  function hasAssignment(id: string): boolean {
+    return Boolean(
+      db
+        .prepare(
+          "SELECT 1 FROM events WHERE task_id = ? AND deleted_at IS NULL AND json_extract(data, '$.agentAssigned') = 1 LIMIT 1",
+        )
+        .get(id),
+    );
+  }
+
+  const firstRun = (id: string) =>
+    runs.list({ taskId: id }).find((run) => run.timing.startedAt !== null);
+
+  function requireTask(id: string): Task {
+    const task = tasks.get(id);
+    if (!task) throw new ApiError("not_found", "Task not found");
+    return task;
+  }
+
+  function validate(value: unknown): Task {
+    const parsed = taskSchema.safeParse(value);
+    if (!parsed.success) throw new ApiError("invalid_input", parsed.error.message);
+    return parsed.data;
+  }
+
+  function commit(
+    task: Task,
+    kind: string,
+    message: string,
+    data: Record<string, string | string[] | boolean | null>,
+  ) {
+    return transaction(db, () => {
+      tasks.save(task);
+      const event = events.insert({
+        id: uuidv7(),
+        taskId: task.id,
+        runId: null,
+        kind,
+        message,
+        data,
+        createdAt: task.updatedAt,
+        updatedAt: task.updatedAt,
+        deletedAt: null,
+        deviceId,
+      });
+      const log = db.prepare(
+        "INSERT INTO change_log (entity, entity_id, changed_at) VALUES (?, ?, ?)",
+      );
+      log.run("task", task.id, task.updatedAt);
+      log.run("event", event.id, event.updatedAt);
+      return task;
+    });
+  }
+
+  /** A task's own settings are saved under its project, so they move with the task. */
+  function moveSettings(id: string, from: string, to: string) {
+    for (const key of [permissionModeKey(id), executionKey(id), taskWorktreeKey(id)]) {
+      // Read the record directly: the previous project may have been deleted.
+      const saved = savedSettings.find({ scope: "project", projectId: from, key });
+      if (saved?.deletedAt === null)
+        settings.update({ scope: "project", projectId: to, key, value: saved.value });
+    }
+  }
+
+  // Older cards inherited live defaults. Preserve their recorded run, or capture
+  // the queued choice before settings can change. The event also distinguishes
+  // an assigned CLI default (null) from an unresolved draft preference.
+  transaction(db, () => {
+    for (const previous of tasks.list()) {
+      if (hasAssignment(previous.id)) continue;
+      const run = firstRun(previous.id);
+      if (!run && previous.status !== "queued") continue;
+      const assigned = run
+        ? {
+            ...previous,
+            provider: run.provider,
+            model: run.model === "cli-default" ? null : run.model,
+            effortLevel: previous.effortLevel ?? run.effort.level,
+          }
+        : assignTaskAgent(db, previous);
+      commit(
+        validate({ ...assigned, updatedAt: Math.max(now(), previous.updatedAt + 1) }),
+        "task.updated",
+        "Task agent assigned",
+        { agentAssigned: true, fields: ["provider", "model", "effortLevel"] },
+      );
+    }
+  });
+
+  function create(
+    input: Input<"tasks.create">,
+    marks: Pick<Task, "epic" | "epicId" | "conversation"> = {},
+  ): Task {
+    const project = projects.get(input.projectId);
+    if (!project || project.deletedAt !== null)
+      throw new ApiError("not_found", "Project not found");
+    const timestamp = now();
+    const task = validate({
+      ...marks,
+      id: uuidv7(),
+      projectId: input.projectId,
+      title: input.title.trim(),
+      body: input.body,
+      status: "draft",
+      needsInputReason: null,
+      provider: input.provider ?? null,
+      model: input.model ?? null,
+      effortLevel: input.effortLevel ?? null,
+      tags: cleanTags(input.tags ?? []),
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      deletedAt: null,
+      deviceId,
+    });
+    const uploads = input.attachments ?? [];
+    if (uploads.length > 0 && !attachments)
+      throw new ApiError("not_implemented", "Image attachments are not available.");
+    return transaction(db, () => {
+      commit(task, "task.created", "Task created", {});
+      attachments?.send(task.id, null, uploads, timestamp);
+      return task;
+    });
+  }
+
+  return {
+    list: tasks.list,
+    get: requireTask,
+    create,
+    /** Writes fields that `tasks.update` does not accept, for the epics service. */
+    save(task: Task, message: string): Task {
+      const previous = requireTask(task.id);
+      return commit(
+        validate({ ...task, updatedAt: Math.max(now(), previous.updatedAt + 1) }),
+        "task.updated",
+        message,
+        {},
+      );
+    },
+    update(input: Input<"tasks.update">): Task {
+      const previous = requireTask(input.id);
+      if (previous.epic) throw new ApiError("invalid_input", "Edit this card from the epic page.");
+      if (
+        previous.epicId &&
+        input.projectId !== undefined &&
+        input.projectId !== previous.projectId
+      )
+        throw new ApiError("invalid_input", "Remove this task from its epic before moving it.");
+      const { attachments: uploads = [], ...fields } = input;
+      let next = { ...previous, ...fields };
+      if (next.status === "queued" && previous.status !== "queued")
+        // Replies wait for a terminal's turn to end, but there's nothing to send without one.
+        if (runs.list({ taskId: previous.id, activeOnly: true }).some(isExternal))
+          throw new ApiError(
+            "invalid_input",
+            "The agent is still on this task in your terminal. Send a reply to continue it here.",
+          );
+      const run = firstRun(previous.id);
+      if (uploads.length > 0) {
+        if (previous.status !== "draft" || run || !["draft", "queued"].includes(next.status))
+          throw new ApiError(
+            "invalid_input",
+            "Only drafts that have never started can add prompt images.",
+          );
+        if (!attachments)
+          throw new ApiError("not_implemented", "Image attachments are not available.");
+        const originalCount = attachments
+          .list(previous.id)
+          .filter((image) => image.eventId === null).length;
+        if (originalCount + uploads.length > MAX_ATTACHMENTS)
+          throw new ApiError(
+            "invalid_input",
+            `Attach up to ${MAX_ATTACHMENTS} images to one prompt.`,
+          );
+      }
+      if (input.projectId !== undefined && input.projectId !== previous.projectId) {
+        if (run)
+          throw new ApiError(
+            "invalid_input",
+            "The project cannot change after a task has started.",
+          );
+        const project = projects.get(input.projectId);
+        if (!project || project.deletedAt !== null)
+          throw new ApiError("not_found", "Project not found");
+      }
+      if (run) {
+        if (input.provider !== undefined && input.provider !== run.provider)
+          throw new ApiError("invalid_input", "The agent cannot change after a task has started.");
+        next.provider = run.provider;
+      }
+      const preferencesChanged = ["projectId", "provider", "model", "effortLevel"] as const;
+      if (
+        (runs.list({ taskId: previous.id, activeOnly: true }).length > 0 ||
+          previous.status === "working" ||
+          (previous.status === "queued" && run)) &&
+        preferencesChanged.some(
+          (field) => input[field] !== undefined && input[field] !== previous[field],
+        )
+      )
+        throw new ApiError(
+          "invalid_input",
+          "Wait for the current turn to finish before changing task settings.",
+        );
+      const assigning = next.status === "queued" && !hasAssignment(previous.id);
+      if (assigning && !run) next = assignTaskAgent(db, next);
+      if (input.title !== undefined) next.title = input.title.trim();
+      if (input.tags !== undefined) next.tags = cleanTags(input.tags);
+      if (next.status !== "needs_input") next.needsInputReason = null;
+      const validated = validate(next);
+      const changed = mutableFields.filter((field) =>
+        field === "tags"
+          ? JSON.stringify(previous.tags) !== JSON.stringify(validated.tags)
+          : previous[field] !== validated[field],
+      );
+      if (changed.length === 0 && uploads.length === 0) return previous;
+      const task = { ...validated, updatedAt: Math.max(now(), previous.updatedAt + 1) };
+      return transaction(db, () => {
+        if (task.projectId !== previous.projectId)
+          moveSettings(task.id, previous.projectId, task.projectId);
+        if (previous.status === task.status) {
+          commit(task, "task.updated", "Task updated", {
+            fields: uploads.length > 0 ? [...changed, "attachments"] : changed,
+          });
+        } else {
+          commit(task, "task.status_changed", `Moved to ${task.status.replaceAll("_", " ")}`, {
+            from: previous.status,
+            to: task.status,
+            needsInputReason: task.needsInputReason,
+            ...(assigning ? { agentAssigned: true } : {}),
+          });
+        }
+        if (uploads.length > 0) attachments?.send(task.id, null, uploads, task.updatedAt);
+        return task;
+      });
+    },
+    /**
+     * Replaces a model alias with the exact model that ran, so later turns stay on it. This isn't
+     * the user's edit, so the task keeps its place and age on the board.
+     */
+    recordModel(id: string, model: string) {
+      const previous = tasks.get(id);
+      if (!previous || previous.model === model) return;
+      commit(
+        validate({ ...previous, model, updatedAt: previous.updatedAt + 1 }),
+        "task.updated",
+        "Task model recorded",
+        { fields: ["model"] },
+      );
+    },
+    archive(id: string): Task {
+      return transaction(db, () => {
+        const previous = requireTask(id);
+        if (previous.epic)
+          throw new ApiError("invalid_input", "Epic cards cannot be archived yet.");
+        const timestamp = Math.max(now(), previous.updatedAt + 1);
+        return commit(
+          { ...previous, deletedAt: timestamp, updatedAt: timestamp },
+          "task.archived",
+          "Task archived",
+          {},
+        );
+      });
+    },
+  };
+}
+
+export type TasksService = ReturnType<typeof createTasksService>;

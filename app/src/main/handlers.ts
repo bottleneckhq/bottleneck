@@ -1,0 +1,282 @@
+import { getAgentUsage } from "./agents/usage.js";
+import {
+  isDiscoverable,
+  modelDiscovery,
+  type AgentCatalog,
+  type DiscoverableProvider,
+} from "./agents/catalog.js";
+import { API_VERSION, type DiffComment, type DiffComparison } from "#api";
+
+import type { MergeAnswer } from "../shared/ipc.js";
+import { ApiError, type Handlers } from "./ipc/router.js";
+import type { EventsRepository } from "./repositories/events.js";
+import type { ProjectsService } from "./services/projects.js";
+import type { SettingsService } from "./services/settings.js";
+import type { ConversationsService } from "./services/conversations.js";
+import type { EpicsService } from "./services/epics.js";
+import type { TasksService } from "./services/tasks.js";
+import type { RunsRepository } from "./repositories/runs.js";
+import type { TaskRepliesService } from "./services/task-replies.js";
+import type { ExecutionPermissions } from "./execution/permissions.js";
+import { createTaskDiffs } from "./execution/task-diffs.js";
+import type { MergeApproval, Workspaces } from "./execution/workspaces.js";
+import type { UsageReports } from "./usage/report.js";
+import type { AttachmentsService } from "./services/attachments.js";
+
+export interface HandlerDeps {
+  appVersion: string;
+  projects: ProjectsService;
+  tasks: TasksService;
+  settings: SettingsService;
+  events: EventsRepository;
+  runs?: RunsRepository;
+  replies?: TaskRepliesService;
+  discoverModels?: (provider: DiscoverableProvider) => Promise<AgentCatalog>;
+  onTasksChanged?: () => void;
+  permissions?: ExecutionPermissions;
+  attachments?: AttachmentsService;
+  workspaces?: Workspaces;
+  epics?: EpicsService;
+  conversations?: ConversationsService;
+  usageReports?: UsageReports;
+  /** Resolves with the approved commit message, or null when the user cancels. */
+  confirmMerge?: (details: MergeApproval) => Promise<MergeAnswer | null>;
+}
+
+export function createHandlers({
+  appVersion,
+  projects,
+  tasks,
+  settings,
+  events,
+  runs,
+  replies,
+  discoverModels = (provider) => modelDiscovery[provider](),
+  onTasksChanged,
+  permissions,
+  attachments,
+  workspaces,
+  epics,
+  conversations,
+  usageReports,
+  confirmMerge,
+}: HandlerDeps): Handlers {
+  const diffs = workspaces && createTaskDiffs(workspaces);
+  function project(id: string) {
+    const found = projects.get(id);
+    if (!found) throw new ApiError("not_found", `Project ${id} not found`);
+    return found;
+  }
+  return {
+    ...(epics
+      ? {
+          "epics.create": epics.create,
+          "epics.update": epics.update,
+          "epics.addTask": epics.addTask,
+          "epics.setTask": epics.setTask,
+        }
+      : {}),
+    ...(conversations
+      ? {
+          "conversations.current": () => ({ task: conversations.current() }),
+          "conversations.send": (input: Parameters<ConversationsService["send"]>[0]) => {
+            const { id } = conversations.send(input);
+            onTasksChanged?.();
+            return { task: tasks.get(id) };
+          },
+        }
+      : {}),
+    ...(attachments
+      ? {
+          "attachments.create": (input: { filename: string; dataUrl: string }) => ({
+            attachment: attachments.create(input),
+          }),
+          "attachments.read": ({ id }: { id: string }) => ({ dataUrl: attachments.read(id) }),
+          "attachments.list": ({ taskId }: { taskId: string }) => {
+            tasks.get(taskId);
+            return { attachments: attachments.list(taskId) };
+          },
+        }
+      : {}),
+    ...(permissions
+      ? {
+          "tasks.execution": ({ id }: { id: string }) => permissions.get(id),
+          "tasks.setPermissionMode": ({ id, mode }: { id: string; mode: string }) =>
+            permissions.setMode(id, mode),
+          "tasks.resolveApproval": ({
+            id,
+            requestId,
+            decision,
+            note,
+          }: {
+            id: string;
+            requestId: string;
+            decision: "allow" | "deny";
+            note?: string;
+          }) => permissions.resolve(id, requestId, decision, note),
+          "tasks.answerQuestion": ({
+            id,
+            requestId,
+            answers,
+          }: {
+            id: string;
+            requestId: string;
+            answers: Record<string, string[]>;
+          }) => permissions.answer(id, requestId, answers),
+        }
+      : {}),
+    ...(workspaces
+      ? {
+          "tasks.workspace": ({ id }: { id: string }) => workspaces.state(id),
+          "tasks.changes": ({ id }: { id: string }) => workspaces.changes(id),
+          "tasks.branches": ({ id, directory }: { id: string; directory?: string }) =>
+            workspaces.branches(id, directory),
+          "tasks.branchConflicts": ({
+            id,
+            branch,
+            directory,
+          }: {
+            id: string;
+            branch: string;
+            directory?: string;
+          }) => workspaces.branchConflicts(id, branch, directory),
+          "tasks.setBranch": async ({
+            id,
+            branch,
+            directory,
+            resolveConflicts,
+          }: {
+            id: string;
+            branch: string;
+            directory?: string;
+            resolveConflicts?: boolean;
+          }) => {
+            try {
+              return await workspaces.setBranch(id, branch, { resolveConflicts, directory });
+            } finally {
+              // Queued work waits while the project folder switches.
+              onTasksChanged?.();
+            }
+          },
+          "tasks.merge": ({ id }: { id: string }) =>
+            workspaces.requestMerge(id, confirmMerge ?? (() => Promise.resolve(null))),
+          "tasks.resolveCheck": ({ id, action }: { id: string; action: "fix" | "dismiss" }) =>
+            workspaces.resolveCheck(id, action),
+        }
+      : {}),
+    ...(diffs
+      ? {
+          "tasks.diff": ({
+            id,
+            compare,
+            directory,
+          }: {
+            id: string;
+            compare?: DiffComparison;
+            directory?: string;
+          }) => diffs.diff(id, compare, directory),
+          "tasks.diffFile": ({
+            id,
+            path,
+            compare,
+            directory,
+          }: {
+            id: string;
+            path: string;
+            compare?: DiffComparison;
+            directory?: string;
+          }) => diffs.file(id, path, compare, directory),
+          "tasks.diffOptions": ({ id, directory }: { id: string; directory?: string }) =>
+            diffs.options(id, directory),
+          "projects.diff": ({ id, compare }: { id: string; compare?: DiffComparison }) =>
+            diffs.projectDiff(project(id).id, compare),
+          "projects.diffFile": ({
+            id,
+            path,
+            compare,
+          }: {
+            id: string;
+            path: string;
+            compare?: DiffComparison;
+          }) => diffs.projectFile(project(id).id, path, compare),
+          "projects.diffOptions": ({ id }: { id: string }) => diffs.projectOptions(project(id).id),
+        }
+      : {}),
+    ...(usageReports ? { "usage.report": usageReports.report } : {}),
+    "agents.usage": ({ provider }) => getAgentUsage(provider),
+    "agents.catalog": async ({ provider }) => {
+      if (!isDiscoverable(provider))
+        throw new ApiError(
+          "not_implemented",
+          `Live model discovery is not available for ${provider} yet.`,
+        );
+      try {
+        return await discoverModels(provider);
+      } catch (error) {
+        throw new ApiError(
+          "internal",
+          error instanceof Error ? error.message : "Model discovery failed.",
+        );
+      }
+    },
+    "meta.versions": () => ({
+      apiVersion: API_VERSION,
+      minSupportedVersion: appVersion,
+      latestVersion: appVersion,
+    }),
+    "projects.list": () => ({ projects: projects.list() }),
+    "projects.get": ({ id }) => ({ project: project(id) }),
+    "projects.create": async (input) => ({ project: await projects.create(input) }),
+    "projects.update": async (input) => ({ project: await projects.update(input) }),
+    "tasks.list": (input) => ({ tasks: tasks.list(input).filter((task) => !task.conversation) }),
+    "tasks.get": ({ id }) => ({ task: tasks.get(id) }),
+    "tasks.create": (input) => ({ task: tasks.create(input) }),
+    "tasks.update": (input) => {
+      if (
+        (input.status === "working" || input.status === "queued") &&
+        permissions?.get(input.id).requests.length
+      )
+        throw new ApiError(
+          "invalid_input",
+          "Resolve the pending permission request or stop the task first.",
+        );
+      // A manual move requests execution; only the dispatcher marks a live run Working.
+      const finishing = input.status === "done" && tasks.get(input.id).status !== "done";
+      const task = tasks.update(
+        input.status === "working" && tasks.get(input.id).status !== "working" && onTasksChanged
+          ? { ...input, status: "queued" }
+          : input,
+      );
+      if (finishing) workspaces?.discard(task.id);
+      onTasksChanged?.();
+      return { task: tasks.get(task.id) };
+    },
+    "tasks.delete": ({ id }) => {
+      const task = tasks.archive(id);
+      workspaces?.cancel(id);
+      onTasksChanged?.();
+      return { task };
+    },
+    ...(replies
+      ? {
+          "tasks.respond": (input: {
+            id: string;
+            message: string;
+            attachments?: { id: string; filename: string }[];
+            comments?: DiffComment[];
+          }) => {
+            const task = replies.submit(input);
+            onTasksChanged?.();
+            return { task: tasks.get(task.id) };
+          },
+        }
+      : {}),
+    ...(runs ? { "runs.list": (input: { taskId?: string }) => ({ runs: runs.list(input) }) } : {}),
+    "events.list": (input) => {
+      tasks.get(input.taskId);
+      return { events: events.list(input) };
+    },
+    "settings.get": (input) => ({ setting: settings.get(input) }),
+    "settings.update": (input) => ({ setting: settings.update(input) }),
+  };
+}

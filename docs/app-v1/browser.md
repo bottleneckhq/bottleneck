@@ -1,0 +1,105 @@
+# Browser pane
+
+Status: implemented on 2026-12-20.
+
+Browser is built into the shell, not a mod. Choose **Browser** in a Workspace pane's
+menu to open web pages beside tasks and terminals, such as a dev server on
+`localhost`. It is one page per pane; split the pane for another page.
+
+**Settings → Mods → Documentation** opens a new Workspace tab with a Browser
+pane showing the installed app's bundled reference. It works offline and
+reopens at the last saved reference section. The external browser button is
+disabled there.
+
+## Using it
+
+- The toolbar has Back, Forward, Reload (Stop while loading), the address bar,
+  and **Open in your browser**.
+- Typed addresses without a scheme open over http for local hosts (`localhost`,
+  `*.localhost`, `127.x.x.x`, `0.0.0.0`, `[::1]`) and over https otherwise.
+  `:3000` is short for `localhost:3000`. Text without a dot or port, such as a
+  search, is refused; there is no search engine.
+- Only http and https pages open. Links that would open a new window open in the
+  same pane. Popups that need their opener, as some sign-in flows do, don't work.
+- The address bar follows redirects even when focused. Typing takes precedence
+  until submission, Escape, or leaving the field.
+- A failed load shows the error with **Try again**.
+- Each pane's last page is saved in its Workspace layout (`ui.workspaceTabs.<tabId>`
+  or `ui.taskWorkspace.<taskId>`) and opens again on the next launch. Back and
+  forward history is not saved. A redirect beyond the 8,192-character IPC limit
+  leaves that pane blank on restore. The rest of the layout is preserved.
+- Pages share one persistent session (`persist:browser`), separate from the
+  app's, so sign-ins and cookies last across launches.
+
+With the page focused, Cmd/Ctrl+R reloads it, Cmd/Ctrl+Shift+R reloads without
+the cache, Cmd/Ctrl+Alt+I opens its developer tools, and Cmd/Ctrl+L focuses the
+address bar. The shell's own Cmd/Ctrl shortcuts still work: `[`, `]`, 1–9, `,`, B, J, K,
+N, P, T, D, and Shift+D. Editing keys such as copy, paste, undo, and find stay with the
+page. Cmd/Ctrl+J opens a journal note only when the experimental journal is on, and
+closing the note returns the keyboard to the page. While the journal is off, the shell
+still takes the key from the page and does nothing.
+Cmd/Ctrl+W closes the pane through the app menu.
+
+## How it works
+
+Main owns each page as an Electron `WebContentsView` in the app window
+([`browser.ts`](../../app/src/main/browser.ts)). Electron recommends it over
+`<webview>`, and its `webContents` can later be driven through the debugger for
+agent control. The app window keeps `webviewTag: false`.
+
+A native view is drawn above all of the shell's HTML. The pane
+([`BrowserPane.tsx`](../../app/src/renderer/src/browser/BrowserPane.tsx)) keeps
+the view on its page area and hides it whenever shell UI would otherwise be
+behind it:
+
+- A modal dialog is open, or a popover overlaps the page area, such as a pane
+  menu or a picker in a neighboring pane.
+- A pane is being dragged to a new position.
+
+While hidden for these, a snapshot of the page stands in for it. Large snapshots
+are scaled to at most 1,400 pixels on their longest edge before PNG encoding.
+The view is also hidden without a snapshot when Workspace isn't shown, and while
+the pane has no page or a load error. Closing the pane, or reloading or losing
+the shell, closes its pages.
+
+Pages get no preload, Node, or Electron access. They run sandboxed with context
+isolation. Their session denies every permission request except writing the
+  clipboard. Navigation and redirects to schemes other than http and https are
+  blocked. Main loads the bundled mod documentation for its reserved address
+  when the shell opens it. The document has no network or scripting access.
+
+### Keyboard focus
+
+Each page has its own native keyboard focus, which the shell can't take back from the
+renderer. When main passes on a shell shortcut pressed in a page, or closes a focused
+page, it first focuses the shell's own contents. Otherwise the shell would look focused
+while the page still received every key. When a page gains focus, the pane blurs the
+shell's focused element so it can't reclaim or misreport focus later.
+
+Pages don't take focus when they load, reload, or redirect. They get it when their pane
+is focused, an address is submitted, or a saved page appears while its address bar has
+focus.
+
+### IPC
+
+Two desktop-only channels, defined in [`shared/ipc.ts`](../../app/src/shared/ipc.ts)
+and [`shared/browser.ts`](../../app/src/shared/browser.ts):
+
+- `bottleneck:browser`: the trusted shell's requests, checked with
+  `browserRequestSchema`. Actions are `open`, `navigate`, `back`, `forward`,
+  `reload`, `stop`, `focus`, `external`, `close`, `show` (with bounds in CSS
+  pixels, which main scales by the window's zoom), and `hide` (optionally
+  returning a PNG snapshot).
+- `bottleneck:browser-event`: main's reports of a page's state (URL, title,
+  history, loading, error), its focus, and shell shortcuts pressed in it.
+
+Mod frames can't use either channel. There is no mod SDK or public API for the
+browser, and the domain API, entity schemas, migrations, and dependencies are
+unchanged.
+
+## Not included yet
+
+Tabs within a pane, a navbar page, annotating a page into a task (the Chrome
+extension's [page review](../../chrome-extension/README.md) does this outside the
+app), agent control through the debugger, device emulation, downloads beyond
+Electron's default save dialog, and a search engine in the address bar.

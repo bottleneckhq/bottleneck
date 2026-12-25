@@ -1,0 +1,26 @@
+{
+  "manifest_version": 3,
+  "name": "Bottleneck Page Review",
+  "version": "0.1.0",
+  "description": "Annotate a web page and export a review for Bottleneck.",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "clipboardWrite",
+    "nativeMessaging",
+    "storage"
+  ],
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "action": {
+    "default_title": "Review this page with Bottleneck"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAjOZSS/eqY6SbaH2/zgOZsNkxuJIswHyCjBKE6NltgN5RCZ5p5MupDJ5hKR0+nv4AZhA76eQeL+7WJUhzQg6bQIZKkd9nfrOt5V/HqCvIScQdcin6uum613c+TueV/l5PNkx104u+m/b/yv2FrbGFl0bFw1CrdoADAZE3KKkYr73dx4JsrbJK4x3rO+9PrKu1AZva73bRnMS4lQJ8Z0kBdHtqwUe1I3IW12SOHY82MAHWorW/UUxuicwvTlg3r48zCGG6HT2XvxYBR7xVoLu5IdE0/x4bp6JWrp9efiMRM8y7aWSOacHg7legpYIVS0DHf82M/Ki50H6V5mol6sHFoQIDAQAB"
+}

@@ -1,0 +1,3383 @@
+/*
+ * The app's look, expressed only through theme tokens (see tokens.css) so every theme and
+ * future mod theme restyles it. Component switches from the theme record arrive as data-*
+ * attributes on the root element and are matched with :global() below.
+ */
+
+/* App shell */
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+}
+
+.titlebar {
+  -webkit-app-region: drag;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+  flex-shrink: 0;
+}
+
+.titlebar button,
+.titlebar .menu,
+.titlebar .agentMenu {
+  -webkit-app-region: no-drag;
+}
+
+.viewNav {
+  display: flex;
+  min-width: 0;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.viewNav button {
+  flex-shrink: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-dim);
+}
+
+.viewNav > button[aria-current="page"],
+.workspaceTab[data-current] {
+  background: var(--accent-soft);
+}
+
+.viewNav button[aria-current="page"],
+.viewNav .closeTab {
+  color: var(--accent);
+}
+
+/* Tabs scroll once they outgrow the title bar, so the buttons beside them stay in reach. */
+.workspaceTabs {
+  display: flex;
+  gap: 3px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.workspaceTab {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  border-radius: var(--radius);
+}
+
+.tabName {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Matches the tab's button, so the tab keeps its size when renaming starts. */
+.workspaceTab input {
+  -webkit-app-region: no-drag;
+  field-sizing: content;
+  width: auto;
+  min-width: 48px;
+  max-width: 206px;
+  padding: 5px 12px;
+  border-radius: var(--radius-control);
+  font-size: 12px;
+}
+
+.viewNav .closeTab {
+  width: 20px;
+  height: 20px;
+  margin-right: 5px;
+  padding: 0;
+}
+
+.closeTab svg {
+  width: 12px;
+  height: 12px;
+}
+
+/*
+ * Both sides start from an equal share so the view nav sits centered. The left side may not shrink
+ * below its content, so when the agent chip and usage outgrow their half, the nav shifts right
+ * into the spare room instead of the chip truncating.
+ */
+.titlebarLeft,
+.titlebarRight {
+  display: flex;
+  align-items: center;
+  flex: 1 1 0;
+  gap: 10px;
+}
+
+/*
+ * The project filter's label gives way first when the right side runs out of room. The minimum
+ * fits the buttons and task counts, so workspace tabs can't cover them.
+ */
+.titlebarRight {
+  justify-content: flex-end;
+  min-width: 270px;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+
+.brand:hover:not(:disabled) {
+  background: transparent;
+}
+
+.brand strong {
+  font-family: var(--font-heading);
+  font-size: calc(15px * var(--heading-scale));
+  font-weight: var(--title-weight);
+  letter-spacing: -0.2px;
+}
+
+.brandMark {
+  width: 24px;
+  height: 24px;
+  color: var(--accent);
+}
+
+/*
+ * macOS draws its native window buttons inside the titlebar. While they show, a spacer in the
+ * left half reserves their space and the wordmark is dropped. The spacer is content rather than
+ * padding, so both halves still start from an equal share and the view nav stays centered.
+ * Fullscreen hides the buttons, which clears the attribute and restores the usual layout.
+ */
+.titlebar[data-window-controls] .titlebarLeft::before {
+  content: "";
+  flex: none;
+  /* The buttons' right edge, less the titlebar padding and this row's gap. */
+  width: calc(env(titlebar-area-x, 0px) - 26px);
+}
+
+.titlebar[data-window-controls] .brand strong {
+  display: none;
+}
+
+/* Agent picker: a compact button with the provider mark, model, and effort. */
+.agentPicker {
+  display: flex;
+  min-width: 0;
+}
+
+.agentChip {
+  min-width: 0;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 12px;
+  overflow: hidden;
+}
+
+.agentChip > span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.agentChip > span + span::before {
+  content: "·";
+  margin-right: 7px;
+  color: var(--text-faint);
+}
+
+/* Opens under its button, or above it when there is no room below. */
+.agentMenu {
+  position-area: bottom span-right;
+  position-try-fallbacks: flip-block, flip-inline;
+  width: 280px;
+  max-height: calc(100vh - 16px);
+  margin: 6px 0;
+  padding: 10px 12px 12px;
+  overflow-y: auto;
+  background: var(--overlay);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 2px);
+  box-shadow:
+    0 16px 40px rgba(0, 0, 0, 0.45),
+    0 0 0 1px var(--accent-soft);
+  backdrop-filter: blur(16px);
+}
+
+.agentMenu:popover-open {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  animation: menu-in 0.12s ease-out;
+}
+
+.agentMenu:focus {
+  outline: none;
+}
+
+.agentMenuHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.agentMenu .preferences {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.agentUsageButton {
+  flex-shrink: 0;
+  border: 0;
+  padding: 2px 4px;
+  background: transparent;
+  text-align: left;
+}
+
+.usageWindows {
+  display: grid;
+  gap: 2px;
+}
+
+.agentUsage {
+  color: var(--text-dim);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.usageReset {
+  color: var(--text-faint);
+  font-size: 10px;
+}
+
+.usageNormal {
+  color: var(--text-dim);
+}
+
+.usageWarning {
+  color: var(--status-needs-input);
+}
+
+.usageHigh {
+  color: var(--danger);
+}
+
+.agentChipProvider {
+  color: var(--text);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+}
+
+.agentChipProvider svg {
+  display: block;
+}
+
+/* A task count that opens a list of those tasks. */
+.pill {
+  --c: var(--status-working);
+  gap: 5px;
+  padding: 2px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--c) 15%, transparent);
+  color: var(--c);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.pill[data-status="needs_input"] {
+  --c: var(--status-needs-input);
+}
+
+.pill:hover:not(:disabled),
+.pill:has(+ :popover-open) {
+  background: color-mix(in srgb, var(--c) 26%, transparent);
+}
+
+.pill svg {
+  width: 12px;
+  height: 12px;
+}
+
+.statusMenu {
+  position-area: bottom span-left;
+  width: 320px;
+  max-height: min(440px, calc(100vh - 72px));
+  padding: 6px;
+}
+
+.statusMenuHeading {
+  --c: var(--status-working);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  padding: 4px 8px 6px;
+  color: var(--text-dim);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.statusMenuHeading::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--c);
+}
+
+.statusMenuHeading[data-status="needs_input"] {
+  --c: var(--status-needs-input);
+}
+
+.statusMenuHeading[data-status="pending_approval"] {
+  --c: var(--status-pending-approval);
+}
+
+.statusMenuTask {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  text-align: left;
+}
+
+/* Inside the row, since the scrolling list would clip it. */
+.statusMenuTask:focus-visible {
+  outline-offset: -2px;
+}
+
+.statusMenuTitle,
+.statusMenuMeta > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.statusMenuMeta {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--text-faint);
+  font-size: 11px;
+}
+
+.statusMenuMeta time {
+  flex-shrink: 0;
+}
+
+.taskIdMenu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--overlay);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+
+.taskIdMenu button {
+  gap: 8px;
+  padding: 7px 9px;
+  border: 0;
+  background: transparent;
+  white-space: nowrap;
+}
+
+.taskIdMenu svg {
+  width: 14px;
+  height: 14px;
+}
+
+.pillSpinner {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1.6px solid currentColor;
+  border-top-color: transparent;
+  animation: spin 0.7s linear infinite;
+}
+
+/* Buttons */
+.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--text-on-accent);
+  font-weight: 600;
+}
+
+.primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+:global([data-button="inverted"]) .primary {
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--bg);
+}
+
+:global([data-button="gradient"]) .primary {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 78%, #fff), var(--accent));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+
+:global([data-glow="on"]) .primary,
+:global([data-glow="on"]) .brand strong {
+  text-shadow: 0 0 8px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+button kbd {
+  display: inline-flex;
+  align-items: center;
+  height: 15px;
+  padding: 0 4px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  font-size: 10px;
+  line-height: 1;
+  opacity: 0.72;
+}
+
+.iconButton {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-dim);
+  flex-shrink: 0;
+}
+
+.iconButton:hover:not(:disabled) {
+  background: var(--hover);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+.spinning {
+  animation: spin 0.7s linear infinite;
+}
+
+.textButton {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-dim);
+}
+
+.textButton:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.danger {
+  background: color-mix(in srgb, var(--danger) 15%, transparent);
+  border-color: transparent;
+  color: var(--danger);
+}
+
+.danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 24%, transparent);
+}
+
+/* Workspace */
+.workspace {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.workspace:has(> .detailDiff) > .detail,
+.detailDiff {
+  flex: 1 1 0;
+}
+
+.journalPane {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+
+.detailDiff {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-inline-start: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.closeDetailDiff {
+  align-self: flex-end;
+  margin: 3px 6px;
+}
+
+.boardPane {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 14px 16px 16px;
+}
+
+.menuRoot {
+  position: relative;
+  min-width: 30px;
+}
+
+/* Room for the button's two icons once its label has fully shrunk. */
+.menuRoot:has(> .filterButton) {
+  min-width: 64px;
+}
+
+.filterButton {
+  max-width: 100%;
+  height: 30px;
+  padding: 0 10px;
+  border-color: var(--accent);
+  color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent-soft);
+}
+
+.filterButton:hover:not(:disabled) {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+}
+
+.filterButton svg {
+  flex-shrink: 0;
+  width: 15px;
+  height: 15px;
+}
+
+.filterButton svg:last-child {
+  width: 13px;
+  height: 13px;
+  opacity: 0.7;
+}
+
+.filterLabel {
+  min-width: 0;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  /* Fixed so the menu keeps its width as typing filters the list. */
+  width: 260px;
+  max-height: 340px;
+  padding: 6px;
+  background: var(--overlay);
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 2px);
+  box-shadow:
+    0 16px 40px rgba(0, 0, 0, 0.45),
+    0 0 0 1px var(--accent-soft);
+  backdrop-filter: blur(16px);
+  animation: menu-in 0.12s ease-out;
+}
+
+.menuSearch {
+  flex-shrink: 0;
+  padding: 5px 8px;
+  font-size: 12px;
+}
+
+.menuList {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.menuList:empty {
+  display: none;
+}
+
+.menuEmpty {
+  margin: 0;
+  padding: 6px 8px;
+  color: var(--text-faint);
+  font-size: 12px;
+}
+
+.menuItem {
+  flex-shrink: 0;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-dim);
+  text-align: left;
+}
+
+.menuItem > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Inline so a long project name still truncates with an ellipsis. */
+.menuLabel svg {
+  margin-right: 6px;
+  vertical-align: -3px;
+}
+
+.menuItem:hover:not(:disabled) {
+  background: transparent;
+}
+
+.menuItem[aria-selected="true"],
+.menuItem[data-highlighted="true"] {
+  color: var(--text);
+}
+
+.menuItem[data-highlighted="true"],
+.menuItem[data-highlighted="true"]:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.menuItem[aria-selected="true"] {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.menuCount {
+  color: var(--text-faint);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.menuCount svg {
+  width: 12px;
+  height: 12px;
+  margin-left: 6px;
+  vertical-align: -2px;
+  transform: rotate(-90deg);
+}
+
+.menuItem[aria-expanded="true"] .menuCount svg {
+  transform: none;
+}
+
+.menuItem[data-dragging="true"] {
+  opacity: 0.45;
+}
+
+.menuGroup {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 2px;
+  border-radius: var(--radius-sm);
+}
+
+.menuGroup[data-drop-target="true"] {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.menuRow {
+  display: flex;
+  align-items: center;
+}
+
+.menuRow .menuItem {
+  flex: 1;
+  min-width: 0;
+}
+
+.menuGrouped {
+  margin-left: 22px;
+}
+
+.menuTrash {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-faint);
+}
+
+.menuTrash:hover:not(:disabled) {
+  background: transparent;
+  color: var(--danger);
+}
+
+.menuTrash svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* Stays below the scrolling list. */
+.menuFooter {
+  flex-shrink: 0;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+.menuCreate {
+  justify-content: flex-start;
+}
+
+.menuCreate:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+/* Follows the pointer while a project is dragged into a group. */
+.menuDragLabel {
+  position: absolute;
+  z-index: 21;
+  max-width: 200px;
+  padding: 4px 8px;
+  overflow: hidden;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--overlay);
+  color: var(--text);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.menuDivider {
+  flex-shrink: 0;
+  width: 100%;
+  height: 1px;
+  margin: 3px 0;
+  border: 0;
+  background: var(--border);
+}
+
+/* Kanban */
+.board {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  align-items: stretch;
+  /* Columns stop growing at their max width; safe keeps the first one reachable when they overflow. */
+  justify-content: safe center;
+}
+
+.column,
+.columnStack {
+  flex: 1 0 240px;
+  min-width: 240px;
+  max-width: 320px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.column {
+  gap: 10px;
+  padding: 12px;
+  background: linear-gradient(
+    180deg,
+    var(--surface),
+    color-mix(in srgb, var(--surface) 55%, var(--bg))
+  );
+  border: 1px var(--border-style) var(--border);
+  border-radius: var(--radius-lg);
+  transition:
+    border-color 0.12s,
+    background 0.12s;
+}
+
+.columnStack {
+  gap: 12px;
+}
+
+.columnStack > .column {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: none;
+}
+
+.dropTarget {
+  border-color: var(--accent);
+  border-style: solid;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent) 8%, var(--surface)),
+    color-mix(in srgb, var(--surface) 55%, var(--bg))
+  );
+}
+
+.columnHeader {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  min-height: 22px;
+}
+
+.count {
+  color: var(--text-dim);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.columnAdd {
+  margin-left: auto;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 16px;
+  line-height: 1;
+}
+
+.columnAdd:hover:not(:disabled) {
+  border-color: var(--border);
+  color: var(--text);
+}
+
+.cards {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  margin: 0 -4px;
+  padding: 2px 4px;
+}
+
+.emptyColumn {
+  color: var(--text-dim);
+  font-size: 12px;
+  padding: 4px 0;
+}
+
+/* Status badge: an uppercase pill, colored by the theme's status tokens. */
+.badge {
+  --c: var(--status-draft);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--c) 16%, transparent);
+  color: color-mix(in srgb, var(--c) 82%, var(--text));
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  line-height: 1.5;
+  text-transform: uppercase;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.badge[data-status="queued"] {
+  --c: var(--status-queued);
+}
+
+.badge[data-status="working"] {
+  --c: var(--status-working);
+}
+
+.badge[data-status="needs_input"] {
+  --c: var(--status-needs-input);
+}
+
+.badge[data-status="pending_approval"] {
+  --c: var(--status-pending-approval);
+}
+
+.badge[data-status="done"] {
+  --c: var(--status-done);
+}
+
+.pulse {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+:global([data-badge="bracket"]) .badge {
+  padding: 0;
+  background: none;
+  color: var(--c);
+}
+
+:global([data-badge="bracket"]) .badge::before {
+  content: "[";
+}
+
+:global([data-badge="bracket"]) .badge::after {
+  content: "]";
+}
+
+:global([data-badge="bracket"]) .pulse {
+  display: none;
+}
+
+/* Task card */
+.taskCard {
+  flex-shrink: 0;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  width: 100%;
+  padding: 10px 12px;
+  background: var(--surface-2);
+  border: 1px var(--border-style) var(--border);
+  border-radius: var(--radius);
+  color: var(--text);
+  font-size: var(--font-size);
+  text-align: left;
+  transition: background 0.1s;
+}
+
+.taskCard:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.selectedCard,
+.selectedCard:hover:not(:disabled) {
+  border-color: var(--accent);
+  border-style: solid;
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface-2));
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.draggingCard {
+  opacity: 0.55;
+}
+
+.taskHeading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.taskSpinner {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--status-working);
+}
+
+.taskTitle {
+  min-width: 0;
+  font-size: calc(var(--font-size) * var(--heading-scale));
+  font-weight: var(--title-weight);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reasonPill {
+  align-self: flex-start;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--status-needs-input) 15%, transparent);
+  color: var(--status-needs-input);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.taskLabels {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  min-width: 0;
+}
+
+/* Tags are square in every theme, to set them apart from the rounded status pills. */
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 160px;
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-radius: 0;
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  color: var(--text);
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+.tagText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tagEditor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tagEditor .tagRemove {
+  min-height: 0;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 12px;
+  line-height: 1;
+}
+
+.tagEditor .tagRemove:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.tagEditor .tagInput {
+  padding: 5px;
+  border-radius: 0;
+  font-size: 11px;
+  width: 130px;
+  max-width: 100%;
+}
+
+.tagInputRow {
+  min-width: 0;
+}
+
+.composerProject {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* Wrapped tags grow upward, so the label stays directly above the project select. */
+.composerProjectHeader {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.composerProjectHeader label {
+  flex-shrink: 0;
+}
+
+/* The agent picker sits high in the dialog, so its dropdown has room to open below it. */
+.composerProjectRow {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.composerProjectRow > select {
+  flex: 1;
+  font-size: 13px;
+}
+
+.composerProjectRow .agentPicker {
+  max-width: 60%;
+}
+
+.composerProjectRow .agentChip {
+  height: auto;
+}
+
+/* Lines up with the button's right edge, so it stays over the dialog. */
+.composerProjectRow .agentMenu {
+  position-area: bottom span-left;
+}
+
+.composerProjectHeader .tagEditor {
+  justify-content: flex-end;
+}
+
+.worktreeToggle,
+.form .worktreeToggle {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+.worktreeToggle input {
+  flex: none;
+  width: auto;
+  margin: 0;
+}
+.worktreeFields {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.worktreeFields .worktreeToggle {
+  color: inherit;
+}
+.worktreeStatus {
+  padding: 0 16px;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+.worktreeStatus p {
+  margin: 0;
+}
+.worktreeStatus p[role="status"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.worktreeStatus p[role="alert"] {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.taskProject {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+.taskProjectName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.taskPreview {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--text-dim);
+  font-size: 12px;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.taskAgent {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  min-height: 1lh;
+  color: var(--text-dim);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+}
+
+.taskAgentDetails {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.taskAgentLabel {
+  min-width: 0;
+  text-box: trim-both cap alphabetic;
+  /* Preserve room for accents and descenders when truncating the label. */
+  padding-block: 0.35em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.taskProvider {
+  flex: none;
+  color: var(--text);
+}
+
+.taskProvider svg {
+  display: block;
+}
+
+.taskModel {
+  color: var(--text);
+}
+
+.taskUpdated {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.taskUpdated time {
+  text-box: trim-both ex alphabetic;
+}
+
+.taskTerminal,
+.taskFlame {
+  display: inline-flex;
+}
+
+.taskBranch {
+  display: inline-flex;
+  flex: none;
+}
+
+.taskBranch svg {
+  width: 11px;
+  height: 11px;
+}
+
+.taskBranch[data-merged="true"] {
+  color: var(--status-done);
+}
+
+:global([data-highlight="on"]) .column,
+:global([data-highlight="on"]) .taskCard {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+:global([data-blur="on"]) .titlebar,
+:global([data-blur="on"]) .column,
+:global([data-blur="on"]) .taskCard,
+:global([data-blur="on"]) .detail,
+:global([data-blur="on"]) .modal {
+  backdrop-filter: blur(var(--blur)) saturate(1.4);
+}
+
+:global([data-blur="on"]) .titlebar {
+  background: var(--surface);
+}
+
+/* The full-width task workspace. */
+.boardPane[hidden] {
+  display: none;
+}
+/* Size containment lets prompt boxes limit their height by the pane's, as in Workspace. */
+.detail {
+  container-type: size;
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--surface);
+}
+.detailScroll {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  overflow: auto;
+}
+.detailHeader {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+.detailHeaderActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+/* Keep the status and tags together to the right of the title. */
+.detailTitleRow {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.detailTitleRow > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.detailStatus {
+  display: flex;
+  flex-shrink: 0;
+  max-width: 60%;
+  align-items: center;
+  gap: 8px;
+}
+.detailStatus .tagEditor {
+  justify-content: flex-end;
+}
+.detailStatus .tagInputRow {
+  display: flex;
+  flex-basis: 100%;
+  justify-content: flex-end;
+}
+.detailProject {
+  justify-content: flex-start;
+  min-width: 0;
+  width: fit-content;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+}
+.detailProject span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.detailProject:hover:not(:disabled) {
+  background: transparent;
+  text-decoration: underline;
+}
+/* The project page, shown in the task workspace. */
+.projectPage {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: min(100%, 960px);
+  align-self: center;
+}
+.projectHeading {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.projectEyebrow {
+  color: var(--text-dim);
+  font-size: 11px;
+  font-weight: 600;
+}
+.projectPath {
+  color: var(--text-dim);
+  font-family: var(--mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.projectDirectories {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.projectCard {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border: 1px var(--border-style) var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+.projectCard h3,
+.projectSectionHeading h3 {
+  font-size: 13px;
+  font-weight: 600;
+}
+.projectData {
+  display: grid;
+  margin: 0;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px;
+}
+.projectData dt {
+  color: var(--text-dim);
+  font-size: 11px;
+}
+.projectData dd {
+  margin: 3px 0 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.projectStatuses,
+.projectStatus {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.projectStatuses {
+  gap: 14px;
+}
+.projectStatus {
+  gap: 6px;
+}
+.projectRecent {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.projectSectionHeading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 4px;
+}
+.projectLoadMore {
+  align-self: center;
+  margin-top: 4px;
+}
+.taskReference {
+  gap: 6px;
+  padding: 5px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--text-dim);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+.detailTitle,
+.detailTitleInput {
+  font-size: calc(14px * var(--heading-scale));
+  font-weight: var(--title-weight);
+  overflow-wrap: anywhere;
+}
+.detailMenu {
+  position: relative;
+  min-width: 0;
+}
+.detailMenuPanel {
+  position: absolute;
+  top: calc(100% + 8px);
+  z-index: 10;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--overlay);
+  box-shadow: var(--shadow);
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 170px;
+  gap: 2px;
+}
+.detailMenuPanel button {
+  justify-content: flex-start;
+  padding: 7px 9px;
+  border: 0;
+  background: transparent;
+}
+.dangerText {
+  color: var(--danger);
+}
+/* The footer's agent, model, and effort line, which opens the task agent dialog. */
+.agentSummary {
+  display: inline;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  text-align: left;
+}
+.agentSummary:hover:not(:disabled) {
+  background: transparent;
+  color: var(--text);
+  text-decoration: underline;
+}
+/* Stays readable while the board briefly saves. */
+.agentSummary:disabled {
+  opacity: 1;
+}
+.detailPrompt {
+  font: 11.5px / 1.55 var(--mono);
+}
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.preferences {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.promptInput {
+  position: relative;
+  min-width: 0;
+}
+.promptInput > label {
+  margin-bottom: 4px;
+}
+/* Prompt boxes grow with their text, from their `rows` up to a share of the window. */
+.promptInput textarea {
+  display: block;
+  width: 100%;
+  field-sizing: content;
+  /* Content sizing ignores `rows`; 16px is the vertical padding and border. */
+  min-height: calc(attr(rows type(<integer>)) * 1lh + 16px);
+  max-height: 40vh;
+  resize: none;
+}
+.promptInput .detailPrompt {
+  max-height: 40cqh;
+}
+.promptSuggestions {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  z-index: 4;
+  max-height: 230px;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--overlay);
+  box-shadow: var(--shadow);
+}
+.promptSuggestions button {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+.promptSuggestions button[aria-selected="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.activity {
+  position: relative;
+  flex: 1;
+  min-height: 120px;
+  margin: 0 -16px;
+  display: flex;
+  flex-direction: column;
+}
+.activity:last-child {
+  margin-bottom: -16px;
+}
+.scrollToBottom {
+  position: absolute;
+  right: 18px;
+  bottom: 12px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--accent);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 20%);
+}
+.scrollToBottom:hover {
+  background: var(--hover);
+}
+.activityFeed {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overflow-anchor: none;
+  padding: 0 16px 8px;
+  background: var(--bg);
+  border-top: 1px solid var(--border);
+  font-size: 11.5px;
+  user-select: text;
+}
+.feedList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.feedList > :where(li) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  line-height: 1.5;
+}
+.feedList > li > p {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.feedSystem p {
+  color: var(--text-dim);
+  font-style: italic;
+}
+.activityDisclosure {
+  flex: 1;
+  min-width: 0;
+}
+.activityDisclosure > summary {
+  color: var(--text-dim);
+  cursor: pointer;
+}
+.activityDisclosure > .feedList {
+  margin-top: 4px;
+  border-left: 1px solid var(--border);
+}
+.feedTool p {
+  color: var(--accent);
+  font-family: var(--mono);
+}
+.activity .feedTool p {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.feedError p {
+  color: var(--danger);
+}
+.activity .feedMessage {
+  margin: 4px 0;
+  border-color: color-mix(in srgb, var(--status-done) 25%, transparent);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--status-done) 6%, transparent);
+}
+.feedMessage > :is(.markdown, p) {
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+/* Rendered agent Markdown; see board/Markdown.tsx. */
+.markdown {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.markdown > :first-child {
+  margin-top: 0;
+}
+.markdown > :last-child {
+  margin-bottom: 0;
+}
+.markdown p {
+  margin: 0 0 6px;
+}
+.mdHeading {
+  margin: 10px 0 4px;
+  font-family: var(--font-heading);
+  font-size: 1.05em;
+  font-weight: var(--title-weight);
+}
+.mdHeadingLarge {
+  font-size: 1.15em;
+}
+.markdown ul,
+.markdown ol {
+  margin: 0 0 6px;
+  padding-left: 1.4em;
+}
+.markdown ul {
+  list-style: disc;
+}
+.markdown ul ul {
+  list-style: circle;
+}
+.markdown ol {
+  list-style: decimal;
+}
+.markdown li {
+  margin: 2px 0;
+}
+.markdown li > ul,
+.markdown li > ol {
+  margin-bottom: 0;
+}
+.mdTaskItem {
+  list-style: none;
+}
+.mdTaskItem input {
+  margin: 0 6px 0 -1.3em;
+  vertical-align: -2px;
+  accent-color: var(--accent);
+}
+.markdown code {
+  padding: 1px 4px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  font-family: var(--mono);
+  font-size: 0.92em;
+}
+.mdCode {
+  max-width: 100%;
+  margin: 4px 0 6px;
+  padding: 8px;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  font: 11.5px / 1.5 var(--mono);
+  white-space: pre;
+  overflow-wrap: normal;
+}
+.mdCode code {
+  padding: 0;
+  background: none;
+  font-size: inherit;
+}
+.markdown blockquote {
+  margin: 6px 0;
+  padding: 2px 0 2px 10px;
+  border-left: 3px solid color-mix(in srgb, var(--accent) 55%, var(--border));
+  color: var(--text-dim);
+}
+.markdown hr {
+  height: 1px;
+  margin: 10px 0;
+  border: 0;
+  background: var(--border);
+}
+.markdown a {
+  color: var(--accent);
+  text-decoration: none;
+}
+.markdown a:hover {
+  text-decoration: underline;
+}
+.taskReferenceLink,
+.taskReferenceLink:hover:not(:disabled) {
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  text-align: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.mdInertLink {
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+}
+.mdImage {
+  color: var(--text-dim);
+  font-style: italic;
+}
+.mdTable {
+  max-width: 100%;
+  margin: 6px 0 8px;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.mdTable table {
+  width: max-content;
+  min-width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.mdTable th,
+.mdTable td {
+  padding: 5px 9px;
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: normal;
+}
+.mdTable th {
+  background: var(--surface-2);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.mdTable th:last-child,
+.mdTable td:last-child {
+  border-right: 0;
+}
+.mdTable tbody tr:last-child td {
+  border-bottom: 0;
+}
+.pinnedPrompt {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0 -16px 6px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+.pinnedLabel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  margin-bottom: 3px;
+  color: var(--text-dim);
+  font-size: 9.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+.contextUsage {
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+
+.pinnedLabel time {
+  text-transform: none;
+  letter-spacing: normal;
+}
+.feedUser {
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+}
+.pinnedPrompt .feedUser {
+  padding: 4px 6px;
+}
+/* Attached images */
+.attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.feedList > li > .attachments {
+  flex-basis: 100%;
+  margin: 0;
+}
+.attachments > li {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text-dim);
+}
+.attachments img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.attachmentThumbnail {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  cursor: zoom-in;
+}
+.attachmentThumbnail:focus-visible {
+  outline-offset: -2px;
+}
+.attachmentMissing {
+  padding: 4px;
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+.attachmentRemove {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--overlay);
+  font-size: 13px;
+  line-height: 1;
+}
+/* Comments on the task's diff, waiting in a reply or sent with one */
+.commentChips,
+.commentCards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.commentDraft {
+  padding: 8px 16px 0;
+}
+.commentChips {
+  max-height: 96px;
+  overflow-y: auto;
+}
+.commentChips > li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: min(100%, 320px);
+  padding: 2px 4px 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  font-size: 11.5px;
+}
+.commentNumber {
+  flex: none;
+  color: var(--accent);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.commentPlace {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--mono);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.commentPreview {
+  flex: 1 1 40px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-dim);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.commentChips button {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 13px;
+  line-height: 1;
+}
+.commentCards {
+  flex-flow: column nowrap;
+  min-width: 0;
+  margin-top: 4px;
+}
+.feedList > li > .commentCards {
+  flex-basis: 100%;
+}
+.commentCards > li {
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+}
+.commentCards summary {
+  cursor: pointer;
+}
+.commentCards summary > span {
+  margin-right: 6px;
+}
+.commentCards pre {
+  max-height: 240px;
+  margin: 4px 0;
+  overflow: auto;
+  font: 11.5px / 1.5 var(--mono);
+}
+.commentCards pre > [data-sign="+"] {
+  color: var(--status-done);
+}
+.commentCards pre > [data-sign="-"] {
+  color: var(--danger);
+}
+.dropTarget {
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
+}
+
+.feedUser strong {
+  color: var(--accent);
+}
+.feedUser p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pinnedPrompt .feedUser p {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+/* Leave room for activity in short panes. */
+@container (max-height: 560px) {
+  .pinnedPrompt .feedUser p {
+    -webkit-line-clamp: 1;
+  }
+}
+.pinnedPrompt:hover .feedUser p,
+.pinnedPrompt:focus-within .feedUser p {
+  display: block;
+  -webkit-line-clamp: unset;
+}
+.respondBox {
+  flex-shrink: 0;
+  display: grid;
+  /* Long unwrapped content, such as comment chips, must not widen the box past the pane. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  padding-bottom: 10px;
+}
+.replyFooter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-height: 28px;
+  padding: 0 16px;
+}
+.replyFooter > .help {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.replyFooterActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin-left: auto;
+}
+.branchChanges {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-dim);
+  font: 11px var(--mono);
+  white-space: nowrap;
+}
+.branchChanges code {
+  min-width: 0;
+  max-width: 24ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.branchIcon {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+.branchPicker {
+  min-width: 0;
+  display: flex;
+}
+.branchButton {
+  min-width: 0;
+  gap: 4px;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.branchMenu {
+  position-area: top span-left;
+  white-space: normal;
+}
+.branchMenu p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.directoryMenu {
+  width: max-content;
+  min-width: 280px;
+  max-width: min(560px, calc(100vw - 32px));
+}
+.directoryBranches {
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto;
+  gap: 8px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.directoryBranches li {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+}
+.directoryName {
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+}
+.directoryLines {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.branchList {
+  display: grid;
+  gap: 2px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+.branchList button {
+  justify-content: flex-start;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 0;
+  background: transparent;
+}
+.branchList button code {
+  max-width: none;
+}
+.branchList button:hover:not(:disabled) {
+  background: var(--hover);
+}
+.branchList button[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.lineCounts,
+.diffButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.diffButton {
+  padding: 2px 4px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  font: inherit;
+}
+.linesAdded {
+  color: var(--status-done);
+}
+.linesDeleted {
+  color: var(--danger);
+}
+.replyShell {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 10px;
+  min-height: 64px;
+  padding: 30px 16px 9px;
+  border-block: 1px solid var(--border);
+  background: var(--bg);
+}
+.replyShell:focus-within {
+  border-color: var(--accent);
+}
+.replyActions {
+  display: flex;
+  gap: 6px;
+}
+.replyResumeGauge {
+  grid-column: 2 / -1;
+  justify-self: end;
+  text-align: right;
+}
+.resumeGauge {
+  min-width: 0;
+  color: var(--text-dim);
+  font-size: 11px;
+  line-height: 1.35;
+}
+.resumeGauge[data-cold] {
+  color: var(--status-needs-input);
+}
+.stopButton,
+.stopButton:hover:not(:disabled) {
+  color: var(--danger);
+}
+.replyHint {
+  position: absolute;
+  top: 9px;
+  right: 16px;
+  color: var(--text-dim);
+  font: 11px var(--mono);
+}
+.replyPrompt {
+  color: var(--status-done);
+  font-family: var(--mono);
+  font-weight: 700;
+}
+/* The reserved heights are the header, the reply's own controls, and part of the feed. */
+.replyShell textarea {
+  field-sizing: content;
+  min-height: calc(attr(rows type(<integer>)) * 1lh);
+  max-height: max(3lh, min(40cqh, 100cqh - 380px));
+  resize: none;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font: 12px / 1.45 var(--mono);
+}
+.replyShell textarea:focus {
+  box-shadow: none;
+}
+.replyShell[data-resized] textarea {
+  field-sizing: fixed;
+  height: var(--reply-height);
+  min-height: 1lh;
+  max-height: max(3lh, 100cqh - 350px);
+}
+/* The pinned prompt is shorter here, so less of the feed needs reserving. */
+@container (max-height: 560px) {
+  .replyShell[data-resized] textarea {
+    max-height: max(3lh, 100cqh - 300px);
+  }
+}
+/* Straddles the reply's top border. */
+.replyResizer {
+  position: absolute;
+  inset: -5px 0 auto;
+  z-index: 3;
+  height: 9px;
+  cursor: ns-resize;
+  touch-action: none;
+}
+.replyResizer::after {
+  position: absolute;
+  inset: 3px 0 auto;
+  height: 3px;
+  background: transparent;
+  content: "";
+}
+.replyResizer:hover::after,
+.replyResizer:active::after,
+.replyResizer:focus-visible::after {
+  background: var(--accent);
+}
+.replyResizer:focus-visible {
+  outline: none;
+}
+.detailFooter {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px 16px;
+  border-top: 1px solid var(--border);
+}
+.detailFooter button {
+  min-height: 32px;
+}
+.detailFooter .branchChanges button {
+  min-height: 0;
+}
+.detailFooterSpace {
+  flex: 1;
+}
+
+/* Dialogs */
+.modal {
+  width: min(560px, calc(100vw - 48px));
+  max-height: calc(100vh - 64px);
+  padding: 0;
+  background: var(--overlay);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 2px);
+  box-shadow: var(--shadow);
+}
+
+.modalWide {
+  width: min(680px, calc(100vw - 48px));
+}
+
+.modal::backdrop {
+  background: rgba(0, 0, 0, 0.5);
+}
+
+.modalHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 14px 12px 0 18px;
+}
+
+.modalHeader h2 {
+  font-size: calc(14px * var(--heading-scale));
+  font-weight: var(--title-weight);
+}
+
+.modalHeaderActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.attachmentPreviewDialog {
+  width: fit-content;
+  max-width: calc(100vw - 48px);
+  padding: 0 12px 12px;
+}
+.attachmentPreviewDialog .modalHeader {
+  padding: 8px 0;
+}
+.attachmentPreviewDialog h2 {
+  overflow-wrap: anywhere;
+}
+.attachmentPreviewImage {
+  display: block;
+  max-width: 100%;
+  max-height: calc(100vh - 124px);
+  margin-inline: auto;
+  object-fit: contain;
+}
+
+/* Task search. The height is fixed so the dialog stays put as typing narrows the list. */
+.searchModal[open] {
+  display: flex;
+  flex-direction: column;
+  width: min(620px, calc(100vw - 48px));
+  height: min(440px, calc(100vh - 64px));
+}
+
+/* The input stands in for the header, which still names the dialog. */
+.searchModal .modalHeader,
+.journalModal .modalHeader {
+  display: none;
+}
+
+.search {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  height: 48px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-faint);
+}
+
+.search svg {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+}
+
+.search input {
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 14px;
+}
+
+.search input:focus {
+  box-shadow: none;
+}
+
+.journalModal {
+  width: min(620px, calc(100vw - 48px));
+}
+
+.journalInput {
+  display: block;
+  field-sizing: content;
+  max-height: 40vh;
+  padding: 14px 16px;
+  border: 0;
+  background: transparent;
+  font-size: 14px;
+  line-height: 20px;
+  resize: none;
+}
+
+.journalInput:focus {
+  box-shadow: none;
+}
+
+.journalError {
+  margin: 0 16px 14px;
+}
+
+.journalHint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 16px;
+  padding: 8px 16px;
+  border-top: 1px solid var(--border);
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+.journalKeys {
+  display: flex;
+  gap: 12px;
+  white-space: nowrap;
+}
+
+.journalKeys kbd {
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface-2);
+}
+
+.searchResults {
+  flex: 1;
+  padding: 8px;
+}
+
+.searchMeta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.searchProject {
+  max-width: 160px;
+  overflow: hidden;
+  color: var(--text-faint);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.searchEmpty {
+  flex: 1;
+  margin: 0;
+  padding: 24px;
+  color: var(--text-faint);
+  text-align: center;
+}
+
+.rebuildModal .modalHeader {
+  position: relative;
+  justify-content: center;
+  padding: 20px 48px 0;
+  text-align: center;
+}
+
+.rebuildModal .modalHeaderActions {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+}
+
+.rebuildStatus {
+  margin: 0;
+  padding: 14px 24px 24px;
+  color: var(--text-dim);
+  line-height: 1.5;
+  text-align: center;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 18px 18px;
+}
+
+.formFooter {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.composerFooter {
+  flex-wrap: wrap;
+}
+
+.composerOptions,
+.composerActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.composerOptions {
+  margin-inline-end: auto;
+}
+
+.composerActions {
+  white-space: nowrap;
+}
+
+.composerBranch {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-dim);
+  font: 11px var(--mono);
+  white-space: nowrap;
+}
+.composerBranch code {
+  min-width: 0;
+  max-width: 24ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.worktreeButton {
+  padding-inline: 7px;
+  background: transparent;
+}
+
+.worktreeButton[aria-pressed="false"]:not(:disabled, :hover) {
+  opacity: 0.55;
+}
+
+.worktreeButton[aria-pressed="true"] {
+  border-color: currentColor;
+  color: var(--accent);
+}
+
+/* Once a task runs the button is disabled, but it still has to show that the worktree is on. */
+.worktreeButton[aria-pressed="true"][data-fixed] {
+  opacity: 0.8;
+}
+
+/* Fits the settings line, like the permission picker beside it. */
+.replyFooter > .worktreeButton {
+  flex-shrink: 0;
+  padding: 3px 5px;
+}
+
+:global([data-button="inverted"]) .worktreeButton[aria-pressed="true"] {
+  color: var(--text);
+}
+
+.help {
+  color: var(--text-dim);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.composerSaveStatus {
+  display: flex;
+  align-items: center;
+  margin-right: auto;
+  color: var(--text-dim);
+}
+
+.composerActions .composerSaveStatus {
+  min-width: 9px;
+  margin-right: 0;
+}
+
+.mergeCheck {
+  margin: 6px 0 0;
+  font-family: var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.mergeConflicts {
+  margin: 6px 0;
+  padding-left: 18px;
+  font-family: var(--mono);
+  overflow-wrap: anywhere;
+}
+
+.mergeChoice {
+  margin-top: 8px;
+}
+
+.checkOutput {
+  max-height: 180px;
+  margin: 6px 0 0;
+  overflow: auto;
+  font: 11px var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.checkActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.checkActions .help {
+  margin: 0 auto 0 0;
+}
+
+.conflictWarning {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--danger);
+  font: 11px var(--mono);
+  white-space: nowrap;
+  cursor: default;
+}
+
+.error {
+  color: var(--danger);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.advanced summary {
+  cursor: pointer;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.advanced label {
+  margin-top: 10px;
+}
+
+.pathRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pathRow input {
+  flex: 1;
+  min-width: 0;
+}
+
+.pathRow button {
+  flex-shrink: 0;
+  height: 32px;
+}
+
+.directoryList {
+  display: grid;
+  gap: 6px;
+}
+
+.directoryList > button {
+  justify-self: start;
+}
+
+.tabs {
+  display: flex;
+  gap: 2px;
+  margin: 12px 18px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.settingsTabs {
+  flex-wrap: wrap;
+}
+
+.tab {
+  margin-bottom: -1px;
+  padding: 8px 10px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-dim);
+}
+
+.tab:hover:not(:disabled) {
+  background: transparent;
+  color: var(--text);
+}
+
+.tab[aria-selected="true"] {
+  border-bottom-color: var(--accent);
+  color: var(--text);
+}
+
+/* Theme picker. Each preview carries its own theme's resolved tokens. */
+.themeGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.themeOption {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  padding: 8px;
+  background: transparent;
+  border-radius: calc(var(--radius) + 2px);
+  text-align: left;
+}
+
+.themeOption[aria-checked="true"] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.themePreview {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  flex-shrink: 0;
+  height: 78px;
+  margin-bottom: 4px;
+  padding: 8px;
+  background: var(--bg-image);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text);
+  font-family: var(--font);
+  overflow: hidden;
+}
+
+.previewColumn {
+  flex: 1;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 5px;
+  background: var(--surface);
+  border: 1px var(--border-style) var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.previewCard {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 5px;
+  background: var(--surface-2);
+  border: 1px var(--border-style) var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.previewLine {
+  width: 70%;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--text-dim);
+}
+
+.previewDots {
+  display: flex;
+  gap: 3px;
+}
+
+.previewDots > span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.previewButton {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 20px;
+  border-radius: var(--radius-control);
+  background: var(--accent);
+  color: var(--text-on-accent);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.themeName {
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* Keybinds settings */
+.shortcuts {
+  padding: 4px 18px 18px;
+  overflow-y: auto;
+}
+
+.shortcuts h3 {
+  margin: 14px 0 6px;
+  color: var(--text-dim);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+
+.shortcuts table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.shortcuts td {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.shortcuts td:last-child {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.shortcuts kbd {
+  display: inline-block;
+  min-width: 22px;
+  margin-left: 4px;
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface-2);
+  font-size: 11px;
+  text-align: center;
+}
+
+.shortcuts .help {
+  margin-top: 14px;
+}
+
+.about {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 24px 32px 28px;
+  text-align: center;
+}
+
+.about h3 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.about p {
+  max-width: 420px;
+  margin: 0;
+  line-height: 1.5;
+}
+
+.about a {
+  color: var(--accent);
+}
+
+.about button {
+  margin-top: 6px;
+}
+
+.aboutIcon {
+  width: 72px;
+  height: 72px;
+}
+
+.about .aboutVersion {
+  margin-top: -6px;
+  color: var(--text-dim);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* States */
+.errorBanner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  margin: 12px 16px 0;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: var(--danger);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.errorBanner button {
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: 16px;
+}
+
+.loading {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  color: var(--text-dim);
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+/* The wordmark gives way first as the window narrows; the mark alone still links to the board. */
+@media (max-width: 1200px) {
+  .brand strong {
+    display: none;
+  }
+}
+
+@media (max-width: 1100px) {
+  .titlebar .agentChip > span:not(.agentChipProvider) {
+    display: none;
+  }
+}
+
+.agentSettingsList {
+  display: grid;
+  gap: 6px;
+}
+
+.agentSettingsCard {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.agentSettingsHeader {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-right: 12px;
+}
+
+.agentSettingsSummary {
+  flex: 1;
+  justify-content: flex-start;
+  gap: 8px;
+  min-width: 0;
+  padding: 9px 12px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+
+.agentSettingsSummary:hover:not(:disabled) {
+  background: transparent;
+}
+
+.agentSettingsSummary svg {
+  flex: none;
+  color: var(--text-dim);
+  transform: rotate(-90deg);
+  transition: transform 0.15s;
+}
+
+.agentSettingsSummary[aria-expanded="true"] svg {
+  transform: none;
+}
+
+.agentSettingsCount {
+  margin-left: auto;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+.agentSettingsPanel {
+  border-top: 1px solid var(--border);
+}
+
+.agentSettingsTabs {
+  margin: 0;
+  padding: 0 12px 0 36px;
+}
+
+.agentModeText {
+  display: grid;
+  gap: 2px;
+}
+
+.agentModeText small {
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+.agentModelList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.agentModelList li + li {
+  border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+}
+
+.agentToggle {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  padding: 5px 12px 5px 36px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.agentToggle:hover {
+  background: var(--hover);
+}
+
+.agentToggle:has(input:disabled) {
+  color: var(--text-dim);
+  cursor: default;
+}
+
+.agentToggle:has(input:disabled):hover {
+  background: transparent;
+}
+
+.limitField {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  font-size: inherit;
+  color: inherit;
+}
+
+.limitField + .limitField {
+  border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+}
+
+.limitField input[type="number"] {
+  flex: none;
+  width: 72px;
+}
+
+.folderField {
+  display: grid;
+  gap: 8px;
+  padding: 8px 12px 12px;
+}
+
+.folderField label {
+  font-size: inherit;
+  color: inherit;
+}
+
+.agentSettingsFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px 10px 36px;
+  border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+}
+
+.switch {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 28px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: max(var(--radius-control), 8px);
+  background: var(--bg);
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    border-color 0.15s;
+}
+
+.switch::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: inherit;
+  background: var(--text-dim);
+  transition:
+    transform 0.15s,
+    background 0.15s;
+}
+
+.switch:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.switch:checked::before {
+  background: var(--text-on-accent);
+  transform: translateX(12px);
+}
+
+.switch:focus,
+.switch:focus-visible {
+  box-shadow: none;
+}
+
+.switch:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.switch:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agentSettingsSummary svg,
+  .switch,
+  .switch::before {
+    transition: none;
+  }
+}
+.permissionPicker {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+  font-size: 11px;
+}
+.permissionPicker > button {
+  cursor: pointer;
+  list-style: none;
+  padding: 5px;
+}
+/* Match the settings line's height so the picker does not grow the reply footer. */
+.replyFooter .permissionPicker > button {
+  padding-block: 0;
+  border-width: 0;
+  font-size: inherit;
+  line-height: 1.5;
+}
+.permissionPicker > button[data-full-access] {
+  color: var(--danger);
+}
+.permissionPicker > button:focus-visible {
+  outline: 1px solid currentColor;
+}
+.permissionMenu {
+  position: fixed;
+  margin: 0;
+  z-index: 20;
+  width: min(340px, 80vw);
+  max-height: 320px;
+  overflow: auto;
+  padding: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface, Canvas);
+}
+.permissionMenu:popover-open {
+  display: grid;
+  gap: 8px;
+}
+.permissionMenu button {
+  text-align: left;
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+}
+.permissionMenu button[aria-pressed="true"] {
+  outline: 1px solid currentColor;
+}
+.permissionMenu small {
+  font-size: 11px;
+  opacity: 0.8;
+}
+.permissionRequest {
+  border: 1px solid var(--border);
+  padding: 12px;
+  margin-top: 8px;
+  display: grid;
+  gap: 8px;
+}
+.permissionRequest pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 160px;
+  overflow: auto;
+  font-size: 12px;
+}
+.permissionRequest div {
+  display: flex;
+  gap: 8px;
+}
+/* A pending agent question reads as the agent's latest message. */
+.taskQuestion {
+  display: grid;
+  gap: 8px;
+  margin: 4px 0;
+  padding: 8px;
+  border: 1px solid color-mix(in srgb, var(--status-done) 25%, transparent);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--status-done) 6%, transparent);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.taskQuestion fieldset {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.taskQuestion legend {
+  padding: 0;
+  color: var(--text-dim);
+  font-size: 9.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+.taskQuestion p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.taskQuestion small {
+  color: var(--text-dim);
+}
+.taskQuestion footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.questionOptions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.questionOptions button {
+  display: grid;
+  gap: 2px;
+  max-width: 100%;
+  padding: 4px 8px;
+  text-align: left;
+}
+.questionOptions button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.epicSection,
+.epicForm {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.epicSection {
+  padding-block: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.epicSection > button,
+.epicForm > button {
+  justify-self: start;
+}
+
+.epicForm label {
+  display: grid;
+  gap: 4px;
+}
+
+.epicForm textarea {
+  resize: vertical;
+}
+
+.epicRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.epicTaskPicker {
+  position: relative;
+  min-width: 0;
+}
+
+.epicTaskSuggestions {
+  position: absolute;
+  z-index: 1;
+  inset-inline: 0;
+  top: calc(100% + 4px);
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--overlay);
+  box-shadow: var(--shadow);
+}
+
+.epicTaskSuggestions .menuList {
+  max-height: 220px;
+}

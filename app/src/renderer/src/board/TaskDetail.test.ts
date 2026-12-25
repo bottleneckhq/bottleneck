@@ -1,0 +1,160 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import { uuidv7, type Project, type Task, type TaskStatus } from "#schema";
+
+import { TaskDetail } from "./TaskDetail";
+import type { BoardState } from "./use-board";
+
+const record = { createdAt: 1000, updatedAt: 1000, deletedAt: null, deviceId: uuidv7() };
+const project: Project = { ...record, id: uuidv7(), name: "Bottleneck", defaultBranch: "main" };
+const task: Task = {
+  ...record,
+  id: uuidv7(),
+  projectId: project.id,
+  title: "A title independent of the prompt",
+  body: "Keep the prompt separate from the title.",
+  status: "draft",
+  needsInputReason: null,
+  provider: "codex",
+  model: "fixture-model",
+  effortLevel: "high",
+  tags: [],
+};
+const board: BoardState = {
+  projects: [project],
+  projectGroups: [],
+  tasks: [task],
+  runningTaskIds: new Set<string>(),
+  cliTaskIds: new Set<string>(),
+  activityPreviews: new Map(),
+  cardWorkspaces: new Map(),
+  showWarmCacheIndicators: false,
+  showTerminalIndicators: false,
+  showMergeStatus: false,
+  journalEnabled: false,
+  defaults: { provider: "codex", model: null, effortLevel: null },
+  visibility: { disabledProviders: [], disabledModels: {} },
+  lastModes: null,
+  saveVisibility: vi.fn(async () => {}),
+  loading: false,
+  busy: false,
+  error: null,
+  refresh: vi.fn(async () => {}),
+  setError: vi.fn(),
+  createTask: vi.fn(async () => task),
+  updateTask: vi.fn(async () => task),
+  respondTask: vi.fn(async () => task),
+  mergeTask: vi.fn(),
+  shouldMerge: vi.fn(async () => false),
+  archiveTask: vi.fn(async () => task),
+  confirmDone: vi.fn(async () => true),
+  createProject: vi.fn(async () => project),
+  updateProject: vi.fn(async () => project),
+  saveProjectGroups: vi.fn(async () => {}),
+  saveWarmCacheIndicators: vi.fn(async () => {}),
+  saveTerminalIndicators: vi.fn(async () => {}),
+  saveMergeStatus: vi.fn(async () => {}),
+  saveJournalEnabled: vi.fn(async () => {}),
+  saveDefaults: vi.fn(async () => {}),
+};
+
+function render(status: TaskStatus, changes: Partial<Task> = {}, defaults = board.defaults) {
+  return renderToStaticMarkup(
+    createElement(TaskDetail, {
+      task: {
+        ...task,
+        status,
+        needsInputReason: status === "needs_input" ? "auth" : null,
+        ...changes,
+      },
+      project,
+      board: { ...board, defaults },
+      onOpenFile: () => {},
+      onClose: vi.fn(),
+      onOpenProject: vi.fn(),
+      onDirtyChange: vi.fn(),
+    }),
+  );
+}
+
+describe("task workspace", () => {
+  it("shows an editable draft with the New task footer actions", () => {
+    const html = render("draft");
+    expect(html).toContain('aria-label="Task title"');
+    expect(html).toContain('aria-label="Task prompt"');
+    expect(html).toContain('aria-autocomplete="list"');
+    expect(html).toContain('value="A title independent of the prompt"');
+    expect(html).toMatch(/<button(?![^>]*disabled)[^>]*>Save draft <kbd>⌘S<\/kbd><\/button>/);
+    expect(html).toMatch(/<button(?![^>]*disabled)[^>]*>Queue <kbd>⌘↵<\/kbd><\/button>/);
+    expect(html).not.toContain("Done <kbd>");
+    expect(html).toContain('aria-label="Task activity"');
+    expect(html).not.toContain("<select");
+    expect(html).not.toContain('aria-label="Reply to the agent"');
+  });
+
+  it("disables Queue when the draft prompt is empty", () => {
+    const html = render("draft", { body: "" });
+    expect(html).toMatch(/<button[^>]*disabled[^>]*>Queue <kbd>⌘↵<\/kbd><\/button>/);
+  });
+
+  it.each(["queued", "working"] as const)("shows a feed and Stop for %s", (status) => {
+    const html = render(status);
+    expect(html).toContain('aria-label="Task activity"');
+    expect(html).toContain("Latest prompt");
+    expect(html).toMatch(/<button[^>]*aria-label="Stop task"/);
+    expect(html).not.toContain('aria-label="Task prompt"');
+    expect(html).not.toContain("Queue <kbd>");
+    expect(html).not.toContain("Save draft <kbd>");
+    expect(html).not.toContain("Done <kbd>");
+    expect(html).toContain('aria-label="Reply to the agent"');
+    expect(html).toContain('aria-autocomplete="list"');
+    expect(html).toMatch(/<button[^>]*>Send<\/button>/);
+    expect(html).not.toContain("Add follow-up");
+  });
+
+  it("shows a reply composer in review and a reply composer plus Retry when input is needed", () => {
+    const review = render("pending_approval");
+    expect(review).toContain("Done <kbd>");
+    expect(review).toContain('aria-label="Reply to the agent"');
+    expect(review).toMatch(/<button[^>]*>Send<\/button>/);
+    const retry = render("needs_input");
+    expect(retry).toContain('aria-label="Reply to the agent"');
+    expect(retry).toContain("Retry last attempt");
+    expect(retry).toContain("Sign-in needed");
+    expect(retry).not.toContain("Starts a new attempt with this prompt.");
+    expect(retry).not.toContain("Steer");
+  });
+
+  it("keeps the reply field visible on completed tasks so iteration can continue", () => {
+    const html = render("done");
+    expect(html).toContain('aria-label="Task activity"');
+    expect(html).toContain('aria-label="Task actions"');
+    expect(html).toContain('aria-label="Reply to the agent"');
+    expect(html).toMatch(/<button[^>]*>Send<\/button>/);
+    expect(html).not.toContain("Queue <kbd>");
+    expect(html).not.toContain("Save draft <kbd>");
+    expect(html).not.toContain("Stop task");
+    expect(html).not.toContain("Done <kbd>");
+  });
+
+  it("renders prompt content as text, including agent-supplied HTML", () => {
+    const html = render("pending_approval", { body: '<img src=x onerror="alert(1)">' });
+    expect(html).toContain("&lt;img");
+    expect(html).not.toContain("<img");
+  });
+
+  it.each(["working", "needs_input", "pending_approval", "done"] as const)(
+    "shows the assigned CLI default in %s instead of today's app model",
+    (status) => {
+      const html = render(
+        status,
+        { model: null, effortLevel: null },
+        { provider: "claude", model: "new-default", effortLevel: "xhigh" },
+      );
+      expect(html).toContain("CLI default");
+      expect(html).not.toContain("new-default");
+      expect(html).not.toContain("xhigh");
+    },
+  );
+});

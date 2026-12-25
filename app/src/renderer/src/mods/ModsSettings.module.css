@@ -1,0 +1,74 @@
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.card {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.card[draggable="true"] {
+  cursor: grab;
+}
+
+.dragging {
+  opacity: 0.55;
+}
+
+.title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.grip {
+  width: 22px;
+  height: 22px;
+  margin-left: -4px;
+  cursor: grab;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.settingsActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.settingsActions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.code {
+  font-family: var(--mono);
+  tab-size: 2;
+}
+
+.replace {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.replace input {
+  width: auto;
+}
+
+.modeTabs {
+  display: flex;
+  gap: 2px;
+  border-bottom: 1px solid var(--border);
+}

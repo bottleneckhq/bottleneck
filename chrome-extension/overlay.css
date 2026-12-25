@@ -1,0 +1,251 @@
+:host {
+  all: initial;
+  color-scheme: dark;
+  font: 13px/1.4 system-ui, sans-serif;
+  color: #f5f5f7;
+  --accent: #ff5a1f;
+  --accent-light: #ff9a73;
+  --muted: #ececf0;
+  --line: #ffffff38;
+  --field: #00000059;
+  --hover: #ffffff1f;
+  --glass: linear-gradient(#ffffff14, #ffffff05) #141416b3;
+  --blur: blur(16px) saturate(220%);
+}
+
+:host::backdrop { background: transparent !important; pointer-events: none !important; }
+
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+.toolbar, .strip, .panel, .editor, .hint {
+  position: absolute;
+  border: 1px solid var(--line);
+  background: var(--glass);
+  backdrop-filter: var(--blur);
+  border-radius: 16px;
+  box-shadow: 0 8px 32px #0000004d, inset 0 1px 0 #ffffff47;
+  pointer-events: auto;
+}
+
+.toolbar {
+  z-index: 2;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px;
+}
+
+.toolbar.dragging, .toolbar.dragging button { cursor: grabbing; }
+.brand { width: 32px; height: 32px; padding: 4px; border-radius: 10px; background: #07090a99; fill: none; stroke: var(--accent); stroke-width: 8; }
+.divider { width: 1px; height: 20px; margin: 0 4px; background: var(--line); }
+
+button {
+  font: inherit;
+  font-weight: 600;
+  color: inherit;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  padding: 5px 10px;
+  cursor: pointer;
+}
+
+button:hover { background: var(--hover); }
+button:disabled { color: #a1a1a6; cursor: default; }
+button:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px solid var(--accent-light); outline-offset: 2px; }
+
+.primary { background: var(--accent); color: #1c0800; }
+.primary:hover { background: #ff7442; }
+.primary:disabled { background: var(--hover); }
+.count {
+  display: inline-block;
+  min-width: 18px;
+  margin-left: 3px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: #1c0800;
+  color: #fff;
+  font-size: 11px;
+  line-height: 18px;
+}
+
+.icon { position: relative; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; }
+.icon svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.icon[aria-pressed="true"] { color: var(--accent-light); background: #00000066; border-color: var(--line); }
+
+/* The hint already explains the active tool, so only the other buttons get a tooltip. */
+.icon:not([aria-pressed="true"])::after {
+  content: attr(aria-label);
+  position: absolute;
+  top: calc(100% + 12px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: #141416;
+  color: #f5f5f7;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+}
+.icon:hover::after { opacity: 1; transition: opacity 0.1s 0.3s; }
+.icon:focus-visible::after { opacity: 1; }
+.above .icon::after { top: auto; bottom: calc(100% + 12px); }
+.dragging .icon::after { content: none; }
+#hide::after { left: auto; right: -7px; transform: none; }
+
+.stage {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 12px;
+  background: #0c0c0e59;
+  backdrop-filter: blur(20px);
+  pointer-events: auto;
+  overscroll-behavior: contain;
+}
+
+.stage canvas {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  min-width: 0;
+  min-height: 0;
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px #ffffff35;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.strip {
+  z-index: 1;
+  display: flex;
+  gap: 6px;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 6px;
+  overflow: auto hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.tile {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  height: 50px;
+  padding: 2px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: var(--field);
+  font-size: 11px;
+}
+.tile:not(:has(canvas)) { width: 50px; line-height: 1.2; }
+.tile canvas { display: block; height: 44px; border-radius: 7px; }
+.tile .count { position: absolute; right: 3px; bottom: 3px; margin: 0; background: var(--accent); color: #1c0800; }
+.tile[aria-current] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.tile:focus-visible { outline-offset: 1px; }
+
+/* The open notes list every screenshot too, so they take over this space. */
+.strip:has(~ .panel:not([hidden])), .hint:has(~ .panel:not([hidden])) { visibility: hidden; }
+
+.hint {
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 4px 10px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  padding: 14px;
+  overflow: hidden;
+}
+.panel-body { min-height: 0; margin: 0 -14px -14px; padding: 0 14px 14px; overflow: auto; overscroll-behavior: contain; }
+.panel .icon::after { content: none; }
+
+.shade { position: absolute; inset: 0; pointer-events: auto; }
+
+.editor {
+  width: 330px;
+  max-width: calc(100% - 24px);
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  padding: 6px;
+}
+.editor textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 32px;
+  max-height: 118px;
+  margin: 0;
+  padding: 6px 8px;
+  border: 0;
+  outline: 0;
+  background: none;
+  resize: none;
+  field-sizing: content;
+}
+.editor textarea::placeholder { color: var(--muted); opacity: 0.8; }
+
+.panel h2 { font-size: 15px; margin: 0; }
+.panel p { color: var(--muted); margin: 8px 0; }
+.destination { margin: 10px 0; }
+.destination label { display: block; margin-bottom: 4px; }
+.destination select {
+  min-width: 0;
+  flex: 1;
+  font: inherit;
+  color: inherit;
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 6px;
+}
+.destination option { background: #1c1c1f; }
+.destination .primary { white-space: nowrap; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.review-list { list-style: none; padding: 0; margin: 8px 0; }
+.review-list li { border-top: 1px solid var(--line); padding: 7px 0; overflow-wrap: anywhere; }
+.review-list small { color: var(--muted); }
+.review-list .note { margin: 0; white-space: pre-wrap; }
+.review-list button { white-space: nowrap; }
+
+textarea {
+  display: block;
+  width: 100%;
+  resize: vertical;
+  margin-top: 7px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px;
+  font: inherit;
+  color: inherit;
+  background: var(--field);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :host { --glass: #141416; --blur: none; }
+}

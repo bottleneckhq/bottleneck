@@ -1,0 +1,306 @@
+import type { Operations } from "#api";
+import { GENERAL_PROJECT_ID, type Project, type Run, type Task } from "#schema";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { z } from "zod";
+
+import { api } from "../api";
+import {
+  initialVisibility,
+  readVisibility,
+  visibilityKey,
+  visibilityValue,
+  type AgentVisibility,
+} from "./agent-visibility";
+import { useActivityPreviews } from "./use-activity-previews";
+import { useWorkspaceCards } from "./use-workspaces";
+import { mergesWhenDone, discardWarning, discardsWork } from "./workspace-display";
+import {
+  defaultsKey,
+  defaultsValue,
+  initialDefaults,
+  readDefaults,
+  type AgentDefaults,
+} from "./preferences";
+import {
+  projectGroupsSetting,
+  projectGroupsValue,
+  readProjectGroups,
+  type ProjectGroup,
+} from "./project-groups";
+import { errorMessage, isExternalRun } from "./task-display";
+import { lastPermissionModesKey } from "../../../shared/permission-modes";
+
+const warmCacheSetting = {
+  scope: "app",
+  projectId: null,
+  key: "ui.showWarmCacheIndicators",
+} as const;
+
+const terminalIndicatorSetting = {
+  scope: "app",
+  projectId: null,
+  key: "ui.showTerminalIndicators",
+} as const;
+
+const mergeStatusSetting = { scope: "app", projectId: null, key: "ui.showMergeStatus" } as const;
+
+const journalSetting = { scope: "app", projectId: null, key: "ui.enableJournal" } as const;
+
+export function useBoard() {
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [projectGroups, setProjectGroups] = useState<ProjectGroup[]>([]);
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [runs, setRuns] = useState<Run[]>([]);
+  /** Tasks with a run that hasn't exited; it holds an execution slot whatever the task's column. */
+  const runningTaskIds = useMemo(
+    () => new Set(runs.filter((run) => run.status !== "exited").map((run) => run.taskId)),
+    [runs],
+  );
+  /** Tasks whose latest run was in a terminal, recorded by the Bottleneck CLI. */
+  const cliTaskIds = useMemo(() => {
+    // runs.list is oldest first, so each task's latest run wins.
+    const latest = new Map(runs.map((run) => [run.taskId, run]));
+    return new Set([...latest.values()].filter(isExternalRun).map((run) => run.taskId));
+  }, [runs]);
+  const activityPreviews = useActivityPreviews(tasks, runs);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [defaults, setDefaults] = useState<AgentDefaults>(initialDefaults);
+  const [visibility, setVisibility] = useState<AgentVisibility>(initialVisibility);
+  const [showWarmCacheIndicators, setShowWarmCacheIndicators] = useState(false);
+  const [showTerminalIndicators, setShowTerminalIndicators] = useState(false);
+  const [showMergeStatus, setShowMergeStatus] = useState(false);
+  const [journalEnabled, setJournalEnabled] = useState(false);
+  const { cardWorkspaces, watch: watchWorkspace } = useWorkspaceCards(tasks, showMergeStatus);
+  /** Raw `agent.lastPermissionModes` value; read it with `lastPermissionMode`. */
+  const [lastModes, setLastModes] = useState<unknown>(null);
+  const savedVisibility = useRef<unknown>(null);
+  const savedDefaults = useRef<z.output<Operations["settings.update"]["input"]>["value"]>(null);
+  const request = useRef(0);
+  const mounted = useRef(false);
+  const writing = useRef(false);
+
+  const refresh = useCallback(async () => {
+    const generation = ++request.current;
+    try {
+      const [
+        projectResult,
+        taskResult,
+        runResult,
+        settingsResult,
+        visibilityResult,
+        modesResult,
+        warmCacheResult,
+        terminalIndicatorResult,
+        mergeStatusResult,
+        journalResult,
+        groupsResult,
+      ] = await Promise.all([
+        api.call("projects.list", {}),
+        api.call("tasks.list", {}),
+        api.call("runs.list", {}),
+        api.call("settings.get", { scope: "app", projectId: null, key: defaultsKey }),
+        api.call("settings.get", { scope: "app", projectId: null, key: visibilityKey }),
+        api.call("settings.get", { scope: "app", projectId: null, key: lastPermissionModesKey }),
+        api.call("settings.get", warmCacheSetting),
+        api.call("settings.get", terminalIndicatorSetting),
+        api.call("settings.get", mergeStatusSetting),
+        api.call("settings.get", journalSetting),
+        api.call("settings.get", projectGroupsSetting),
+      ]);
+      if (!mounted.current || generation !== request.current) return;
+      setProjects(projectResult.projects);
+      setProjectGroups(readProjectGroups(groupsResult.setting?.value));
+      setTasks(taskResult.tasks);
+      setRuns(runResult.runs);
+      savedDefaults.current = settingsResult.setting?.value ?? null;
+      setDefaults(readDefaults(savedDefaults.current));
+      savedVisibility.current = visibilityResult.setting?.value ?? null;
+      setVisibility(readVisibility(savedVisibility.current));
+      setLastModes(modesResult.setting?.value ?? null);
+      setShowWarmCacheIndicators(warmCacheResult.setting?.value === true);
+      setShowTerminalIndicators(terminalIndicatorResult.setting?.value === true);
+      setShowMergeStatus(mergeStatusResult.setting?.value === true);
+      setJournalEnabled(journalResult.setting?.value === true);
+      setError(null);
+    } catch (reason) {
+      if (mounted.current && generation === request.current) setError(errorMessage(reason));
+      throw reason;
+    } finally {
+      if (mounted.current && generation === request.current) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    mounted.current = true;
+    const reload = () => {
+      if (!writing.current) void refresh().catch(() => {});
+    };
+    reload();
+    const poll = window.setInterval(reload, 1_000);
+    window.addEventListener("focus", reload);
+    return () => {
+      mounted.current = false;
+      window.clearInterval(poll);
+      request.current++;
+      window.removeEventListener("focus", reload);
+    };
+  }, [refresh]);
+
+  async function mutate<T>(work: () => Promise<T>, accept: (result: T) => void): Promise<T> {
+    if (writing.current) throw new Error("Please wait for the current change to finish.");
+    writing.current = true;
+    setBusy(true);
+    request.current++;
+    try {
+      const result = await work();
+      if (mounted.current) {
+        accept(result);
+        setError(null);
+      }
+      return result;
+    } finally {
+      writing.current = false;
+      if (mounted.current) setBusy(false);
+    }
+  }
+
+  function acceptTask({ task }: { task: Task }) {
+    setTasks((current) => {
+      const remaining = current.filter((item) => item.id !== task.id);
+      if (task.deletedAt !== null) return remaining;
+      return [...remaining, task].sort(
+        (a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id),
+      );
+    });
+  }
+
+  function acceptProject({ project }: { project: Project }) {
+    setProjects((current) =>
+      // Match projects.list: General first, then by name.
+      [...current.filter((item) => item.id !== project.id), project].sort(
+        (a, b) =>
+          Number(b.id === GENERAL_PROJECT_ID) - Number(a.id === GENERAL_PROJECT_ID) ||
+          a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
+      ),
+    );
+  }
+
+  return {
+    projects,
+    projectGroups,
+    tasks,
+    runningTaskIds,
+    cliTaskIds,
+    activityPreviews,
+    cardWorkspaces,
+    showWarmCacheIndicators,
+    showTerminalIndicators,
+    showMergeStatus,
+    journalEnabled,
+    defaults,
+    visibility,
+    lastModes,
+    loading,
+    busy,
+    error,
+    refresh,
+    setError,
+    createTask: async (input: z.input<Operations["tasks.create"]["input"]>) =>
+      (await mutate(() => api.call("tasks.create", input), acceptTask)).task,
+    updateTask: async (input: z.input<Operations["tasks.update"]["input"]>) =>
+      (await mutate(() => api.call("tasks.update", input), acceptTask)).task,
+    /**
+     * Starts merging a task's worktree. Landed changes wait in review to be verified. With nothing
+     * to merge, the task is done and its state is already `merged`.
+     */
+    mergeTask: async (task: Task) => {
+      const state = await api.call("tasks.merge", { id: task.id });
+      watchWorkspace(task.id, state, task.updatedAt);
+      if (state.phase === "merged") await refresh().catch(() => {});
+      return state;
+    },
+    /** Whether marking this task done should merge it first. */
+    shouldMerge: async (task: Task) =>
+      task.status === "pending_approval" &&
+      mergesWhenDone(task, await api.call("tasks.workspace", { id: task.id })),
+    /** Asks before marking a task done would discard its unmerged work. */
+    confirmDone: async (task: Task, showTitle = false) =>
+      !discardsWork(task, await api.call("tasks.workspace", { id: task.id })) ||
+      window.confirm(showTitle ? `${task.title}\n\n${discardWarning}` : discardWarning),
+    respondTask: async (input: z.input<Operations["tasks.respond"]["input"]>) =>
+      (await mutate(() => api.call("tasks.respond", input), acceptTask)).task,
+    archiveTask: async (id: string) =>
+      (await mutate(() => api.call("tasks.delete", { id }), acceptTask)).task,
+    createProject: async (input: z.input<Operations["projects.create"]["input"]>) =>
+      (await mutate(() => api.call("projects.create", input), acceptProject)).project,
+    updateProject: async (input: z.input<Operations["projects.update"]["input"]>) =>
+      (await mutate(() => api.call("projects.update", input), acceptProject)).project,
+    saveProjectGroups: async (groups: readonly ProjectGroup[]) => {
+      await mutate(
+        () =>
+          api.call("settings.update", {
+            ...projectGroupsSetting,
+            value: projectGroupsValue(groups),
+          }),
+        ({ setting }) => setProjectGroups(readProjectGroups(setting.value)),
+      );
+    },
+    saveWarmCacheIndicators: async (value: boolean) => {
+      await mutate(
+        () => api.call("settings.update", { ...warmCacheSetting, value }),
+        ({ setting }) => setShowWarmCacheIndicators(setting.value === true),
+      );
+    },
+    saveTerminalIndicators: async (value: boolean) => {
+      await mutate(
+        () => api.call("settings.update", { ...terminalIndicatorSetting, value }),
+        ({ setting }) => setShowTerminalIndicators(setting.value === true),
+      );
+    },
+    saveMergeStatus: async (value: boolean) => {
+      await mutate(
+        () => api.call("settings.update", { ...mergeStatusSetting, value }),
+        ({ setting }) => setShowMergeStatus(setting.value === true),
+      );
+    },
+    saveJournalEnabled: async (value: boolean) => {
+      await mutate(
+        () => api.call("settings.update", { ...journalSetting, value }),
+        ({ setting }) => setJournalEnabled(setting.value === true),
+      );
+    },
+    saveVisibility: async (next: AgentVisibility) => {
+      await mutate(
+        () =>
+          api.call("settings.update", {
+            scope: "app",
+            projectId: null,
+            key: visibilityKey,
+            value: visibilityValue(savedVisibility.current, next),
+          }),
+        ({ setting }) => {
+          savedVisibility.current = setting.value;
+          setVisibility(readVisibility(setting.value));
+        },
+      );
+    },
+    saveDefaults: async (next: AgentDefaults) => {
+      await mutate(
+        () =>
+          api.call("settings.update", {
+            scope: "app",
+            projectId: null,
+            key: defaultsKey,
+            value: defaultsValue(savedDefaults.current, next),
+          }),
+        ({ setting }) => {
+          savedDefaults.current = setting.value;
+          setDefaults(readDefaults(setting.value));
+        },
+      );
+    },
+  };
+}
+export type BoardState = ReturnType<typeof useBoard>;
