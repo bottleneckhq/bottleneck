@@ -1,0 +1,260 @@
+package store
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestIDsIncrease(t *testing.T) {
+	last := ""
+	for range 10000 {
+		id := NewID()
+		if id <= last || len(id) != 36 || id[14] != '7' {
+			t.Fatalf("%s after %s", id, last)
+		}
+		last = id
+	}
+}
+
+func TestTasksSortByLastUpdate(t *testing.T) {
+	s, err := OpenPath(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	project, err := s.CreateProject("repo", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Titles give the expected order: updated time, then created time, then ID.
+	for _, row := range []struct {
+		title            string
+		created, updated int
+	}{{"4", 1, 5}, {"1", 1, 9}, {"3", 2, 5}, {"2", 3, 5}} {
+		task, err := s.CreateTask(project.ID, row.title, "", "", "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.db.Exec("UPDATE tasks SET created_at = ?, updated_at = ? WHERE id = ?", row.created, row.updated, task.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tasks, err := s.Tasks(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	order := ""
+	for _, task := range tasks {
+		order += task.Title
+	}
+	if order != "1234" {
+		t.Errorf("got %s", order)
+	}
+}
+
+func TestTasksLeavesOutTheAgentConversation(t *testing.T) {
+	s, err := OpenPath(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	project, err := s.CreateProject("app", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, title := range []string{"Task", "Bottleneck agent"} {
+		if _, err := s.CreateTask(project.ID, title, "", "", "", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.db.Exec(`UPDATE tasks SET extra = '{"conversation":{}}' WHERE title = 'Bottleneck agent'`); err != nil {
+		t.Fatal(err)
+	}
+	tasks, err := s.Tasks(-1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tasks) != 1 || tasks[0].Title != "Task" {
+		t.Errorf("got %v", tasks)
+	}
+}
+
+func TestNewerDatabases(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "test.db")
+	s, err := OpenPath(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := s.DeviceID
+	if _, err := s.db.Exec("INSERT INTO schema_migrations VALUES (8, 'future', 'x', 1)"); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	if s, err = OpenPath(path); err != nil {
+		t.Fatalf("an added migration should be fine: %v", err)
+	}
+	if s.DeviceID != id {
+		t.Error("the device ID changed")
+	}
+	s.SetMeta(minMigrationKey, "8")
+	s.Close()
+	if s, err = OpenPath(path); err == nil {
+		s.Close()
+		t.Error("expected to be told to update")
+	}
+}
+
+func TestDoesNotStrandOldData(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("BOTTLENECK_USER_DATA", "")
+	config, _ := os.UserConfigDir()
+	old := filepath.Join(config, "Bottleneck")
+	os.MkdirAll(old, 0o755)
+	os.WriteFile(filepath.Join(old, "bottleneck.db"), nil, 0o600)
+	if _, err := Open(); !errors.Is(err, ErrMoveNeeded) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestDesktopEpicCardsAreReadOnly(t *testing.T) {
+	s, err := OpenPath(filepath.Join(t.TempDir(), "epics.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	project, err := s.General()
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent, err := s.CreateTask(project.ID, "Epic", "Goal", "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	child, err := s.CreateTask(project.ID, "Child", "Work", "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`UPDATE tasks SET extra = json_object('epic', json_object()) WHERE id = ?`, parent.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`UPDATE tasks SET extra = json_object('epicId', ?) WHERE id = ?`, parent.ID, child.ID); err != nil {
+		t.Fatal(err)
+	}
+	task, err := s.Task(parent.ID)
+	if err != nil || task == nil || !task.Epic {
+		t.Fatalf("epic card: %v, %v", task, err)
+	}
+	if _, err := s.Folder(task); err == nil {
+		t.Error("epic card could open in the CLI")
+	}
+	if err := s.SetStatus(task, Done, ""); err == nil {
+		t.Error("epic card could be marked done in the CLI")
+	}
+	if err := s.ArchiveTask(task); err == nil {
+		t.Error("epic card could be archived in the CLI")
+	}
+	member, err := s.Task(child.ID)
+	if err != nil || member == nil || member.EpicID != parent.ID {
+		t.Fatalf("epic task: %v, %v", member, err)
+	}
+	if err := s.SetStatus(member, Done, ""); err != nil {
+		t.Errorf("epic task could not be marked done in the CLI: %v", err)
+	}
+}
+
+func TestArchiveTaskKeepsItsNoteAndLayout(t *testing.T) {
+	s, err := OpenPath(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	project, err := s.General()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tasks []*Task
+	for _, title := range []string{"Archived", "Kept"} {
+		task, err := s.CreateTask(project.ID, title, "", "", "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		tasks = append(tasks, task)
+		for _, key := range []string{"ui.taskWorkspace.", "mod.bottleneck.notes:task."} {
+			if _, err := s.db.Exec(`INSERT INTO settings (id, scope, project_id, key, value, created_at, updated_at, device_id)
+				VALUES (?, 'app', NULL, ?, '"Secret"', 1, 1, ?)`, NewID(), key+task.ID, s.DeviceID); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := s.Tx(func(c *Conn) error { return c.ArchiveTask(tasks[0]) }); err != nil {
+		t.Fatal(err)
+	}
+	for _, task := range tasks {
+		var left int
+		if err := s.db.QueryRow(`SELECT COUNT(*) FROM settings WHERE key LIKE '%' || ? AND value LIKE '%Secret%' AND deleted_at IS NULL`,
+			task.ID).Scan(&left); err != nil || left != 2 {
+			t.Errorf("%s has %d settings, want 2: %v", task.Title, left, err)
+		}
+	}
+	var logged int
+	err = s.db.QueryRow(`SELECT COUNT(*) FROM events e JOIN change_log c ON c.entity = 'event' AND c.entity_id = e.id
+		WHERE e.task_id = ? AND e.kind = 'task.archived'`, tasks[0].ID).Scan(&logged)
+	if err != nil || logged != 1 {
+		t.Errorf("expected one logged archive event, got %d: %v", logged, err)
+	}
+}
+
+func TestPausedQuestionReadsWhatTheAppSaved(t *testing.T) {
+	s, err := OpenPath(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	project, err := s.CreateProject("app", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := s.CreateTask(project.ID, "Task", "", "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`INSERT INTO settings (id, scope, project_id, key, value, created_at, updated_at, device_id)
+		VALUES (?, 'project', ?, ?, 'null', 1, 1, ?)`, NewID(), project.ID, "tasks."+task.ID+".pausedQuestion", s.DeviceID); err != nil {
+		t.Fatal(err)
+	}
+	for value, want := range map[string]string{
+		"null": "",
+		`{"request":{"questions":[{"question":"Which?","options":[{"label":"A"},{"label":"B"}]},{"question":"Why?","options":[]}]}}`: "Which? (A / B)\nWhy?",
+	} {
+		if _, err := s.db.Exec("UPDATE settings SET value = ?", value); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := s.PausedQuestion(task); err != nil || got != want {
+			t.Errorf("got %q, %v; want %q", got, err, want)
+		}
+	}
+}
+
+func TestProjectNamedRefusesToGuess(t *testing.T) {
+	s, err := OpenPath(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	var ids []string
+	for _, name := range []string{"app", "twin", "Twin"} {
+		p, err := s.CreateProject(name, t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, p.ID)
+	}
+	for name, want := range map[string]string{"APP": ids[0], ids[2]: ids[2], "twin": "", "ap": ""} {
+		if got, err := s.ProjectNamed(name); got.ID != want || (err == nil) != (want != "") {
+			t.Errorf("%s gave %v, %v", name, got, err)
+		}
+	}
+}

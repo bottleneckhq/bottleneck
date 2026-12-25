@@ -1,0 +1,1 @@
+ALTER TABLE artifact_device_local ADD COLUMN source_path TEXT;
