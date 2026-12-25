@@ -64,8 +64,22 @@ export type BrowserEvent =
   | { id: string; type: "focus" }
   | { id: string; type: "shortcut"; shortcut: BrowserShortcut };
 
-/** Web pages only: other schemes, and credentials that disguise the real host, are refused. */
+/** A file on this computer. A `file:` address naming another host would reach a network share. */
+export function isLocalFileUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === "file:" && url.host === "";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Web pages and local files only: other schemes, and credentials that disguise the real host,
+ * are refused.
+ */
 export function isBrowsableUrl(value: string): boolean {
+  if (isLocalFileUrl(value)) return true;
   try {
     const url = new URL(value);
     return (
@@ -82,12 +96,14 @@ const localHost =
   /^(localhost|[^/:]+\.localhost|127(\.\d{1,3}){3}|0\.0\.0\.0|\[::1\])(:\d+)?([/?#]|$)/i;
 
 /**
- * What the address bar opens for typed text, or null for text that isn't a web address.
+ * What the address bar opens for typed text, or null for text that isn't a web or file address.
  * Local addresses default to http, since dev servers rarely have certificates, and
  * everything else to https. `:3000` is short for localhost.
  */
 export function browserUrl(input: string): string | null {
   let text = input.trim();
+  // File names often have spaces, which a pasted address may not have encoded.
+  if (/^file:\/\//i.test(text)) return isLocalFileUrl(text) ? new URL(text).href : null;
   if (!text || /\s/.test(text)) return null;
   if (/^:\d+([/?#]|$)/.test(text)) text = `localhost${text}`;
   if (!/^[a-z][a-z\d+.-]*:\/\//i.test(text)) {

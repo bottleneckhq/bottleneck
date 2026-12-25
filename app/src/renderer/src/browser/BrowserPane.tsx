@@ -224,7 +224,9 @@ export function BrowserPane({
     event.preventDefault();
     const next = browserUrl(draft);
     if (!next) {
-      setProblem("Enter a web address, such as example.com or localhost:3000.");
+      setProblem(
+        "Enter a web or file address, such as localhost:3000 or file:///path/to/page.html.",
+      );
       return;
     }
     setProblem(null);

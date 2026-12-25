@@ -19,7 +19,11 @@ disabled there.
   `*.localhost`, `127.x.x.x`, `0.0.0.0`, `[::1]`) and over https otherwise.
   `:3000` is short for `localhost:3000`. Text without a dot or port, such as a
   search, is refused; there is no search engine.
-- Only http and https pages open. Links that would open a new window open in the
+- `file:///` addresses open files on this computer, such as
+  `file:///Users/me/site/index.html`. Files on a network host are refused. **Open in
+  your browser** opens the file in its default app, or shows it in the file manager
+  if opening it would run something.
+- Only http, https, and local file pages open. Links that would open a new window open in the
   same pane. Popups that need their opener, as some sign-in flows do, don't work.
 - The address bar follows redirects even when focused. Typing takes precedence
   until submission, Escape, or leaving the field.
@@ -65,8 +69,19 @@ the shell, closes its pages.
 Pages get no preload, Node, or Electron access. They run sandboxed with context
 isolation. Their session denies every permission request except writing the
   clipboard. Navigation and redirects to schemes other than http and https are
-  blocked. Main loads the bundled mod documentation for its reserved address
+  blocked, except that a local file can link to another. Main loads the bundled mod documentation for its reserved address
   when the shell opens it. The document has no network or scripting access.
+
+### Local files
+
+By default, Electron lets a `file:` page read any file the user can, through fetch,
+frames, workers, and JSON imports, and send the contents elsewhere. Main therefore
+serves `file:` for the Browser session itself and adds a Content Security Policy that
+limits those requests to the web, `data:`, and `blob:`. Relative styles, scripts, images,
+and links work. A page that fetches or frames its own local files, or uses local workers,
+needs a dev server. Seeking in local audio and video doesn't work. A local page can still
+display an image from any path it can guess, and read its pixels, so open only files you
+trust.
 
 ### Keyboard focus
 

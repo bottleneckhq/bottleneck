@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 
-import { ipcMain, type BrowserWindow } from "electron";
+import { ipcMain, net, type BrowserWindow } from "electron";
 import { expect, test, vi } from "vitest";
 
 import { modDocsUrl, type BrowserEvent, type BrowserRequest } from "../shared/browser.js";
@@ -38,12 +38,18 @@ class PageView {
   setBackgroundColor = vi.fn();
 }
 
+const handleProtocol = vi.hoisted(() =>
+  vi.fn<(scheme: string, handler: (request: Request) => Promise<Response>) => void>(),
+);
+
 vi.mock("electron", () => ({
+  net: { fetch: vi.fn() },
   ipcMain: { handle: vi.fn() },
   session: {
     fromPartition: () => ({
       setPermissionRequestHandler: vi.fn(),
       setPermissionCheckHandler: vi.fn(),
+      protocol: { handle: handleProtocol },
     }),
   },
   WebContentsView: function () {
@@ -184,8 +190,55 @@ test("loads only the bundled document for the mod documentation address", async 
   expect(contents.loadURL).toHaveBeenLastCalledWith(loaded.replace("#agentsusage", "#operations"));
 
   await expect(request({ action: "navigate", id, url: "data:text/html,other" })).rejects.toThrow();
-  await expect(request({ action: "navigate", id, url: "file:///other.html" })).rejects.toThrow();
   expect(contents.loadURL).toHaveBeenCalledTimes(3);
+});
+
+test("opens local files, which only the address bar or another local file can reach", async () => {
+  const { contents, request, send } = await openBrowser();
+  const file = "file:///site/index.html";
+  const follow = (target: string) => {
+    const preventDefault = vi.fn();
+    contents.emit("will-navigate", { url: target, preventDefault });
+    return preventDefault;
+  };
+  contents.url = url;
+  expect(follow(file)).toHaveBeenCalledOnce();
+
+  await request({ action: "navigate", id, url: file });
+  expect(contents.loadURL).toHaveBeenLastCalledWith(file);
+  await expect(
+    request({ action: "navigate", id, url: "file://server/share/index.html" }),
+  ).rejects.toThrow();
+
+  contents.url = file;
+  expect(follow("file:///site/about.html")).not.toHaveBeenCalled();
+  expect(follow("file://server/share/index.html")).toHaveBeenCalledOnce();
+
+  contents.emit("did-fail-load", {}, -2, "ERR_FAILED", file, true);
+  expect(send).toHaveBeenLastCalledWith(BROWSER_EVENT_CHANNEL, {
+    id,
+    type: "state",
+    state: expect.objectContaining({ error: "The file doesn't exist or can't be read." }),
+  });
+});
+
+test("serves local files with a policy that keeps them from reading other files", async () => {
+  await openBrowser();
+  const [scheme, serve] = handleProtocol.mock.lastCall!;
+  expect(scheme).toBe("file");
+  vi.mocked(net.fetch).mockResolvedValueOnce(
+    new Response("<h1>Site</h1>", { headers: { "Content-Type": "text/html" } }),
+  );
+  const response = await serve(new Request("file:///site/index.html"));
+  expect(await response.text()).toBe("<h1>Site</h1>");
+  expect(response.headers.get("Content-Type")).toBe("text/html");
+  const policy = response.headers.get("Content-Security-Policy")!;
+  for (const directive of ["connect-src", "frame-src", "object-src", "worker-src"])
+    expect(policy).toContain(directive);
+  expect(policy).not.toMatch(/file:|\*|'self'/);
+
+  vi.mocked(net.fetch).mockRejectedValueOnce(new Error("net::ERR_FILE_NOT_FOUND"));
+  expect((await serve(new Request("file:///site/missing.html"))).type).toBe("error");
 });
 
 test("reports a main-frame load failure and clears it on retry", async () => {

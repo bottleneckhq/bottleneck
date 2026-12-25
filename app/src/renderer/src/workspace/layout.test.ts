@@ -219,6 +219,8 @@ test("restores a browser pane with or without its last page", () => {
   );
   expect(readLayout(JSON.parse(JSON.stringify(layout)))).toEqual(layout);
   expect(readLayout({ paneId: "left", content: { kind: "browser", url: 3000 } })).toBeNull();
+  const file = { kind: "browser", url: "file:///site/index.html" } as const;
+  expect(browserContent(file.url)).toEqual(file);
 });
 
 test("an oversized redirect clears only the browser URL on save and restore", () => {

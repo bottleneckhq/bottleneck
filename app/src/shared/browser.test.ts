@@ -14,13 +14,23 @@ test("typed addresses open local servers over http and other sites over https", 
   expect(browserUrl("devbox:8000")).toBe("https://devbox:8000/");
 });
 
-test("text that isn't a web page address opens nothing", () => {
+test("file addresses open files on this computer only", () => {
+  expect(browserUrl("file:///Users/me/site/index.html#top")).toBe(
+    "file:///Users/me/site/index.html#top",
+  );
+  expect(browserUrl(" file:///Users/me/my site/index.html ")).toBe(
+    "file:///Users/me/my%20site/index.html",
+  );
+  expect(browserUrl("file://localhost/tmp/a.html")).toBe("file:///tmp/a.html");
+  expect(browserUrl("file://server/share/a.html")).toBeNull();
+});
+
+test("text that isn't a page address opens nothing", () => {
   for (const text of [
     "",
     "   ",
     "how to center a div",
     "typo",
-    "file:///etc/passwd",
     "javascript:alert(1)",
     "ftp://example.com",
     "https://user:pass@example.com",

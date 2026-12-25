@@ -1,5 +1,6 @@
 import {
   ipcMain,
+  net,
   session,
   shell,
   WebContentsView,
@@ -12,18 +13,46 @@ import {
   browserPartition,
   browserRequestSchema,
   forwardedShortcut,
+  isBrowsableUrl,
+  isLocalFileUrl,
   isModDocsUrl,
   modDocsUrl,
   type BrowserEvent,
   type BrowserState,
 } from "../shared/browser.js";
 import { BROWSER_CHANNEL, BROWSER_EVENT_CHANNEL } from "../shared/ipc.js";
+import { resolveFileLink } from "./file-links.js";
 import { modDocumentationHtml } from "./mod-documentation.js";
 import { isAllowedExternalUrl, isTrustedAppSender } from "./security.js";
 
 /** Chromium's code for a navigation the page or user replaced; it isn't a failure. */
 const abortedLoad = -3;
 const maxSnapshotEdge = 1400;
+
+/**
+ * Electron lets a `file:` page read any other file through fetch, frames, workers, and JSON
+ * imports, and it could then send what it read anywhere. This policy leaves those to the web.
+ * Workers and blank frames inherit it. Styles, scripts, images, and media still load from disk.
+ */
+const webSources = "http: https: ws: wss: data: blob:";
+const localFilePolicy = [
+  `connect-src ${webSources}`,
+  `frame-src ${webSources}`,
+  `object-src ${webSources}`,
+  "worker-src data: blob:",
+].join("; ");
+
+async function serveLocalFile(request: Request): Promise<Response> {
+  if (!isLocalFileUrl(request.url)) return Response.error();
+  try {
+    const file = await net.fetch(request, { bypassCustomProtocolHandlers: true });
+    const headers = new Headers(file.headers);
+    headers.set("Content-Security-Policy", localFilePolicy);
+    return new Response(file.body, { status: file.status, headers });
+  } catch {
+    return Response.error();
+  }
+}
 
 /**
  * The Browser pane's pages. Each is a `WebContentsView` that main places over its pane's page
@@ -50,6 +79,8 @@ export function registerBrowser(
     (_contents, permission) => permission === "clipboard-sanitized-write",
   );
 
+  pages.protocol.handle("file", serveLocalFile);
+
   const send = (event: BrowserEvent) => {
     if (!window.isDestroyed()) window.webContents.send(BROWSER_EVENT_CHANNEL, event);
   };
@@ -72,7 +103,7 @@ export function registerBrowser(
   }
 
   function load(id: string, contents: WebContents, url: string) {
-    if (!isAllowedExternalUrl(url)) throw new Error("Only http and https pages can be opened.");
+    if (!isBrowsableUrl(url)) throw new Error("Only web pages and local files can be opened.");
     if (isModDocsUrl(url)) {
       // Only main can substitute the built-in document. Its saved address has no file path
       // or per-launch port, and ordinary page navigation cannot load arbitrary data URLs.
@@ -110,30 +141,37 @@ export function registerBrowser(
     contents.on("did-navigate", report);
     contents.on("did-navigate-in-page", report);
     contents.on("page-title-updated", report);
-    contents.on("did-fail-load", (_event, code, description, _url, isMainFrame) => {
+    contents.on("did-fail-load", (_event, code, description, url, isMainFrame) => {
       if (!isMainFrame || code === abortedLoad) return;
-      errors.set(id, description.replace(/^net::/, ""));
+      errors.set(
+        id,
+        isLocalFileUrl(url)
+          ? "The file doesn't exist or can't be read."
+          : description.replace(/^net::/, ""),
+      );
       report();
     });
     contents.on("render-process-gone", () => {
       errors.set(id, "The page stopped responding. Reload to open it again.");
       report();
     });
-    // Pages stay on the web. Links that open a window open here instead, since the pane has
+    // Web pages stay on the web; only a local file can link to another. Links that open a window open here instead, since the pane has
     // no tabs; popups that need their opener, such as some sign-in flows, won't work.
+    const canFollow = (url: string) =>
+      isAllowedExternalUrl(url) || (isLocalFileUrl(url) && isLocalFileUrl(contents.getURL()));
     contents.on("will-navigate", (event) => {
       if (isModDocsUrl(event.url)) {
         event.preventDefault();
         // Chromium blocks links to data documents. Main can follow links between built-in
         // sections using the same stable address that the pane shows and saves.
         if (isModDocsUrl(state(id, contents).url)) load(id, contents, event.url);
-      } else if (!isAllowedExternalUrl(event.url)) event.preventDefault();
+      } else if (!canFollow(event.url)) event.preventDefault();
     });
     contents.on("will-redirect", (event) => {
       if (!isAllowedExternalUrl(event.url) || isModDocsUrl(event.url)) event.preventDefault();
     });
     contents.setWindowOpenHandler(({ url }) => {
-      if (isAllowedExternalUrl(url) && !isModDocsUrl(url)) load(id, contents, url);
+      if (canFollow(url) && !isModDocsUrl(url)) load(id, contents, url);
       return { action: "deny" };
     });
     contents.on("focus", () => send({ id, type: "focus" }));
@@ -231,6 +269,15 @@ export function registerBrowser(
       case "external": {
         const url = contents.getURL();
         if (isAllowedExternalUrl(url)) await shell.openExternal(url);
+        else if (isLocalFileUrl(url)) {
+          const target = await resolveFileLink(url, null);
+          if (!target) throw new Error("The file doesn't exist.");
+          if (target.action === "reveal") shell.showItemInFolder(target.path);
+          else {
+            const problem = await shell.openPath(target.path);
+            if (problem) throw new Error(problem);
+          }
+        }
         break;
       }
       case "show": {
