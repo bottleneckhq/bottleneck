@@ -1,0 +1,40 @@
+name: Bug report
+description: Report unexpected behavior in Bottleneck.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search existing issues before posting. Use the [private reporting form](https://github.com/bottleneckhq/bottleneck/security/advisories/new) for security vulnerabilities. Remove credentials, private prompts, identifying paths, and private repository details from anything you share.
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - Desktop app
+        - CLI
+        - Browser extension
+        - Docs
+        - Multiple or unsure
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Version or commit and OS
+      description: Include the provider CLI and its version if this involves an agent.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Give the smallest example you can share publicly.
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected and actual behavior
+      description: Include relevant error output or screenshots with sensitive details removed.
+    validations:
+      required: true

@@ -8,16 +8,19 @@ It shares one local database with the desktop app. Neither needs the other.
 
 ## Install
 
-You need Go 1.26 or later to build it, and [tmux](https://github.com/tmux/tmux) to
-keep agents running when you leave them.
+You need Go 1.26 or later and Make to build it. Put `$HOME/.local/bin` on your
+`PATH`, and install [tmux](https://github.com/tmux/tmux) to keep agents running
+when you leave them. Install and authenticate Claude Code or Codex before
+starting an agent task. Run these commands from `cli/`:
 
 ```sh
 make install   # Installs bottleneck, and bn as a shortcut, in ~/.local/bin
 bottleneck     # Opens the board
 ```
 
-If you already use the desktop app, update it and open it once first. That copies
-your data to the shared folder.
+If you use the desktop app with the CLI, build both from the same checkout and
+update them together. When upgrading from a desktop build that predates the
+shared data directory, open the updated app once to copy your data.
 
 Codex asks you to trust Bottleneck's hooks the first time. Open the card and choose
 **Trust all and continue**. Until you do, the card waits in Needs you.

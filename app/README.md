@@ -4,12 +4,11 @@ All JavaScript source and tooling live in this directory. The local foundation
 uses Electron, React, electron-vite, CSS Modules, Zod, and built-in `node:sqlite`.
 It has no separate SQLite driver or root JavaScript workspace.
 
-Run commands from `app/`, with Node 22.13 or later and the pnpm version declared
-in `package.json`:
+Run commands from `app/`. Use the Node version in [`.nvmrc`](.nvmrc) and the
+pnpm version in [`package.json`](package.json). The app requires Node 22.13 or later.
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm exec install-electron
 pnpm dev
 ```
 
@@ -22,10 +21,9 @@ pnpm start
 ```
 
 `build` creates bundles in `out/`; it does not create a signed installer.
-Electron 44 requires an explicit `pnpm exec install-electron` to download its
-platform executable. Installing the JavaScript dependency alone does not fetch
-that executable. Run the installer again after changing Electron versions; it
-does nothing when the matching executable is already installed.
+The postinstall script downloads the Electron platform executable. If install
+scripts were skipped or the download failed, run `pnpm exec install-electron`
+before starting the app.
 The app displays a six-column board, project filtering, search, a task composer,
 and a full-width task workspace with paginated activity. Project creation, saved
 agent defaults, task creation, edits, status movement, and soft deletion use the

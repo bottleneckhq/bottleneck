@@ -2,156 +2,50 @@
 
 **[bottleneck.sh](https://bottleneck.sh)** · See what your coding agents need from you, across every project and tool.
 
-Bottleneck tracks the work your coding agents do as tasks in a project, and shows which ones are waiting on you. The [CLI](cli/README.md) is a terminal board that tracks Claude Code and Codex sessions. The desktop app adds more control over running, checking, and merging work.
+Bottleneck puts coding-agent work on one board. Use the terminal board to track Claude Code and Codex sessions or start new ones. Use the desktop app to queue work, review changes, and merge tasks from Git worktrees.
 
-The desktop app runs local Codex, Claude, Grok, Antigravity, and OpenCode CLIs against your repos in parallel. Each task can run in its own Git worktree. Custom-command execution is planned.
+Bottleneck is a **source-first preview**. The CLI and desktop app run independently and can share a local SQLite database. If you use them together, build both from the same checkout and update them together.
 
-See [app/README.md](app/README.md) to run the app and [data architecture](docs/app-v1/data-architecture.md) for persistence and execution boundaries.
+## Try the CLI
 
-## Current development status
+Install Go 1.26 or later and Make. Add `$HOME/.local/bin` to your `PATH`. Install tmux if you want agents to keep running when you leave their sessions. Install and authenticate Claude Code or Codex before starting an agent task.
 
-As of 2026-10-18, this is a pre-release local app. The board, project creation,
-recoverable task composer, task detail, saved agent preferences, and activity
-use the real validated API and SQLite store. Codex and Claude CLI adapters run
-queued tasks under global/per-project limits, with cancellation, interruption
-recovery, replies, and recorded-session continuation. Personal page mods support
-hot reload, copy/paste installation, editing, and sharing.
+```sh
+git clone https://github.com/bottleneckhq/bottleneck.git
+cd bottleneck/cli
+make install
+bottleneck
+```
 
-Native permission-mode controls, task-local Shift+Tab cycling, and live tool
-approval cards are implemented with a required provider sandbox in every mode
-except Full Access and OpenCode’s per-task unsandboxed mode. See
-[agent limits](docs/app-v1/agent-limits.md) for provider and verification limits.
-Tasks can run in [their own Git worktrees](docs/app-v1/worktrees.md) and merge
-when approved. Structured interactive questions, live steering within a turn,
-enforced budgets, a terminal attached to each task, pipelines/automations,
-MCP/headless access, cloud sync/execution, and release packaging remain future
-work.
-The bundled Terminal mod opens a local shell in the task's project folder inside
-a task workspace. Elsewhere it uses the folder set in Settings → General, which
-defaults to your home folder. Terminal is enabled by default; you can
-turn it off in Settings → Mods.
-The bundled Code Diff mod shows pending file changes. Click the line counts in
-Task Detail to open it alongside the task.
-The bundled [Git Visualizer](docs/app-v1/mods.md#git-visualizer) shows a project’s
-commit history as a graph of branches and merges. Enable it in Settings → Mods.
-The built-in Files pane browses the task’s checkout, opens linked Markdown and code
-beside the conversation, and edits text files inside the checkout.
-The desktop app displays task references as short labels such as **Task 123455**.
-Task Detail copies the full `bottleneck-task#<uuid>` reference. Paste it into a
-prompt or reply to link to the task, or pass it to `bottleneck tasks` to read it
-from the terminal.
-The bundled Notes mod is a pane for Markdown notes with a preview. In a task's workspace
-it opens that task's notes and saves them as you type. In a workspace tab, closing the
-pane discards the note.
-The experimental journal is off by default. Turn it on in Settings → Experimental, then
-press ⌘J on any page to add a thought or to-do to a Markdown file that agents in General
-can review with you. Press ⌘J again to open and edit the journal, and Esc to close it.
-Press ⌘B (Ctrl+B on Windows/Linux) to open or close Bot beside the current view.
-The scope below includes goals that are not implemented yet.
+Press **n** to write a task, choose an agent, and press **Ctrl+R** to start it. The board shows when the agent is working, needs you, or has changes to review.
 
-## Principles
+To track sessions you start elsewhere, run `bottleneck install`. This adds hooks to supported agent settings and backs up the settings it changes. Run `bottleneck uninstall` to remove the hooks and keep your tasks. See the [CLI guide](cli/README.md) for setup and troubleshooting.
 
-- **Tracking comes first.** Bottleneck keeps each task's status right and shows what needs you. The desktop app is for when you also want to run, check, and merge the work.
-- **Use any agent tool.** Sessions started outside Bottleneck can be tracked, but not fully controlled.
-- **Local-first, ready to sync.** Domain records and persisted preferences live in local SQLite, with device-local paths kept separate for future sync. Mod source and provider session files stay on disk.
-- **Every page is a frontend.** Built-in pages and user-made pages use the same public API. There are no special internal paths.
-- **A small core.** Anything that isn't part of the core loop is cut, or left for users to build as a mod.
+## Try the desktop app
 
-## Repository layout
+Install Git, the Node version in [`app/.nvmrc`](app/.nvmrc), and the pnpm version in [`app/package.json`](app/package.json). From the checkout root:
 
-| Directory | What it is |
-|---|---|
-| `app/` | Electron desktop app |
-| `cli/` | [Terminal board and agent hooks](cli/README.md), written in Go |
-| `chrome-extension/` | [Chrome page-review prototype](chrome-extension/README.md) |
-| `docs/` | Architecture and mod documentation |
-| `brand/` | [Logos and icons](brand/README.md) |
+```sh
+cd app
+pnpm install --frozen-lockfile
+pnpm dev
+```
 
-Each part owns its tooling. The Electron app's JavaScript code, Zod contracts, and pnpm tooling live inside `app/`, with no root JavaScript workspace.
+Install and authenticate a supported agent CLI. Select **Create project** and choose a folder, then create a task, select the agent, and move the card to **Queued**. Open the card to follow its activity. The desktop app can run Codex, Claude, Grok, Antigravity, and OpenCode through local CLIs. Antigravity requires macOS.
 
-The CLI is a Go program that builds and tests alone. It uses the same local database as the app, and neither depends on the other. Installing the CLI from the app is planned.
+The [desktop guide](app/README.md) covers setup, provider options, and troubleshooting. The [experimental browser extension](chrome-extension/README.md) annotates pages in Chrome or Brave and can send reviews to the desktop app on macOS.
 
-## Desktop app scope
+## Local data and agent access
 
-- Projects: a repo, plus optional extra directories
-- Tasks on a board, with a clear status lifecycle. Workspace shows several tasks and mods side by side in split panes, and offers a Task List pane ordered by most recently updated.
-- A dispatcher that runs agents in parallel, with global and per-project limits
-- An agent adapter layer: Codex, Claude, Grok, Antigravity, and OpenCode are implemented; custom CLI templates follow
-- An optional git worktree for each task
-- Session resume, steering, and answering an agent's questions
-- A live terminal for each task
-- Effort budgets, with turn, cost, and token caps
-- Basic cost and usage display
-- Pipelines, automations, and filters, in a simplified form
-- Theming and the mod system (see below)
+Bottleneck stores tasks, prompts, activity, and attachments under `~/.bottleneck/data` by default. Agent providers handle their own authentication and receive the prompts and context their tools use. Their CLI settings and your selected permission mode govern what each agent can access. See [agent limits](docs/app-v1/agent-limits.md) for provider-specific behavior and [data architecture](docs/app-v1/data-architecture.md) for storage boundaries.
 
-## Architecture
+## Contribute and get help
 
-### Data model
-
-- One local SQLite store, accessed through built-in `node:sqlite`, for domain records and persisted UI preferences (no `localStorage`). Mod source and provider-owned session files remain on disk; live process handles remain in memory.
-- Every syncable domain record has a UUIDv7 id, `createdAt` and `updatedAt` timestamps, a `deletedAt` soft-delete marker, and an origin `deviceId`. Device-local and bookkeeping rows have their own shapes.
-- Timestamps are UTC Unix epoch milliseconds, so last-write-wins is a number compare and matches the time inside a UUIDv7.
-- Names are camelCase in TypeScript, JSON, and the API, and snake_case for SQLite columns (`createdAt` is stored as `created_at`).
-- Migrations are numbered and versioned. No ad-hoc `ALTER` checks.
-- The data is normalized:
-  - `task` holds the intent: project, title, prompt (`body`), status, tags, and provider/model/effort preferences. Draft nulls inherit task → project → app defaults at first queue entry; assigned null model/effort values leave the choice to the CLI. Project and provider stay fixed after the first run starts; model and effort can change between turns.
-  - `run` holds one agent attempt: provider, model preference, session, cost, tokens, timing, and exit reason. `cli-default` records an unspecified model, not a measured model identity.
-  - `event` holds the activity timeline.
-  - `artifact` holds branches, worktrees, diffs, and attachments.
-- The planned sync boundary includes projects, tasks, runs, events, artifacts, and settings, including namespaced mod preferences. Repo, worktree, and CLI paths stay in device-local records. Mod code distribution and provider-session files need separate decisions; storing settings does not sync those files.
-- A transactional change log/outbox prepares for future sync; no sync engine is implemented. Field-level last-write-wins is the starting direction, with merge and transport details still open.
-- A built-in **General** project holds tasks outside repositories, so `task.projectId` stays required. Any existing folder can be a project; Git is not required.
-
-### App internals
-
-- Task services and the execution store coordinate status changes and transactional events. Board moves use `tasks.update`; moving to Working requests queueing, and the dispatcher starts the run. Pipelines and automations are not implemented yet.
-- Task/run status and recovery metadata persist in the database; in-memory maps hold live process handles. Cancellation holds a slot until process close, and crash recovery does not silently resume work.
-- The public domain API uses typed, validated IPC with sender checks. Narrow desktop capabilities and mod-frame messages have their own reviewed contracts. Main-process code is split into domain services.
-- The renderer currently uses small navigation/data hooks and API polling. Subscription schemas exist, but database change push, router libraries, and query-cache libraries are not implemented.
-- Native agent permission policy is a per-task setting. Codex app-server, Claude host controls, and ACP for Grok, Antigravity, and OpenCode handle live approvals. Full Access and OpenCode run without a sandbox. The footer distinguishes selected, pending, and effective modes. See [agent limits](docs/app-v1/agent-limits.md) for remaining containment and verification limits.
-- Electron uses `sandbox: true`, context isolation, sender-validated IPC, external links limited to `http`/`https` without embedded credentials, file links from agent output that reveal code and app launchers instead of opening them, and navigation blocking. Fuses, signing, and notarization remain release work.
-- Vitest covers contracts, persistence, services, execution, mods, and selected renderer behavior. Electron end-to-end coverage remains planned.
-
-## Mods
-
-Mods are **frontend-only, personal customization**, closer to VS Code settings plus user CSS than to a mod marketplace. There is no public marketplace.
-
-### Implemented capabilities
-
-- **Pages and navigation:** Bundled and personal mods run in sandboxed frames with the same manifest, SDK, and public domain API. The board, task detail, composer, settings, and the [Browser pane](docs/app-v1/browser.md) remain in the shell for now.
-- **Themes:** the shell passes CSS design tokens and appearance flags into each frame. A mod styles its own page; global user CSS and mod-contributed theme editing are not implemented.
-- **Actions through core:** declared task operations can trigger agent work through the dispatcher. Main checks enabled state, declared operations, versions, and inputs. Frames have no network, Node, Electron, parent-document, or direct shell/filesystem/SQL access.
-- **Terminal sessions:** a mod that declares terminal access and is enabled can send commands to a local shell and read its output through the SDK. Bottleneck starts the shell in a project's folder, or the folder set in Settings → General, with your account's permissions. The bundled Terminal uses this same interface.
-- **Namespaced storage:** SDK storage uses existing SQLite settings under a namespace derived by main. A mod cannot access core/project settings or choose another mod's namespace.
-
-### How mods work
-
-- A personal mod is a folder in `~/.bottleneck/app/mods/` containing a manifest, self-contained browser JavaScript, and optional CSS. `BOTTLENECK_MODS_DIR` overrides the folder. File edits hot-reload.
-- **Settings → Mods** installs one pasted JSON package, edits personal code, copies mods for sharing, and enables/disables pages. Settings and app data are excluded from copied packages. Framework code must be compiled before sharing.
-- **Delete** permanently removes a personal mod's whole source folder and saved mod data after confirmation. Bundled mods can be disabled; other mods and application projects/tasks stay intact.
-- The [mod format and SDK](docs/app-v1/mods.md) and [mod authoring instructions](app/src/renderer/mods/AGENTS.md) describe the current boundary. Bundled mods are independent of the board.
-- Disabling or reloading a mod keeps persisted settings but unloads unsent in-memory input. Mod-source sync, version-management UI, and compatibility testing are deferred; existing manifest version checks remain.
-
-Other extension points—board columns, card fields, toolbar buttons, and
-filters—remain future work. Pipelines/automations need their own reviewed
-entities and operations before mods can invoke them. The goal is a shared
-public domain API; desktop-only operations such as folder picking and mod
-installation are trusted-shell capabilities.
-
-## API and versioning
-
-Clients can run mixed versions, so the API must never break older clients without warning. The same rules apply to the local mod API, because user pages are clients too.
-
-These compatibility guarantees apply from the first release. Before release, intentional breaking contract changes are allowed after review, with snapshots updated when a change is intended.
-
-- **Additive by default:** add fields and endpoints freely, and never rename or remove anything in place. Clients ignore fields they don't recognize.
-- **Explicit versions:** every request sends its client version and API version as headers (`x-bottleneck-client-version` and `x-bottleneck-api-version`), so versioning works the same over IPC, mod frames, and HTTP. A breaking change goes in a new API version that runs alongside the old one for a deprecation window.
-- **Update control, planned:** `meta.versions` currently returns the running app's version as both `minSupportedVersion` and `latestVersion`. Remote version policy, update nudges/blocks, and update delivery are not implemented.
-- **Contract tests:** current operation shapes are snapshotted as JSON Schema. Released-client compatibility baselines will be kept once releases exist; intentional pre-release changes require review and snapshot updates.
-- **Tolerant sync:** schemas define a version and preserve unknown domain fields, including SQL round trips. Sync payload exchange is future work.
-- **One source of truth:** the schema and API contract live in `app/src/contract/` as Zod schemas.
+- [Contributing guide](CONTRIBUTING.md) for setup, checks, and how to propose changes.
+- [GitHub Issues](https://github.com/bottleneckhq/bottleneck/issues) for usage questions, bugs, and proposals.
+- [Security policy](SECURITY.md) for private vulnerability reports.
+- [Architecture overview](docs/app-v1/overview.md) and [mod authoring guide](docs/app-v1/mod-authoring.md) for working on or extending the project.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). See the [desktop icon credits](app/README.md#icon-credits) for third-party artwork.
