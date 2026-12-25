@@ -14,7 +14,14 @@ import {
   metricValue,
   sumUsage,
 } from "./usage-data";
-import { agentLimits, describeWindow, usageLevel, type AgentLimits } from "./usage-limits";
+import {
+  agentLimits,
+  formatForecast,
+  formatMoment,
+  usageLevel,
+  type AgentLimits,
+  type LimitWindow,
+} from "./usage-limits";
 import { useLimitReports, useUsageReport, type LimitReports } from "./use-usage";
 import styles from "./Usage.module.css";
 
@@ -42,9 +49,6 @@ export function UsageGlance({ onOpenDetails }: { onOpenDetails: () => void }) {
           reports={reports}
           providers={providers.filter((item) => !limits.some(({ provider }) => provider === item))}
         />
-        {limits.length > 0 && (
-          <p className={styles.faint}>Bar: used. Line: how much of the time has passed.</p>
-        )}
       </section>
       <GlanceToday />
       <button type="button" onClick={onOpenDetails}>
@@ -54,38 +58,57 @@ export function UsageGlance({ onOpenDetails }: { onOpenDetails: () => void }) {
   );
 }
 
-function GlanceLimit({
+const windowLabels: Record<LimitWindow["kind"], string> = {
+  session: "5h",
+  week: "Week",
+  month: "Month",
+};
+
+/** One line for each of an agent's limits. Bars show what is left, as the figures do. */
+export function GlanceLimit({
   limit: { provider, main, session },
   now,
 }: {
   limit: AgentLimits;
   now: number;
 }) {
-  const passed = ((now - main.startsAt) / (main.resetsAt - main.startsAt)) * 100;
+  const windows = session ? [session, main] : [main];
+  // A limit that is already used up shows 0% and its reset, which says enough.
+  const [next] = windows
+    .flatMap(({ kind, runsOutAt }) =>
+      runsOutAt !== null && runsOutAt > now ? [{ kind, runsOutAt }] : [],
+    )
+    .sort((a, b) => a.runsOutAt - b.runsOutAt);
   return (
     <div className={styles.glanceAgent}>
       <span className={styles.provider}>
         <ProviderMark provider={provider} />
         <strong>{providerLabels[provider]}</strong>
       </span>
-      <span>{Math.round(100 - main.usedPercent)}% left</span>
-      <div
-        className={styles.meter}
-        data-level={usageLevel(main.usedPercent)}
-        role="meter"
-        aria-label={`${providerLabels[provider]} ${main.kind} limit used`}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={main.usedPercent}
-        title={`${Math.round(main.usedPercent)}% used, ${Math.round(passed)}% of the ${main.kind} passed`}
-      >
-        <span style={{ width: `${main.usedPercent}%` }} />
-        <i style={{ left: `${Math.min(100, Math.max(0, passed))}%` }} />
-      </div>
-      <span className={styles.dim}>{describeWindow(main, now)}</span>
-      {session && (
-        <span className={styles.dim}>
-          Session: {Math.round(100 - session.usedPercent)}% left. {describeWindow(session, now)}
+      {windows.map(({ kind, usedPercent, resetsAt }) => {
+        const left = Math.round(100 - usedPercent);
+        return (
+          <div key={kind} className={styles.glanceWindow}>
+            <span>{windowLabels[kind]}</span>
+            <div
+              className={styles.meter}
+              data-level={usageLevel(usedPercent)}
+              role="meter"
+              aria-label={`${providerLabels[provider]} ${windowLabels[kind]} limit left`}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={left}
+            >
+              <span style={{ width: `${left}%` }} />
+            </div>
+            <strong>{left}% left</strong>
+            <span>resets {formatMoment(resetsAt, now)}</span>
+          </div>
+        );
+      })}
+      {next && (
+        <span className={styles.glanceForecast}>
+          {windowLabels[next.kind]} runs out {formatForecast(next.runsOutAt, now)} at this pace
         </span>
       )}
     </div>

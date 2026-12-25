@@ -35,7 +35,7 @@
 
 /* Popover under the title bar's usage button */
 .glance.glance {
-  width: 348px;
+  width: 392px;
   padding: 14px 16px 16px;
 }
 
@@ -50,21 +50,34 @@
 
 .glanceAgent {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 5px 10px;
+  gap: 5px;
 }
 
-.glanceAgent > :nth-child(n + 3) {
-  grid-column: 1 / -1;
+/* Fixed columns, so the bars line up from one agent to the next. */
+.glanceWindow {
+  display: grid;
+  grid-template-columns: 5ch minmax(0, 1fr) 9ch 19ch;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-dim);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
-.glanceAgent > .dim + .dim {
-  margin-top: -3px;
+.glanceWindow strong {
+  color: var(--text);
+  font-weight: inherit;
+  text-align: right;
+}
+
+.glanceForecast {
+  color: var(--status-needs-input);
+  font-size: 11px;
 }
 
 .meter {
   --level: var(--text-dim);
-  position: relative;
   height: 6px;
   background: color-mix(in srgb, var(--level) 22%, var(--overlay));
   border-radius: min(var(--radius), 3px);
@@ -83,16 +96,6 @@
   height: 100%;
   background: var(--level);
   border-radius: inherit;
-}
-
-.meter i {
-  position: absolute;
-  top: -3px;
-  bottom: -3px;
-  width: 2px;
-  background: var(--text);
-  box-shadow: 0 0 0 1px var(--overlay);
-  transform: translateX(-50%);
 }
 
 .today {

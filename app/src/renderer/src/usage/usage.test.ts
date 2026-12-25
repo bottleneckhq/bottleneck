@@ -14,6 +14,8 @@ import {
   usageByTask,
   type UsageReport,
 } from "./usage-data";
+import { GlanceLimit } from "./UsageGlance";
+import { agentLimits } from "./usage-limits";
 import { UsageTimeline } from "./UsageTimeline";
 import { UsageWork } from "./UsageWork";
 
@@ -156,4 +158,23 @@ test("shows past use beside limits, for agents that have either", () => {
   expect(html).toContain("Checking OpenCode…");
   expect(html).toContain("Claude Checking limit…");
   expect(html).toContain("$100.00 · 1.1K tokens");
+});
+
+test("gives each limit a line whose bar matches what is left", () => {
+  const hour = 60 * 60 * 1000;
+  const limit = agentLimits(
+    {
+      provider: "claude",
+      checkedAt: now,
+      observedAt: now,
+      primary: { usedPercent: 80, resetsAt: now + 2 * hour },
+      weekly: { usedPercent: 37, resetsAt: now + 100 * hour },
+      detail: "",
+    },
+    now,
+  )!;
+  const html = renderToStaticMarkup(createElement(GlanceLimit, { limit, now }));
+  expect(text(html)).toMatch(/5h 20% left resets .* Week 63% left resets .* 5h runs out .* pace/);
+  expect(html.match(/width:\d+%/g)).toEqual(["width:20%", "width:63%"]);
+  expect(html).toContain('aria-valuenow="20"');
 });
