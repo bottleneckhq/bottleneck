@@ -144,6 +144,40 @@ test("rejects invalid project folder and extra-directory inputs without creating
   expect(db.prepare("SELECT count(*) AS count FROM change_log").get()?.["count"]).toBe(0);
 });
 
+test("a deleted folder doesn't block other project edits, but new paths must exist", async () => {
+  const { client, projects } = setup();
+  const folder = (name: string) => {
+    mkdirSync(join(root, name));
+    return realpathSync(join(root, name));
+  };
+  const [main, gone, added] = [folder("moved-main"), folder("deleted-extra"), folder("new-extra")];
+  const {
+    project: { id },
+  } = await client.call("projects.create", {
+    name: "Notes",
+    repoPath: main,
+    extraDirectoryPaths: [gone],
+  });
+  rmSync(gone, { recursive: true });
+  rmSync(main, { recursive: true });
+
+  const both = { repoPath: main, extraDirectoryPaths: [gone, added] };
+  await client.call("projects.update", { id, name: "Renamed", ...both });
+  expect(projects.get(id)?.name).toBe("Renamed");
+  expect(projects.localPaths(id)).toEqual(both);
+
+  const missing = join(root, "missing");
+  for (const input of [{ repoPath: missing }, { extraDirectoryPaths: [gone, missing] }])
+    await expect(client.call("projects.update", { id, ...input })).rejects.toThrow(/invalid_input/);
+  expect(projects.localPaths(id)).toEqual(both);
+
+  await client.call("projects.update", { id, extraDirectoryPaths: [added] });
+  // Once removed, a folder that doesn't exist is new again.
+  await expect(
+    client.call("projects.update", { id, extraDirectoryPaths: [added, gone] }),
+  ).rejects.toThrow(/invalid_input/);
+});
+
 test("project and outbox writes roll back when saving local paths fails", async () => {
   const { projects, db } = setup();
   db.exec(

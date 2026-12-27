@@ -542,7 +542,9 @@ The update can also queue the task.
 `projects.create` needs an absolute local folder path, which a mod cannot
 select. Avoid it unless the user will type the path. `projects.update` replaces
 the whole extra directory list when given, and no operation returns paths, so
-omit `repoPath` and `extraDirectoryPaths` unless the user supplies them.
+omit `repoPath` and `extraDirectoryPaths` unless the user supplies them. A path
+new to the project must be an existing directory. One it already has is kept even
+if the folder has since been moved or deleted.
 
 The Zod definitions in
 [`app/src/contract/api/operations.ts`](../../app/src/contract/api/operations.ts)
