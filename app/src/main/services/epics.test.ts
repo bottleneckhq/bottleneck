@@ -20,7 +20,7 @@ afterEach(() => {
   for (const db of databases.splice(0)) db.close();
 });
 
-function setup() {
+function setup(now = () => 100) {
   const db = openDatabase(":memory:");
   databases.push(db);
   migrate(db, migrations);
@@ -35,7 +35,7 @@ function setup() {
     updatedAt: 1,
     deletedAt: null,
   });
-  const tasks = createTasksService(db, deviceId, () => 100);
+  const tasks = createTasksService(db, deviceId, now);
   const handlers = createHandlers({
     appVersion: "0.0.0",
     projects: createProjectsService(db, deviceId),
@@ -85,6 +85,19 @@ test("groups new and existing tasks into an epic and releases them", async () =>
 
   const updated = await client.call("epics.update", { id: epic.id, title: "Plan", body: "Notes" });
   expect(updated.task).toMatchObject({ title: "Plan", body: "Notes", epic: {} });
+});
+
+test("editing an epic or its members keeps their place on the board", async () => {
+  let clock = 100;
+  const { client, project } = setup(() => clock);
+  const input = { projectId: project.id, title: "Title", body: "" };
+  const { task: epic } = await client.call("epics.create", input);
+  const { task } = await client.call("tasks.create", input);
+  clock = 5_000;
+  const renamed = await client.call("epics.update", { id: epic.id, title: "Plan", body: "Notes" });
+  expect(renamed.task.updatedAt).toBe(101);
+  const added = await client.call("epics.setTask", { taskId: task.id, epicId: epic.id });
+  expect(added.task.updatedAt).toBe(101);
 });
 
 test("refuses memberships and edits that would break an epic", async () => {

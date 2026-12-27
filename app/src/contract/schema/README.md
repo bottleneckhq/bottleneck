@@ -24,6 +24,8 @@ Field names are camelCase. That is the JSON and TypeScript shape.
 
 Timestamps are epoch milliseconds so last-write-wins is a number compare, and so they match the time embedded in a UUIDv7.
 
+A task's `updatedAt` tracks its last activity: creation, archiving, or a status or needs-input change. Other edits only add 1 ms to it, and their timeline event holds the real time.
+
 `SCHEMA_VERSION` is stamped on sync payloads. Readers accept older and newer versions and keep fields they do not know. Syncable objects are loose for that reason: parsing keeps unknown keys.
 
 After release, do not rename or remove a field in place. Add fields, then bump `SCHEMA_VERSION`. Before release, reviewed breaking edits are allowed.

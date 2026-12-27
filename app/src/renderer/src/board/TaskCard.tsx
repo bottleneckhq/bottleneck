@@ -173,7 +173,7 @@ export function TaskCard({
           {checkWarmCache && <WarmCacheIndicator taskId={task.id} updatedAt={task.updatedAt} />}
           <time
             dateTime={new Date(task.updatedAt).toISOString()}
-            title={`Last run or updated ${new Date(task.updatedAt).toLocaleString()}`}
+            title={`Last activity ${new Date(task.updatedAt).toLocaleString()}`}
           >
             {formatAgo(task.updatedAt, now)}
           </time>

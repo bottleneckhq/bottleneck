@@ -32,8 +32,8 @@ and also shows while it has keyboard focus, its menu is open, or it is being
 dragged. Its tooltip names the content.
 
 **Task List** is a built-in pane with a scrollable column of task cards from
-all projects and statuses. It updates with the board and orders cards by task
-`updatedAt`, newest first. A card opens the shell's task detail and leaves the
+all projects and statuses. It updates with the board and orders cards by most
+recent activity (`updatedAt`). A card opens the shell's task detail and leaves the
 list in its pane when you return.
 
 Drag the top-center handle onto another pane to move it. The

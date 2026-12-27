@@ -51,6 +51,14 @@ assign future execution. Device-local rows use entity/device keys and no
 tombstone. Local bookkeeping rows such as migration history and the change
 log are not syncable domain records and do not have the common record shape.
 
+A task's `updatedAt` orders and ages it by activity. It moves to the current
+time when the task is created or archived, or when its status or needs-input
+reason changes, which includes runs starting, pausing, and finishing. Any other
+edit, such as a title, tag, prompt, or agent change, adds 1 ms: the card keeps
+its place, and views still see a change. The edit's timeline event and change
+log entry hold its real time, so future sync must not resolve task edits by
+`updatedAt` alone.
+
 Syncable schemas preserve unknown fields, and their SQL tables have an
 `extra` JSON column. Known device-path field names are rejected in syncable
 records. This guards the typed record boundary; arbitrary JSON settings,

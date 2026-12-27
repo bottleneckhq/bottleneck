@@ -442,7 +442,8 @@ All IDs are UUIDv7 strings. All timestamps are UTC Unix epoch milliseconds.
 Every input is validated before it is sent; unknown or missing required
 fields reject the call. Each entity has `id`, `createdAt`, `updatedAt`,
 `deletedAt`, and `deviceId` in addition to the fields shown. List and get
-operations omit deleted records.
+operations omit deleted records. A task's `updatedAt` is the time of its last
+status or needs-input change. Other edits, such as a new title, add only 1 ms.
 
 | Operation            | Input                                                                                                   | Output                                                                              |
 | -------------------- | ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |

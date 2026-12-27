@@ -314,7 +314,7 @@ func (c *Conn) Assign(t *Task, provider string) error {
 	if t.Provider == provider {
 		return nil
 	}
-	at := max(now(), t.UpdatedAt+1)
+	at := t.UpdatedAt + 1 // Not activity, so the task keeps its place.
 	if _, err := c.q.Exec("UPDATE tasks SET provider = ?, model = NULL, effort_level = NULL, updated_at = ? WHERE id = ?", provider, at, t.ID); err != nil {
 		return err
 	}
@@ -327,7 +327,7 @@ func (c *Conn) Assign(t *Task, provider string) error {
 	}
 	t.Provider, t.Model, t.Effort, t.UpdatedAt = provider, "", "", at
 	t.PermissionMode = ""
-	if err := c.log("task", t.ID, at); err != nil {
+	if err := c.log("task", t.ID, max(now(), at)); err != nil {
 		return err
 	}
 	return c.AddEvent(t.ID, "", "task.updated", "Task updated", map[string]any{"fields": fields})
@@ -339,13 +339,13 @@ func (c *Conn) Edit(t *Task) error {
 	if err := t.RequireMutable(); err != nil {
 		return err
 	}
-	at := max(now(), t.UpdatedAt+1)
+	at := t.UpdatedAt + 1 // Not activity, so the task keeps its place.
 	if _, err := c.q.Exec(`UPDATE tasks SET project_id = ?, title = ?, body = ?, provider = NULLIF(?, ''), model = NULLIF(?, ''),
 		effort_level = NULLIF(?, ''), updated_at = ? WHERE id = ?`, t.ProjectID, t.Title, t.Body, t.Provider, t.Model, t.Effort, at, t.ID); err != nil {
 		return err
 	}
 	t.UpdatedAt = at
-	return c.log("task", t.ID, at)
+	return c.log("task", t.ID, max(now(), at))
 }
 
 func modeKey(taskID string) string { return "tasks." + taskID + ".permissionMode" }

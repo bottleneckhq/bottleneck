@@ -69,6 +69,17 @@ export function createTasksService(
     return parsed.data;
   }
 
+  /**
+   * `updatedAt` orders and ages cards by activity, so only a state change brings it to the current
+   * time. Other edits add 1 ms, which keeps the card's place but still shows that it changed.
+   */
+  function touch(previous: Task, next: Task): Task {
+    const stateChanged =
+      next.status !== previous.status || next.needsInputReason !== previous.needsInputReason;
+    const updatedAt = previous.updatedAt + 1;
+    return validate({ ...next, updatedAt: stateChanged ? Math.max(now(), updatedAt) : updatedAt });
+  }
+
   function commit(
     task: Task,
     kind: string,
@@ -77,6 +88,8 @@ export function createTasksService(
   ) {
     return transaction(db, () => {
       tasks.save(task);
+      // An edit can leave `updatedAt` in the past, so record when it really happened.
+      const timestamp = Math.max(now(), task.updatedAt);
       const event = events.insert({
         id: uuidv7(),
         taskId: task.id,
@@ -84,16 +97,16 @@ export function createTasksService(
         kind,
         message,
         data,
-        createdAt: task.updatedAt,
-        updatedAt: task.updatedAt,
+        createdAt: timestamp,
+        updatedAt: timestamp,
         deletedAt: null,
         deviceId,
       });
       const log = db.prepare(
         "INSERT INTO change_log (entity, entity_id, changed_at) VALUES (?, ?, ?)",
       );
-      log.run("task", task.id, task.updatedAt);
-      log.run("event", event.id, event.updatedAt);
+      log.run("task", task.id, timestamp);
+      log.run("event", event.id, timestamp);
       return task;
     });
   }
@@ -124,12 +137,10 @@ export function createTasksService(
             effortLevel: previous.effortLevel ?? run.effort.level,
           }
         : assignTaskAgent(db, previous);
-      commit(
-        validate({ ...assigned, updatedAt: Math.max(now(), previous.updatedAt + 1) }),
-        "task.updated",
-        "Task agent assigned",
-        { agentAssigned: true, fields: ["provider", "model", "effortLevel"] },
-      );
+      commit(touch(previous, assigned), "task.updated", "Task agent assigned", {
+        agentAssigned: true,
+        fields: ["provider", "model", "effortLevel"],
+      });
     }
   });
 
@@ -175,12 +186,7 @@ export function createTasksService(
     /** Writes fields that `tasks.update` does not accept, for the epics service. */
     save(task: Task, message: string): Task {
       const previous = requireTask(task.id);
-      return commit(
-        validate({ ...task, updatedAt: Math.max(now(), previous.updatedAt + 1) }),
-        "task.updated",
-        message,
-        {},
-      );
+      return commit(touch(previous, task), "task.updated", message, {});
     },
     update(input: Input<"tasks.update">): Task {
       const previous = requireTask(input.id);
@@ -258,7 +264,7 @@ export function createTasksService(
           : previous[field] !== validated[field],
       );
       if (changed.length === 0 && uploads.length === 0) return previous;
-      const task = { ...validated, updatedAt: Math.max(now(), previous.updatedAt + 1) };
+      const task = touch(previous, validated);
       return transaction(db, () => {
         if (task.projectId !== previous.projectId)
           moveSettings(task.id, previous.projectId, task.projectId);
@@ -274,23 +280,19 @@ export function createTasksService(
             ...(assigning ? { agentAssigned: true } : {}),
           });
         }
-        if (uploads.length > 0) attachments?.send(task.id, null, uploads, task.updatedAt);
+        if (uploads.length > 0) attachments?.send(task.id, null, uploads, now());
         return task;
       });
     },
     /**
-     * Replaces a model alias with the exact model that ran, so later turns stay on it. This isn't
-     * the user's edit, so the task keeps its place and age on the board.
+     * Replaces a model alias with the exact model that ran, so later turns stay on it.
      */
     recordModel(id: string, model: string) {
       const previous = tasks.get(id);
       if (!previous || previous.model === model) return;
-      commit(
-        validate({ ...previous, model, updatedAt: previous.updatedAt + 1 }),
-        "task.updated",
-        "Task model recorded",
-        { fields: ["model"] },
-      );
+      commit(touch(previous, { ...previous, model }), "task.updated", "Task model recorded", {
+        fields: ["model"],
+      });
     },
     archive(id: string): Task {
       return transaction(db, () => {

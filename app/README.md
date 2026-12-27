@@ -193,7 +193,7 @@ split, clear, or close it. ⌘D splits the focused pane to the right, ⌘⇧D sp
 down, and ⌘W closes it. Closing the last pane closes the workspace. ⌘[ and ⌘] move to the previous and next pane.
 
 Choose **Task List** from a pane menu to see a scrollable column of task cards
-across projects and statuses, most recently updated first. Select a card to open
+across projects and statuses, most recent activity first. Select a card to open
 its task details. Open workspaces and their layouts return on the next launch.
 
 Terminal, Code Diff, Git Visualizer, and Notes are bundled frontend mods. **Settings → Mods**
