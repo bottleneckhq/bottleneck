@@ -1,13 +1,6 @@
-import type { Task } from "#schema";
 import { expect, test } from "vitest";
 
-import {
-  canSaveTaskEdits,
-  formatAgo,
-  searchTasks,
-  taskPromptPreview,
-  titleFromPrompt,
-} from "./task-display";
+import { canSaveTaskEdits, formatAgo, taskPromptPreview, titleFromPrompt } from "./task-display";
 
 const now = Date.UTC(2026, 11, 17, 12);
 const minute = 60_000;
@@ -24,21 +17,6 @@ test("previews only prompt text beyond the title", () => {
   expect(taskPromptPreview({ title: "Keyboard shortcuts", body: "Keep the queue behavior." })).toBe(
     "Keep the queue behavior.",
   );
-});
-
-test("searches titles and prompts, newest activity first", () => {
-  const task = (id: string, status: Task["status"], updatedAt: number, title: string, body = "") =>
-    ({ id, status, updatedAt, createdAt: 0, title, body }) as Task;
-  const tasks = [
-    task("done", "done", 9, "Fix login"),
-    task("older", "draft", 1, "Login page"),
-    task("newer", "draft", 2, "Session bug", "Users lose their LOGIN"),
-    task("other", "working", 5, "Dark theme"),
-  ];
-  const ids = (query: string) => searchTasks(tasks, query).map(({ id }) => id);
-  expect(ids(" login ")).toEqual(["done", "newer", "older"]);
-  expect(ids("")).toEqual(["done", "other", "newer", "older"]);
-  expect(ids("missing")).toEqual([]);
 });
 
 test("formats recent task activity as a compact age", () => {

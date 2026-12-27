@@ -12,6 +12,7 @@ import {
   ADD_NOTE_CHANNEL,
   READ_JOURNAL_CHANNEL,
   SAVE_JOURNAL_CHANNEL,
+  SEARCH_TASKS_CHANNEL,
   FEEDBACK_CHANNEL,
   INVOKE_CHANNEL,
   MERGE_ANSWER_CHANNEL,
@@ -65,6 +66,7 @@ const bridge: BottleneckBridge = {
   addNote: (text) => ipcRenderer.invoke(ADD_NOTE_CHANNEL, text),
   readJournal: () => ipcRenderer.invoke(READ_JOURNAL_CHANNEL),
   saveJournal: (edit) => ipcRenderer.invoke(SAVE_JOURNAL_CHANNEL, edit),
+  searchTasks: (request) => ipcRenderer.invoke(SEARCH_TASKS_CHANNEL, request),
   browser: (request) => ipcRenderer.invoke(BROWSER_CHANNEL, request),
   onBrowserEvent: (listener) => {
     const receive = (_event: Electron.IpcRendererEvent, event: BrowserEvent) => listener(event);

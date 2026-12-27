@@ -39,14 +39,6 @@ export function compareBoardTasks(a: Task, b: Task): number {
   return b.updatedAt - a.updatedAt || b.createdAt - a.createdAt || b.id.localeCompare(a.id);
 }
 
-/** Tasks whose title or prompt contains the text, most recently updated first. Empty text matches them all. */
-export function searchTasks(tasks: readonly Task[], query: string): Task[] {
-  const text = query.trim().toLocaleLowerCase();
-  return tasks
-    .filter((task) => `${task.title}\n${task.body}`.toLocaleLowerCase().includes(text))
-    .sort(compareBoardTasks);
-}
-
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }

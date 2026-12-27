@@ -51,7 +51,16 @@ Searching lists matching projects and groups, plus the projects in those groups.
 
 Press **⌘K** on any page to search task titles and prompts in a centered dialog.
 Use **↑** and **↓** to highlight a match and **Enter** to open it. Search covers
-only the filtered project or group when the project filter is set.
+only the filtered project or group when the project filter is set. Exact text comes
+first, then tasks with every word, then tasks with some of them; titles rank above
+prompts, and word endings and small typos still match.
+
+When words aren't enough, choose **Ask Claude to find…** (or Codex) below the matches.
+A small model looks for tasks by meaning, usually in a few seconds, and its picks move
+to the top. This sends the titles of the tasks being searched, and the first 300
+characters of their prompts, to that agent's provider, only when you choose it.
+**Settings → Models → Agent search** picks the agent and model, or turns it off.
+Automatic uses your default agent when that's Claude or Codex.
 
 The journal is experimental and off by default. Turn on **Settings → Experimental →
 Enable journal**, then press **⌘J** on any page to add a thought or to-do without making a

@@ -4,7 +4,7 @@ An epic is a collection of tasks with a title and notes about the plan and goal.
 It shows how many of its tasks are done.
 
 Open a project's **Epics** section to create one. Draft new tasks in the epic, or
-use **Search existing tasks** to find tasks by title or prompt. Suggestions are
+use **Search existing tasks** to find tasks by title or prompt, best match first. Suggestions are
 limited to tasks in that project that have no epic. Removing a task from an epic
 keeps the task. Epic tasks are ordinary tasks: they run, branch, and merge like any other.
 A task must leave its epic before it can move to another project. General has no

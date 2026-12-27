@@ -22,10 +22,12 @@ import {
   PROJECT_PATHS_CHANNEL,
   READ_JOURNAL_CHANNEL,
   SAVE_JOURNAL_CHANNEL,
+  SEARCH_TASKS_CHANNEL,
   type JournalSave,
   type ResumeEstimate,
   type ResumeProvider,
   type ProjectPaths,
+  type SearchTasksRequest,
 } from "../../shared/ipc.js";
 import {
   listFilesSchema,
@@ -34,6 +36,7 @@ import {
   type FilesScope,
 } from "../../shared/files.js";
 import { canPreviewFile, isMarkdown, listFiles, readDocument, saveDocument } from "../files.js";
+import { searchAgentSchema } from "../../shared/agent-search.js";
 import type { MergeConfirmation } from "../merge-confirmation.js";
 import { submitFeedback } from "../feedback.js";
 import { resolveFileLink } from "../file-links.js";
@@ -54,6 +57,12 @@ const createBranchRequest = z.object({
   directory: z.string().min(1).optional(),
 });
 
+const searchTasksRequest = z.object({
+  agent: searchAgentSchema,
+  query: z.string().trim().min(1).max(500),
+  taskIds: z.array(uuidV7Schema),
+});
+
 export function registerIpc(
   handlers: Handlers,
   window: BrowserWindow,
@@ -65,6 +74,7 @@ export function registerIpc(
   resumeEstimate: (taskId: string, provider: ResumeProvider) => Promise<ResumeEstimate | null>,
   compactContext: (taskId: string) => Promise<void>,
   journalPath: string,
+  searchTasks: (request: SearchTasksRequest) => Promise<string[]>,
 ): void {
   const trusted = (event: IpcMainInvokeEvent) =>
     isTrustedAppSender(event.sender.id, event.senderFrame, window.webContents.id, isTrustedUrl);
@@ -196,5 +206,9 @@ export function registerIpc(
   ipcMain.handle(SAVE_JOURNAL_CHANNEL, async (event, edit: unknown): Promise<JournalSave> => {
     if (!trusted(event)) throw new Error(journalUnavailable);
     return saveJournal(journalPath, edit);
+  });
+  ipcMain.handle(SEARCH_TASKS_CHANNEL, async (event, request: unknown): Promise<string[]> => {
+    if (!trusted(event)) throw new Error("Agent search is only available in Bottleneck's window");
+    return searchTasks(searchTasksRequest.parse(request));
   });
 }

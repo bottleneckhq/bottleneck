@@ -1,4 +1,12 @@
 import { agentProviders, agentProviderSchema, type AgentProvider } from "#schema";
+import { z } from "zod";
+
+import {
+  searchAgentSchema,
+  searchProviders,
+  type SearchAgent,
+} from "../../../shared/agent-search.js";
+import { providerVisible, type AgentVisibility } from "./agent-visibility.js";
 
 type ProviderDefaults = Pick<AgentDefaults, "model" | "effortLevel">;
 
@@ -77,4 +85,28 @@ export function defaultsValue(previous: unknown, next: AgentDefaults) {
       ...rememberProvider(next),
     },
   };
+}
+
+export const agentSearchKey = "search.agent";
+/** A null provider turns agent search off. */
+const agentSearchSchema = z.union([searchAgentSchema, z.object({ provider: z.null() })]);
+export type AgentSearchChoice = z.output<typeof agentSearchSchema>;
+
+/** The saved choice, or null to choose automatically. */
+export function readAgentSearch(value: unknown): AgentSearchChoice | null {
+  return agentSearchSchema.safeParse(value).data ?? null;
+}
+
+/**
+ * The agent that searches, or null when none does. Automatic uses the default agent for new tasks,
+ * so tasks never go to a provider the user hasn't chosen. Hidden agents don't search either.
+ */
+export function searchAgent(
+  choice: AgentSearchChoice | null,
+  defaults: AgentDefaults,
+  visibility: AgentVisibility,
+): SearchAgent | null {
+  const automatic = searchProviders.find((provider) => provider === defaults.provider);
+  const agent = choice ?? (automatic ? { provider: automatic, model: null } : { provider: null });
+  return agent.provider && providerVisible(visibility, agent.provider) ? agent : null;
 }

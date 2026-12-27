@@ -1,5 +1,7 @@
 import type { Project, Task } from "#schema";
+import type { SearchAgent } from "../../../shared/agent-search";
 import {
+  Fragment,
   useEffect,
   useId,
   useMemo,
@@ -12,7 +14,20 @@ import styles from "../App.module.css";
 import { SearchIcon } from "./icons";
 import { Modal } from "./Modal";
 import { StatusBadge } from "./StatusBadge";
-import { searchTasks } from "./task-display";
+import { providerLabels, remoteErrorMessage } from "./task-display";
+import { highlightMatches, matchExcerpt, searchTasks, type TextPart } from "./task-search";
+
+/** The highlight's ID when it's on the row that asks the agent. */
+const askId = "ask";
+
+/** What the agent found for a search. It's shown only while the search text stays the same. */
+interface AgentSearch {
+  query: string;
+  status: "searching" | "done" | "failed";
+  /** Best first. */
+  ids: string[];
+  error: string;
+}
 
 /** Task search over the current page, limited to the project or group filter when one is set. */
 export function SearchDialog({
@@ -20,6 +35,7 @@ export function SearchDialog({
   projects,
   scope,
   showProjects,
+  agent,
   onSelect,
   onClose,
 }: {
@@ -29,6 +45,8 @@ export function SearchDialog({
   scope?: string | undefined;
   /** Shows each task's project, for results that can span several. */
   showProjects: boolean;
+  /** Offers to search by meaning with this agent. */
+  agent: SearchAgent | null;
   onSelect: (id: string) => void;
   onClose: () => void;
 }) {
@@ -38,27 +56,57 @@ export function SearchDialog({
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const listId = useId();
-  const matches = useMemo(() => searchTasks(tasks, query), [tasks, query]);
-  const highlighted = Math.max(
-    0,
-    matches.findIndex((task) => task.id === highlightedId),
-  );
+  const [agentSearch, setAgentSearch] = useState<AgentSearch | null>(null);
+  const request = useRef(0);
+  const text = query.trim();
+  const found = agentSearch?.query === text ? agentSearch : null;
+  const agentName = agent && providerLabels[agent.provider];
+  const wordMatches = useMemo(() => searchTasks(tasks, query), [tasks, query]);
+  const picks = (found?.ids ?? []).flatMap((id) => tasks.find((task) => task.id === id) ?? []);
+  const matches = [...picks, ...wordMatches.filter((task) => !picks.includes(task))];
+  const canAsk = Boolean(agent && text && tasks.length && (!found || found.status === "failed"));
+  const optionIds = [...matches.map((task) => task.id), ...(canAsk ? [askId] : [])];
+  const highlighted = Math.max(0, optionIds.indexOf(highlightedId ?? ""));
   const projectNames = new Map(projects.map((project) => [project.id, project.name]));
   useEffect(() => {
     list.current?.querySelector('[data-highlighted="true"]')?.scrollIntoView({ block: "nearest" });
   }, [highlighted, query]);
+
+  async function askAgent() {
+    if (!agent) return;
+    const current = ++request.current;
+    const show = (result: Partial<AgentSearch>) => {
+      if (current === request.current)
+        setAgentSearch({ query: text, status: "done", ids: [], error: "", ...result });
+    };
+    show({ status: "searching" });
+    // The agent's best match gets the highlight, unless the user moves it first.
+    setHighlightedId(null);
+    try {
+      show({
+        ids: await window.bottleneck.searchTasks({
+          agent,
+          query: text,
+          taskIds: tasks.map((task) => task.id),
+        }),
+      });
+    } catch (reason) {
+      show({ status: "failed", error: remoteErrorMessage(reason) });
+    }
+  }
 
   function navigate(event: ReactKeyboardEvent<HTMLInputElement>) {
     if (event.nativeEvent.isComposing) return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       const step = event.key === "ArrowDown" ? 1 : -1;
-      const next = matches[(highlighted + step + matches.length) % matches.length];
-      if (next) setHighlightedId(next.id);
+      const next = optionIds[(highlighted + step + optionIds.length) % optionIds.length];
+      if (next) setHighlightedId(next);
     } else if (event.key === "Enter") {
       event.preventDefault();
       const task = matches[highlighted];
       if (task) onSelect(task.id);
+      else if (canAsk) void askAgent();
     }
   }
 
@@ -79,7 +127,7 @@ export function SearchDialog({
           aria-autocomplete="list"
           aria-expanded="true"
           aria-controls={listId}
-          aria-activedescendant={matches.length > 0 ? `${listId}-${highlighted}` : undefined}
+          aria-activedescendant={optionIds.length > 0 ? `${listId}-${highlighted}` : undefined}
           placeholder={scope ? `Search tasks in ${scope}…` : "Search tasks…"}
           autoComplete="off"
           spellCheck={false}
@@ -113,8 +161,14 @@ export function SearchDialog({
             onMouseMove={() => setHighlightedId(task.id)}
             onClick={() => onSelect(task.id)}
           >
-            <span>{task.title}</span>
+            <span className={styles.searchText}>
+              <span>
+                <Highlighted parts={highlightMatches(task.title, query)} />
+              </span>
+              <Excerpt parts={matchExcerpt(task, query)} />
+            </span>
             <span className={styles.searchMeta}>
+              {index < picks.length && <span className={styles.searchPick}>{agentName}</span>}
               {showProjects && (
                 <span className={styles.searchProject}>
                   {projectNames.get(task.projectId) ?? "Project"}
@@ -124,12 +178,57 @@ export function SearchDialog({
             </span>
           </button>
         ))}
+        {matches.length === 0 && (!found || found.status === "failed") && (
+          <p className={styles.searchEmpty} role="presentation">
+            {text ? "No matching tasks" : "No tasks yet"}
+          </p>
+        )}
+        {canAsk && (
+          <button
+            id={`${listId}-${matches.length}`}
+            type="button"
+            role="option"
+            tabIndex={-1}
+            aria-selected={highlighted === matches.length}
+            data-highlighted={highlighted === matches.length}
+            className={`${styles.menuItem} ${styles.searchAsk}`}
+            onMouseDown={(event) => event.preventDefault()}
+            onMouseMove={() => setHighlightedId(askId)}
+            onClick={() => void askAgent()}
+          >
+            <span>{found ? `Ask ${agentName} again` : `Ask ${agentName} to find “${text}”`}</span>
+            <span className={styles.searchMeta}>Search by meaning</span>
+          </button>
+        )}
       </div>
-      {matches.length === 0 && (
-        <p className={styles.searchEmpty} role="status">
-          {query.trim() ? "No matching tasks" : "No tasks yet"}
-        </p>
-      )}
+      <p
+        className={styles.searchStatus}
+        role={found?.status === "failed" ? "alert" : "status"}
+        data-failed={found?.status === "failed"}
+      >
+        {found?.status === "searching" && `${agentName} is looking for likely tasks…`}
+        {found?.status === "failed" && found.error}
+        {found?.status === "done" &&
+          (picks.length === 0
+            ? `${agentName} found no likely tasks.`
+            : `${agentName} found ${picks.length} likely ${picks.length === 1 ? "task" : "tasks"}.`)}
+      </p>
     </Modal>
+  );
+}
+
+function Highlighted({ parts }: { parts: TextPart[] }) {
+  return parts.map(({ text, match }, index) =>
+    match ? <mark key={index}>{text}</mark> : <Fragment key={index}>{text}</Fragment>,
+  );
+}
+
+function Excerpt({ parts }: { parts: TextPart[] | null }) {
+  return (
+    parts && (
+      <small>
+        <Highlighted parts={parts} />
+      </small>
+    )
   );
 }

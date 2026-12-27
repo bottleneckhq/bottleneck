@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 
 import styles from "../App.module.css";
 import { StatusBadge } from "./StatusBadge";
-import { searchTasks } from "./task-display";
+import { searchTasks } from "./task-search";
 
 export function EpicTaskPicker({
   tasks,

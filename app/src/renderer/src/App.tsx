@@ -836,6 +836,7 @@ export function App() {
             projects={board.projects}
             scope={filterProject?.name ?? filterGroup?.name}
             showProjects={!filterProject}
+            agent={board.searchAgent}
             onClose={() => setModal(null)}
             onSelect={(id) => {
               setModal(null);

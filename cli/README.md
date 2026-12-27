@@ -71,8 +71,9 @@ ChatGPT before you open one of those cards.
 
 ### Search tasks
 
-`ctrl+k` lists your tasks, most recently updated first. Type part of a title or
-prompt to narrow it, choose with the arrows, and press `enter`, or click a task, to
+`ctrl+k` lists your tasks, most recently updated first. Type words from a title or
+prompt to narrow it to the best matches. Exact text comes first, then tasks with every
+word, then tasks with some of them, and word endings and small typos still match. Choose with the arrows, and press `enter`, or click a task, to
 open it. As on the board, that edits a task in To do and opens the agent for any other.
 
 It finds every finished task, including ones too old for the board to show. If you're

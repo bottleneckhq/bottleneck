@@ -1,6 +1,14 @@
 import { expect, test } from "vitest";
 
-import { defaultsValue, initialDefaults, readDefaults, selectDefaultProvider } from "./preferences";
+import { initialVisibility } from "./agent-visibility";
+import {
+  defaultsValue,
+  initialDefaults,
+  readAgentSearch,
+  readDefaults,
+  searchAgent,
+  selectDefaultProvider,
+} from "./preferences";
 
 test("keeps legacy defaults when switching away and back before saving", () => {
   const legacy = { provider: "codex", model: "saved-model", effortLevel: "high" };
@@ -75,4 +83,23 @@ test("tolerates malformed saved provider choices", () => {
     model: null,
     effortLevel: null,
   });
+});
+
+test("automatic agent search follows the default agent only when it can search", () => {
+  expect(searchAgent(null, readDefaults({ provider: "claude" }), initialVisibility)).toEqual({
+    provider: "claude",
+    model: null,
+  });
+  expect(searchAgent(null, readDefaults({ provider: "opencode" }), initialVisibility)).toBeNull();
+  expect(readAgentSearch({ provider: "grok", model: null })).toBeNull();
+});
+
+test("a saved search agent wins, but a hidden agent never searches", () => {
+  const saved = readAgentSearch({ provider: "claude", model: "claude-sonnet-5-6" });
+  expect(searchAgent(saved, initialDefaults, initialVisibility)).toEqual(saved);
+  const hidden = { ...initialVisibility, disabledProviders: ["claude" as const] };
+  expect(searchAgent(saved, initialDefaults, hidden)).toBeNull();
+  expect(
+    searchAgent(readAgentSearch({ provider: null }), initialDefaults, initialVisibility),
+  ).toBeNull();
 });

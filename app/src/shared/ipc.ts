@@ -6,6 +6,7 @@ import type {
   SaveFilesRequest,
 } from "./files.js";
 import type { ApiRequest, TaskChanges } from "#api";
+import type { SearchAgent } from "./agent-search.js";
 import type { BrowserEvent, BrowserRequest } from "./browser.js";
 import type { ModCatalog, ModSettingsRequest } from "../contract/mod/index.js";
 import type { ModPackage } from "../contract/mod/package.js";
@@ -47,6 +48,8 @@ export const ADD_NOTE_CHANNEL = "bottleneck:add-note";
 export const READ_JOURNAL_CHANNEL = "bottleneck:read-journal";
 /** Desktop-only save of the journal file as edited in a journal pane; see `saveJournal`. */
 export const SAVE_JOURNAL_CHANNEL = "bottleneck:save-journal";
+/** Desktop-only search of tasks by meaning, which runs the user's agent; see `searchTasksWithAgent`. */
+export const SEARCH_TASKS_CHANNEL = "bottleneck:search-tasks";
 /** Desktop-only control of the Browser pane's pages; see `registerBrowser`. */
 export const BROWSER_CHANNEL = "bottleneck:browser";
 /** Main-process notification of a Browser page's state, focus, or a shell shortcut. */
@@ -188,6 +191,13 @@ export interface CreateBranchRequest {
   directory?: string;
 }
 
+export interface SearchTasksRequest {
+  agent: SearchAgent;
+  query: string;
+  /** The tasks to search, such as those in the filtered project. */
+  taskIds: string[];
+}
+
 /** What the preload exposes as `window.bottleneck`. */
 export interface BottleneckBridge {
   invoke(request: ApiRequest): Promise<InvokeResult>;
@@ -213,6 +223,8 @@ export interface BottleneckBridge {
   /** The journal's text with the newest notes first, which is empty until the first note. */
   readJournal(): Promise<string>;
   saveJournal(edit: JournalEdit): Promise<JournalSave>;
+  /** Asks the agent which tasks the query means. Returns their IDs, best first. */
+  searchTasks(request: SearchTasksRequest): Promise<string[]>;
   /** Controls a Browser pane's page. Results depend on the action; see `registerBrowser`. */
   browser(request: BrowserRequest): Promise<unknown>;
   onBrowserEvent(listener: (event: BrowserEvent) => void): () => void;

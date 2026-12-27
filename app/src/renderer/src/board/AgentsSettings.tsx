@@ -3,6 +3,7 @@ import { useId, useState } from "react";
 
 import styles from "../App.module.css";
 import { permissionModes } from "../../../shared/permission-modes";
+import { AgentSearchSetting } from "./AgentSearchSetting";
 import { hiddenModes, providerVisible, type AgentVisibility } from "./agent-visibility";
 import { ChevronIcon } from "./icons";
 import { errorMessage, providerLabels } from "./task-display";
@@ -41,6 +42,7 @@ export function AgentsSettings({ board }: { board: BoardState }) {
           />
         ))}
       </div>
+      <AgentSearchSetting board={board} onError={(reason) => setError(errorMessage(reason))} />
     </div>
   );
 }

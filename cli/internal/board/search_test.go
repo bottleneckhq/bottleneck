@@ -55,9 +55,9 @@ func TestSearch(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Titles and prompts match, and so do finished tasks the board leaves out.
+	// Titles match before prompts, and so do finished tasks the board leaves out.
 	press(m, "ctrl+k", "login")
-	if got := found(m); !slices.Equal(got, []string{"Fix the footer", "Ancient login work"}) {
+	if got := found(m); !slices.Equal(got, []string{"Ancient login work", "Fix the footer"}) {
 		t.Fatalf("found %q", got)
 	}
 	if view := ansi.Strip(m.View()); !strings.Contains(view, "Marketing site  To do") || !strings.Contains(view, "app  Done") {
@@ -70,7 +70,7 @@ func TestSearch(t *testing.T) {
 	if err := m.load(); err != nil {
 		t.Fatal(err)
 	}
-	if list, pick := m.search.matches(); len(list) != 3 || list[pick].ID != old.ID {
+	if list, pick := m.search.matches(); len(list) != 3 || list[pick].ID != footer.ID {
 		t.Errorf("highlighted %d of %q", pick, found(m))
 	}
 

@@ -43,19 +43,10 @@ func (m *model) loadSearch() error {
 	return nil
 }
 
-// matches follows the desktop app: tasks whose title or prompt contains the
-// text, most recently updated first. Empty text matches them all.
+// matches returns the tasks that fit the text, best first, and which is highlighted.
 func (f *taskSearch) matches() (list []store.Task, pick int) {
-	text := strings.ToLower(strings.TrimSpace(f.input.Value()))
-	for _, t := range f.tasks {
-		if strings.Contains(strings.ToLower(t.Title+"\n"+t.Body), text) {
-			if t.ID == f.pick {
-				pick = len(list)
-			}
-			list = append(list, t)
-		}
-	}
-	return list, pick
+	list = rankTasks(f.tasks, f.input.Value())
+	return list, max(slices.IndexFunc(list, func(t store.Task) bool { return t.ID == f.pick }), 0)
 }
 
 func (m *model) searchKey(key tea.KeyMsg) tea.Cmd {

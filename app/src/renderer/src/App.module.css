@@ -2480,6 +2480,8 @@ button kbd {
 .searchResults {
   flex: 1;
   padding: 8px;
+  /* Keeps the highlighted task above the row that asks the agent. */
+  scroll-padding: 8px 0 40px;
 }
 
 .searchMeta {
@@ -2498,8 +2500,64 @@ button kbd {
   white-space: nowrap;
 }
 
+.searchText {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.searchText > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.searchText small {
+  color: var(--text-faint);
+  font-size: 11px;
+}
+
+.searchText mark {
+  background: transparent;
+  color: var(--accent);
+}
+
+.searchPick {
+  color: var(--accent);
+  font-size: 11px;
+}
+
+/* Stays in view below a long list. */
+.searchAsk {
+  position: sticky;
+  bottom: -8px;
+  margin-top: auto;
+  background: var(--overlay);
+}
+
+.searchAsk .searchMeta {
+  color: var(--text-faint);
+  font-size: 11px;
+}
+
+.searchStatus {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 8px 16px;
+  border-top: 1px solid var(--border);
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.searchStatus:empty {
+  display: none;
+}
+
+.searchStatus[data-failed="true"] {
+  color: var(--danger);
+}
+
 .searchEmpty {
-  flex: 1;
   margin: 0;
   padding: 24px;
   color: var(--text-faint);
@@ -3115,6 +3173,11 @@ button kbd {
 .limitField input[type="number"] {
   flex: none;
   width: 72px;
+}
+
+.agentSearchSelect {
+  flex: none;
+  width: 250px;
 }
 
 .folderField {

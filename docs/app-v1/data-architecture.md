@@ -221,6 +221,17 @@ attachments in place. Any reply queued in the meantime waits for the provider
 to close. Activity shows a temporary "Context compacting…" row while it runs.
 Success appears in activity after the provider confirms compaction.
 
+Task search ranks titles and prompts in the renderer (`task-search.ts`), and the CLI
+has the same ranking in `match.go`; change both together. Neither searches replies or
+agent messages. Agent search uses desktop IPC, which mods can't call. The shell sends the
+agent, the search, and the IDs in scope, and main reads the tasks and runs Claude or Codex once in an
+empty temporary folder with tools, MCP servers, hooks, and session saving off. The prompt
+holds up to 200,000 characters of titles and prompt openings. Large boards get shorter
+openings, then lose the tasks with the oldest activity. Nothing is stored, so these
+requests don't appear in the app's usage. The app setting `search.agent` holds
+`{ provider, model }`, read by the renderer: a null provider turns agent search off, a null model uses the
+provider's smallest, and no value follows the default agent. Hidden agents never search.
+
 `events.list` defaults to ascending UUIDv7 order, with exclusive `afterId` and
 `beforeId` bounds, optional descending order, and a 1–500 limit (default 100).
 The activity views load the latest page descending, fetch older pages on

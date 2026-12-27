@@ -614,6 +614,7 @@ export function Workspace({
           tasks={board.tasks.filter((task) => !task.epic)}
           projects={board.projects}
           showProjects
+          agent={board.searchAgent}
           onClose={() => setPickingTask(null)}
           onSelect={(id) => {
             setPickingTask(null);

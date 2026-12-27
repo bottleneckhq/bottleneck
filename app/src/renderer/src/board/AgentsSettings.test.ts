@@ -26,6 +26,7 @@ vi.mock("./use-agent-catalog", () => ({
     error: provider === "claude" ? "" : "Model discovery unavailable",
     refresh: vi.fn(),
   }),
+  useCachedAgentCatalog: () => undefined,
 }));
 
 const board = {

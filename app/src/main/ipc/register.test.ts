@@ -21,6 +21,8 @@ import {
   PROJECT_PATHS_CHANNEL,
   READ_JOURNAL_CHANNEL,
   SAVE_JOURNAL_CHANNEL,
+  SEARCH_TASKS_CHANNEL,
+  type SearchTasksRequest,
 } from "../../shared/ipc.js";
 import { uuidv7, type Task } from "#schema";
 
@@ -47,6 +49,7 @@ const merges = { answer: vi.fn(), cancel: vi.fn() };
 const estimateResume = vi.fn(async (_taskId: string) => null);
 const compactContext = vi.fn(async (_taskId: string) => {});
 const createBranch = vi.fn();
+const searchTasks = vi.fn(async (_request: SearchTasksRequest) => [taskId]);
 const event = {
   sender: { id: 7 },
   senderFrame: { parent: null, url },
@@ -81,6 +84,7 @@ beforeEach(() => {
     estimateResume,
     compactContext,
     join(root, "journal.md"),
+    searchTasks,
   );
 });
 
@@ -122,6 +126,7 @@ test("opens a native folder dialog attached to the app window and returns the se
     ADD_NOTE_CHANNEL,
     READ_JOURNAL_CHANNEL,
     SAVE_JOURNAL_CHANNEL,
+    SEARCH_TASKS_CHANNEL,
   ]);
 });
 
@@ -293,6 +298,21 @@ test("only the app's own page can use the journal, not a mod's frame", async () 
     saved: true,
     text: "Edited\n",
   });
+});
+
+test("searches with the agent only for the app's own window and valid requests", async () => {
+  const agent = { provider: "claude", model: null };
+  const request = { agent, query: " popup size ", taskIds: [taskId] };
+  const search = handler<string[]>(SEARCH_TASKS_CHANNEL);
+  await expect(
+    search({ ...event, sender: { id: 8 } } as IpcMainInvokeEvent, request),
+  ).rejects.toThrow("only available");
+  await expect(search(event, { ...request, query: " " })).rejects.toThrow();
+  await expect(search(event, { ...request, taskIds: ["../x"] })).rejects.toThrow();
+  await expect(search(event, { ...request, agent: { provider: "grok" } })).rejects.toThrow();
+  expect(searchTasks).not.toHaveBeenCalled();
+  await expect(search(event, request)).resolves.toEqual([taskId]);
+  expect(searchTasks).toHaveBeenCalledWith({ agent, query: "popup size", taskIds: [taskId] });
 });
 
 test("losing the page cancels an open merge question", () => {

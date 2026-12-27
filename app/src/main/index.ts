@@ -27,6 +27,7 @@ import { createMergeConfirmation } from "./merge-confirmation.js";
 import { createTaskNotifier } from "./notifications.js";
 import { createMainWindow } from "./window.js";
 import { registerAppMenu } from "./app-menu.js";
+import { searchTasksWithAgent } from "./agents/agent-search.js";
 import { discoverClaude, modelDiscovery } from "./agents/catalog.js";
 import { codexSessionAdapter } from "./agents/codex-session.js";
 import { claudeAdapter } from "./agents/claude.js";
@@ -371,6 +372,7 @@ async function start(): Promise<void> {
         });
       });
     }
+    let agentSearch: AbortController | null = null;
     registerIpc(
       handlers,
       window,
@@ -411,6 +413,18 @@ async function start(): Promise<void> {
       },
       taskDispatcher.compact,
       instructionPaths.journal,
+      ({ agent, query, taskIds }) => {
+        // Only the newest search has anyone waiting for it.
+        agentSearch?.abort();
+        agentSearch = new AbortController();
+        const wanted = new Set(taskIds);
+        return searchTasksWithAgent(
+          agent,
+          query,
+          tasks.list().filter((task) => wanted.has(task.id)),
+          { executable: executablePath(agent.provider), signal: agentSearch.signal },
+        );
+      },
     );
     const bundledRoot = join(here, "../mods");
     await registerMods({

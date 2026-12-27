@@ -15,11 +15,15 @@ import { useActivityPreviews } from "./use-activity-previews";
 import { useWorkspaceCards } from "./use-workspaces";
 import { mergesWhenDone, discardWarning, discardsWork } from "./workspace-display";
 import {
+  agentSearchKey,
   defaultsKey,
   defaultsValue,
   initialDefaults,
+  readAgentSearch,
   readDefaults,
+  searchAgent,
   type AgentDefaults,
+  type AgentSearchChoice,
 } from "./preferences";
 import {
   projectGroupsSetting,
@@ -45,6 +49,8 @@ const terminalIndicatorSetting = {
 const mergeStatusSetting = { scope: "app", projectId: null, key: "ui.showMergeStatus" } as const;
 
 const journalSetting = { scope: "app", projectId: null, key: "ui.enableJournal" } as const;
+
+const agentSearchSetting = { scope: "app", projectId: null, key: agentSearchKey } as const;
 
 export function useBoard() {
   const [projects, setProjects] = useState<Project[]>([]);
@@ -72,6 +78,7 @@ export function useBoard() {
   const [showTerminalIndicators, setShowTerminalIndicators] = useState(false);
   const [showMergeStatus, setShowMergeStatus] = useState(false);
   const [journalEnabled, setJournalEnabled] = useState(false);
+  const [agentSearch, setAgentSearch] = useState<AgentSearchChoice | null>(null);
   const { cardWorkspaces, watch: watchWorkspace } = useWorkspaceCards(tasks, showMergeStatus);
   /** Raw `agent.lastPermissionModes` value; read it with `lastPermissionMode`. */
   const [lastModes, setLastModes] = useState<unknown>(null);
@@ -96,6 +103,7 @@ export function useBoard() {
         mergeStatusResult,
         journalResult,
         groupsResult,
+        agentSearchResult,
       ] = await Promise.all([
         api.call("projects.list", {}),
         api.call("tasks.list", {}),
@@ -108,6 +116,7 @@ export function useBoard() {
         api.call("settings.get", mergeStatusSetting),
         api.call("settings.get", journalSetting),
         api.call("settings.get", projectGroupsSetting),
+        api.call("settings.get", agentSearchSetting),
       ]);
       if (!mounted.current || generation !== request.current) return;
       setProjects(projectResult.projects);
@@ -123,6 +132,7 @@ export function useBoard() {
       setShowTerminalIndicators(terminalIndicatorResult.setting?.value === true);
       setShowMergeStatus(mergeStatusResult.setting?.value === true);
       setJournalEnabled(journalResult.setting?.value === true);
+      setAgentSearch(readAgentSearch(agentSearchResult.setting?.value));
       setError(null);
     } catch (reason) {
       if (mounted.current && generation === request.current) setError(errorMessage(reason));
@@ -199,6 +209,9 @@ export function useBoard() {
     showTerminalIndicators,
     showMergeStatus,
     journalEnabled,
+    agentSearch,
+    /** The agent the search dialog offers, or null when agent search is off. */
+    searchAgent: searchAgent(agentSearch, defaults, visibility),
     defaults,
     visibility,
     lastModes,
@@ -269,6 +282,12 @@ export function useBoard() {
       await mutate(
         () => api.call("settings.update", { ...journalSetting, value }),
         ({ setting }) => setJournalEnabled(setting.value === true),
+      );
+    },
+    saveAgentSearch: async (value: AgentSearchChoice | null) => {
+      await mutate(
+        () => api.call("settings.update", { ...agentSearchSetting, value }),
+        ({ setting }) => setAgentSearch(readAgentSearch(setting.value)),
       );
     },
     saveVisibility: async (next: AgentVisibility) => {
