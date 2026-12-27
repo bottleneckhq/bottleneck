@@ -220,9 +220,9 @@ lines can't be expanded. Refreshing or loading older commits keeps the selection
 history. The graph and controls follow the active Bottleneck theme.
 
 The mod uses the existing terminal permission to run a read-only `git log --all`
-in a short-lived project shell on macOS and Linux. Leaving the pane cancels the
-read and releases its session. If the initial load was interrupted, it restarts
-when the pane is shown again. Use **Refresh** to reread history already loaded.
+in a short-lived project shell on macOS and Linux. Hiding the pane cancels the
+read and releases its session. Returning to the pane automatically reloads the
+latest page of history for the selected project, just like **Refresh**.
 
 ## Files
 

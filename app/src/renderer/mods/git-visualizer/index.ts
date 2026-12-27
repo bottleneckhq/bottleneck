@@ -59,7 +59,6 @@ let commits: Commit[] = [];
 let hasMore = false;
 let catalogLoading = false;
 let catalogLoaded = false;
-let initialHistoryPending = false;
 let active: AbortController | null = null;
 let diffRequest = 0;
 let selection = noSelection;
@@ -232,7 +231,6 @@ async function loadProjects() {
     project.value =
       available.find(({ id }) => id === taskProject)?.id ??
       (available.length === 1 ? available[0]!.id : "");
-    initialHistoryPending = Boolean(project.value);
     catalogLoaded = true;
     showNotice(
       !supported
@@ -280,7 +278,6 @@ async function loadHistory(append: boolean) {
   } finally {
     if (active === request) {
       active = null;
-      initialHistoryPending = false;
       controls();
     }
   }
@@ -300,7 +297,6 @@ project.addEventListener("change", () => {
   hasMore = false;
   selection = noSelection;
   body.replaceChildren();
-  initialHistoryPending = Boolean(project.value);
   if (supported) showNotice("");
   controls();
   void loadHistory(false);
@@ -310,9 +306,7 @@ older.addEventListener("click", () => void loadHistory(true));
 controls();
 sdk.onVisibilityChange((visible) => {
   if (visible) {
-    void loadProjects().then(() => {
-      if (initialHistoryPending) void loadHistory(false);
-    });
+    void loadProjects().then(() => loadHistory(false));
   } else {
     cancelLoad();
     controls();
