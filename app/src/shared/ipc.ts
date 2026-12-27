@@ -208,9 +208,9 @@ export interface BottleneckBridge {
   /** Approves a merge, or cancels it with null. */
   answerMerge(id: number, answer: MergeAnswer | null): Promise<void>;
   submitFeedback(feedback: Feedback): Promise<void>;
-  /** Adds a note to the end of the journal. */
+  /** Adds a note to the top of the journal. */
   addNote(text: string): Promise<void>;
-  /** The journal's text, which is empty until the first note. */
+  /** The journal's text with the newest notes first, which is empty until the first note. */
   readJournal(): Promise<string>;
   saveJournal(edit: JournalEdit): Promise<JournalSave>;
   /** Controls a Browser pane's page. Results depend on the action; see `registerBrowser`. */

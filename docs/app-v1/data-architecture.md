@@ -41,7 +41,7 @@ ID was typed in a terminal during that turn, and is never sent again as a reply.
 | Other device paths    | Local `artifact_device_local` and `cli_executable_device_local` rows for absolute worktree and CLI paths                                                                             |
 | Device-local metadata | Local `meta` table: persistent device ID, remembered run PIDs (`execution.process.<runId>`), CLI theme settings (`cli.themes`), and the CLI composer's unsent draft (`cli.composer`) |
 | Change log            | Local outbox entries identifying changed entities; no uploader, merge engine, or replay protocol yet                                                                                 |
-| Journal               | Local `~/.bottleneck/app/journal.md`, not in SQLite; the app appends notes and saves edits from the journal pane, and the user and General's agents edit it                                                           |
+| Journal               | Local `~/.bottleneck/app/journal.md`, not in SQLite; the app adds notes at the top and saves edits from the journal pane, and the user and General's agents edit it                                                           |
 | Mod code              | Manifest, browser JavaScript, and optional CSS files in personal mod folders; bundled assets ship with the app                                                                       |
 | Provider sessions     | Provider-managed local files, referenced by run session IDs; not copied by storing the run                                                                                           |
 

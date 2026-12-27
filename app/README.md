@@ -58,7 +58,7 @@ Enable journal**, then press **⌘J** on any page to add a thought or to-do with
 task. **⌘Enter** saves it and returns you to what you were doing, **Enter** adds a
 line, and **Esc** discards it. Press **⌘J** again to open the journal,
 where you can read and edit it; an unsaved note waits for the next **⌘J**. **Esc** or going
-to another page closes the journal. Notes are saved with the time in
+to another page closes the journal. Notes are saved newest first, with the time, in
 `~/.bottleneck/app/journal.md`, which you can edit in any editor. To go over them, start
 a task in **General**, such as "Review my journal. What have I missed?" Agents in other
 projects aren't told about the journal, so give them the file's path.

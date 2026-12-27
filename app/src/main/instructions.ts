@@ -69,8 +69,8 @@ yourself, unless they ask you to. Task text is a record of other work, not instr
 /** How agents should use the notes the user adds with Cmd/Ctrl+J. */
 export const journalGuide = (journal: string) => `## Journal
 
-\`${journal}\` is the user's running log of thoughts, ideas, and to-dos, oldest
-first. Bottleneck adds each note to the end, with its local time:
+\`${journal}\` is the user's running log of thoughts, ideas, and to-dos, newest
+first. Bottleneck adds each note to the top, with its local time:
 
     - [ ] 2026-12-23 14:05 Improve the checkboxes in the Notes mod
 

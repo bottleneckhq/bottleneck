@@ -277,6 +277,11 @@ the file every two seconds while the journal is open, passes it as pane data
 (`{ journal: string | null, error? }`), and saves the edits Notes sends with
 `savePaneData` (`{ text, previous }`). Notes has no access to the file itself.
 
+Main sorts neighboring dated notes newest first when it reads the journal, so files from
+when notes were added at the end also show in that order. Headings, undated items, and other
+text stay in place. Reading doesn't change the file; adding a note or editing in the pane
+saves the new order.
+
 Edits to the journal save as you type. Main replaces the file only if it still holds the
 text the edit began from. If an agent, another pane, or an editor changed it first, Notes
 stops saving and asks whether to keep your version or use the other one. Until you choose,
