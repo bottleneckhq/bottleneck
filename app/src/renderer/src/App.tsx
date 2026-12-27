@@ -68,9 +68,13 @@ import { Workspace, type WorkspaceHandle } from "./workspace/Workspace";
 import { browserContent, tabLayoutSetting, taskLayoutSetting } from "./workspace/layout";
 import { TabNameInput } from "./workspace/TabNameInput";
 import { tabName, useWorkspaceTabs } from "./workspace/use-workspace-tabs";
+import { ToastHost } from "./toasts/ToastHost";
+import { batchToast, statusOutcome, type TaskOutcome } from "./toasts/task-toasts";
+import { ToastPublisher, useToasts } from "./toasts/use-toasts";
 
 export function App() {
-  const board = useBoard();
+  const { toasts, announcement, publish, dismiss } = useToasts();
+  const board = useBoard(publish);
   const [agentOpen, setAgentOpen] = useState(false);
   const conversation = useConversation(agentOpen);
   const theme = useTheme();
@@ -407,13 +411,14 @@ export function App() {
   function openProjectPage(id: string, epicId?: string) {
     if (projectPage?.id === id && !selectedId && !epicId) {
       closeDetail();
-      return;
+      return true;
     }
-    if (dirty && !window.confirm("Discard unsaved changes?")) return;
+    if (dirty && !window.confirm("Discard unsaved changes?")) return false;
     setSelectedId(null);
     setProjectPageId(id);
     setEpicPageId(epicId);
     setView("board");
+    return true;
   }
   function openBoardTask(taskId: string) {
     const id = `workspace:${taskId}`;
@@ -424,21 +429,21 @@ export function App() {
   }
   function selectTask(id: string) {
     const task = board.tasks.find((item) => item.id === id);
-    if (task?.epic) {
-      openProjectPage(task.projectId, id);
-      return;
-    }
-    if (id !== selectedId && dirty && !window.confirm("Discard unsaved changes?")) return;
+    if (task?.epic) return openProjectPage(task.projectId, id);
+    if (id !== selectedId && dirty && !window.confirm("Discard unsaved changes?")) return false;
     if (journalOpen) closeJournal();
     setSelectedId(id);
+    return true;
   }
   function openTaskReference(id: string) {
-    if (board.tasks.some((task) => task.id === id)) selectTask(id);
-    else board.setError("This task is unavailable on this device.");
+    if (board.tasks.some((task) => task.id === id)) return selectTask(id);
+    board.setError("This task is unavailable on this device.");
+    return false;
   }
   async function moveTasks(tasks: Task[], status: TaskStatus) {
     setMovingCards(true);
     const failures: string[] = [];
+    const outcomes: TaskOutcome[] = [];
     try {
       // The board writes one task at a time and can prompt before finishing worktree tasks.
       for (const task of tasks) {
@@ -448,16 +453,21 @@ export function App() {
             throw new Error("Save your changes before queuing this task.");
           // A worktree task merges first and stays in review to verify. Moving it again finishes it.
           if (status === "done" && (await board.shouldMerge(task))) {
-            const { phase } = await board.mergeTask(task);
+            const { phase } =
+              tasks.length > 1
+                ? await board.mergeTask(task, (outcome) => outcomes.push(outcome))
+                : await board.mergeTask(task);
             if (phase !== "merged") continue;
           } else {
             if (status === "done" && !(await board.confirmDone(task, tasks.length > 1))) continue;
-            await board.updateTask({
+            const saved = await board.updateTask({
               id,
               status,
               needsInputReason:
                 status === "needs_input" ? (task.needsInputReason ?? "question") : null,
             });
+            const outcome = statusOutcome(task, saved);
+            if (outcome) outcomes.push(outcome);
           }
           if (status === "done") setSelectedId((current) => (current === id ? null : current));
         } catch (reason) {
@@ -465,6 +475,8 @@ export function App() {
           failures.push(tasks.length > 1 ? `${task.title}: ${message}` : message);
         }
       }
+      const notice = batchToast(outcomes);
+      if (notice) publish(notice);
       if (failures.length > 0) board.setError(failures.join("\n"));
     } finally {
       setMovingCards(false);
@@ -611,6 +623,12 @@ export function App() {
             </button>
           </div>
         </header>
+        <ToastHost
+          toasts={toasts}
+          announcement={announcement}
+          onDismiss={dismiss}
+          onOpenTask={openTaskReference}
+        />
         {board.error && (
           <div className={styles.errorBanner} role="alert">
             <span>{board.error}</span>
@@ -906,7 +924,9 @@ export function App() {
   );
   return (
     <TaskReferenceNavigation value={openTaskReference}>
-      <TaskIdMenu onError={board.setError}>{shell}</TaskIdMenu>
+      <ToastPublisher value={publish}>
+        <TaskIdMenu onError={board.setError}>{shell}</TaskIdMenu>
+      </ToastPublisher>
     </TaskReferenceNavigation>
   );
 }
