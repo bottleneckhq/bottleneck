@@ -167,8 +167,9 @@ your browser, file links open in their default app, and raw HTML shows as
 text. Before its first run, a draft shows a prompt editor with **Save draft**
 (Cmd/Ctrl+S) and **Queue** (Cmd/Ctrl+Enter), matching New task. **Save draft**
 saves the edits and closes task detail. **Task actions → Mark done** also
-completes a draft. Open **Task actions → Edit task** to change
-the title or prompt of an inactive task. Before its first run, you can also
+completes a draft. Once a task has started, click its title to rename it, in any
+status. Enter or clicking elsewhere saves the new title, and Esc cancels. Open
+**Task actions → Edit task** to change the title or prompt of an inactive task. Before its first run, you can also
 choose a different **Project** there and click **Save changes**. Agent settings
 open from the compact selector. Unsaved edits are preserved during polling.
 

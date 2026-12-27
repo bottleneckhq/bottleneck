@@ -138,6 +138,15 @@ describe("task workspace", () => {
     expect(html).not.toContain("Done <kbd>");
   });
 
+  it.each(["queued", "working", "needs_input", "pending_approval", "done"] as const)(
+    "offers to rename the task from its title in %s",
+    (status) => {
+      expect(render(status)).toMatch(
+        /<h2[^>]*><button[^>]*title="Click to rename"[^>]*>A title independent of the prompt<\/button><\/h2>/,
+      );
+    },
+  );
+
   it("renders prompt content as text, including agent-supplied HTML", () => {
     const html = render("pending_approval", { body: '<img src=x onerror="alert(1)">' });
     expect(html).toContain("&lt;img");

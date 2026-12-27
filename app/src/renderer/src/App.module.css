@@ -1484,6 +1484,19 @@ button kbd {
   font-weight: var(--title-weight);
   overflow-wrap: anywhere;
 }
+/* The negative margin keeps the title aligned with the content below it. */
+.detailTitleButton {
+  display: block;
+  max-width: calc(100% + 12px);
+  margin: -3px -6px;
+  padding: 3px 6px;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: text;
+}
 .detailMenu {
   position: relative;
   min-width: 0;
