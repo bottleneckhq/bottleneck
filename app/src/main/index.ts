@@ -9,6 +9,7 @@ import { copyDataFolder, databaseFile } from "./db/data-folder.js";
 import { migrate } from "./db/migrate.js";
 import { migrations } from "./db/migrations/index.js";
 import { createHandlers } from "./handlers.js";
+import { createUsageHistory } from "./usage/history.js";
 import { createModelPrices } from "./usage/prices.js";
 import { createUsageReports, sessionTasks } from "./usage/report.js";
 import { registerIpc } from "./ipc/register.js";
@@ -221,6 +222,15 @@ async function start(): Promise<void> {
 
   const projects = createProjectsService(db, deviceId);
   const merges = createMergeConfirmation();
+  const usageReports = createUsageReports(
+    createModelPrices(join(userData, "model-prices.json")),
+    () =>
+      sessionTasks(
+        execution.runs.list(),
+        tasks.list({}).filter((task) => !task.conversation),
+      ),
+    createUsageHistory(db, deviceId),
+  );
   const handlers = createHandlers({
     appVersion: app.getVersion(),
     discoverModels: (provider) => modelDiscovery[provider](executablePath(provider)),
@@ -235,12 +245,7 @@ async function start(): Promise<void> {
     workspaces,
     epics: createEpicsService(tasks),
     conversations: createConversationsService(db, tasks, replies),
-    usageReports: createUsageReports(createModelPrices(join(userData, "model-prices.json")), () =>
-      sessionTasks(
-        execution.runs.list(),
-        tasks.list({}).filter((task) => !task.conversation),
-      ),
-    ),
+    usageReports,
     async confirmMerge(details) {
       const window = BrowserWindow.getAllWindows()[0];
       if (!window || window.isDestroyed() || !window.isVisible()) return null;
@@ -454,6 +459,14 @@ async function start(): Promise<void> {
   // A failed window load exits the app, so agents must not be running before this point.
   dispatching = true;
   taskDispatcher.start();
+  const saveUsage = () => {
+    // Quitting closes the database.
+    if (database)
+      usageReports.save().catch((error) => console.error("Could not save usage", error));
+  };
+  // Not while the app is still starting. Claude Code deletes logs after 30 days by default.
+  setTimeout(saveUsage, 30_000);
+  setInterval(saveUsage, 6 * 60 * 60 * 1000);
 }
 
 // One process owns this device's database and dispatcher.

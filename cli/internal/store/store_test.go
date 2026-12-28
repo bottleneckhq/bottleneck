@@ -133,7 +133,7 @@ func TestNewerDatabases(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := s.DeviceID
-	if _, err := s.db.Exec("INSERT INTO schema_migrations VALUES (8, 'future', 'x', 1)"); err != nil {
+	if _, err := s.db.Exec("INSERT INTO schema_migrations VALUES (9, 'future', 'x', 1)"); err != nil {
 		t.Fatal(err)
 	}
 	s.Close()
@@ -143,7 +143,7 @@ func TestNewerDatabases(t *testing.T) {
 	if s.DeviceID != id {
 		t.Error("the device ID changed")
 	}
-	s.SetMeta(minMigrationKey, "8")
+	s.SetMeta(minMigrationKey, "9")
 	s.Close()
 	if s, err = OpenPath(path); err == nil {
 		s.Close()

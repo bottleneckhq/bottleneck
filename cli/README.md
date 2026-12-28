@@ -174,8 +174,8 @@ hidden in the desktop app are left out.
 with a breakdown by model. Press `←` and `→` to change the range. The totals include
 sessions started outside Bottleneck, and follow the same rules as the desktop app's.
 They come from the logs Claude Code, Codex, and OpenCode keep on this computer, which
-Bottleneck only reads, so history an agent has deleted is missing. The logs are read
-each time you open Usage.
+Bottleneck only reads, so history an agent has deleted is missing. The desktop app saves
+its totals and can show more. The logs are read each time you open Usage.
 
 ### Merging
 

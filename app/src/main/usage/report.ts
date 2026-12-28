@@ -2,6 +2,7 @@ import type { operations } from "#api";
 import type { AgentProvider, Run, Task } from "#schema";
 import type { z } from "zod";
 
+import type { HourUsage, UsageHistory } from "./history.js";
 import type { ModelPrices, Price, Rates } from "./prices.js";
 import { createSessionReader, type SessionUsage, type UsageEntry } from "./sessions.js";
 
@@ -9,7 +10,7 @@ type UsageReport = z.infer<(typeof operations)["usage.report"]["output"]>;
 type UsageRange = UsageReport["range"];
 type Cost = NonNullable<UsageReport["usage"][number]["cost"]>;
 
-const rangeDays = { "7d": 7, "30d": 30, "90d": 90 };
+const rangeDays = { "7d": 7, "30d": 30, "90d": 90, "1y": 365 };
 
 /** The start of each hour or local day in the range, ending with the current one. */
 export function usagePeriods(range: UsageRange, now: number): number[] {
@@ -26,6 +27,14 @@ export function usagePeriods(range: UsageRange, now: number): number[] {
     start.setDate(start.getDate() - back);
     return start.getTime();
   });
+}
+
+/** The last period starting by `at`, or undefined before the first. `periods` are oldest first. */
+function periodOf(periods: readonly number[], at: number): number | undefined {
+  // From the newest, where most of the use is.
+  for (let index = periods.length - 1; index >= 0; index--)
+    if (periods[index]! <= at) return periods[index];
+  return undefined;
 }
 
 /** What one response would cost at API prices. */
@@ -64,64 +73,101 @@ export function sessionTasks(
   );
 }
 
+const hourStart = (at: number) => new Date(at).setMinutes(0, 0, 0);
+
+/** Totals responses by hour, session, and model, with what each would cost. */
+export function hourlyUsage(
+  entries: readonly UsageEntry[],
+  findPrice: (vendor: string, model: string) => Price | null,
+): HourUsage[] {
+  const hours = new Map<string, HourUsage>();
+  for (const entry of entries) {
+    const { provider, session, vendor, model } = entry;
+    const { input, cacheRead, cacheWrite, output } = entry;
+    if (input + cacheRead + cacheWrite + output === 0) continue;
+    const hour = hourStart(entry.at);
+    const price = findPrice(vendor, model);
+    addUsage(hours, [hour, provider, session, vendor, model].join("\n"), {
+      hour,
+      provider,
+      session,
+      vendor,
+      model,
+      tokens: { input, cacheRead, cacheWrite, output },
+      cost: price && entryCost(entry, price),
+    });
+  }
+  return [...hours.values()];
+}
+
+/** Adds usage to the total under a key. Usage without a known price has no part in the cost. */
+function addUsage<T extends Pick<HourUsage, "tokens" | "cost">>(
+  totals: Map<string, T>,
+  key: string,
+  usage: T,
+): void {
+  const total = totals.get(key);
+  if (!total) {
+    totals.set(key, {
+      ...usage,
+      tokens: { ...usage.tokens },
+      cost: usage.cost && { ...usage.cost },
+    });
+    return;
+  }
+  const { tokens, cost } = usage;
+  total.tokens.input += tokens.input;
+  total.tokens.cacheRead += tokens.cacheRead;
+  total.tokens.cacheWrite += tokens.cacheWrite;
+  total.tokens.output += tokens.output;
+  if (total.cost && cost) {
+    total.cost.input += cost.input;
+    total.cost.cacheRead += cost.cacheRead;
+    total.cost.cacheWrite += cost.cacheWrite;
+    total.cost.output += cost.output;
+    total.cost.cacheSavings += cost.cacheSavings;
+  }
+}
+
 export interface UsageReports {
   report: (input: { range: UsageRange }) => Promise<UsageReport>;
+  /** Saves what agents have logged since the last time, before they delete it. */
+  save: () => Promise<void>;
 }
 
 export function createUsageReports(
   prices: ModelPrices,
   readTasks: () => Map<string, string>,
+  history: UsageHistory,
   readSessions: (since: number) => Promise<SessionUsage> = createSessionReader(),
   now: () => number = Date.now,
 ): UsageReports {
+  /** Usage from the logs and from what was saved. `since` must start an hour. */
+  async function load(since: number) {
+    const [{ entries, unreadable }, lookup] = await Promise.all([
+      readSessions(since),
+      prices.get(),
+    ]);
+    return { ...history.merge(hourlyUsage(entries, lookup.find), since), unreadable, lookup };
+  }
+
   return {
     async report({ range }) {
       const checkedAt = now();
       const periods = usagePeriods(range, checkedAt);
-      const [{ entries, unreadable }, lookup] = await Promise.all([
-        readSessions(periods[0]!),
-        prices.get(),
-      ]);
+      const { rows, unreadable, lookup } = await load(periods[0]!);
       const tasks = readTasks();
       const sessions = new Map<AgentProvider, Set<string>>();
       const usage = new Map<string, UsageReport["usage"][number]>();
-      for (const entry of entries) {
-        const { provider, model } = entry;
-        const tokens = entry.input + entry.cacheRead + entry.cacheWrite + entry.output;
-        const period = periods.filter((start) => start <= entry.at).at(-1);
-        if (period === undefined || tokens === 0) continue;
+      for (const { hour, provider, session, vendor, model, tokens, cost } of rows) {
+        const period = periodOf(periods, hour);
+        if (period === undefined) continue;
         const ids = sessions.get(provider) ?? new Set();
-        sessions.set(provider, ids.add(entry.session));
-
-        const price = lookup.find(entry.vendor, model);
-        const cost = price && entryCost(entry, price);
-        const taskId = tasks.get(sessionKey(provider, entry.session)) ?? null;
+        sessions.set(provider, ids.add(session));
+        const taskId = tasks.get(sessionKey(provider, session)) ?? null;
         // OpenCode can run one model through several vendors, whose prices differ.
-        const key = [period, provider, entry.vendor, model, taskId].join("\n");
-        const total = usage.get(key);
-        if (!total) {
-          const { input, cacheRead, cacheWrite, output } = entry;
-          usage.set(key, {
-            period,
-            provider,
-            model,
-            taskId,
-            tokens: { input, cacheRead, cacheWrite, output },
-            cost,
-          });
-          continue;
-        }
-        total.tokens.input += entry.input;
-        total.tokens.cacheRead += entry.cacheRead;
-        total.tokens.cacheWrite += entry.cacheWrite;
-        total.tokens.output += entry.output;
-        if (total.cost && cost) {
-          total.cost.input += cost.input;
-          total.cost.cacheRead += cost.cacheRead;
-          total.cost.cacheWrite += cost.cacheWrite;
-          total.cost.output += cost.output;
-          total.cost.cacheSavings += cost.cacheSavings;
-        }
+        const key = [period, provider, vendor, model, taskId].join("\n");
+        addUsage(usage, key, { period, provider, model, taskId, tokens, cost });
       }
       return {
         range,
@@ -132,6 +178,13 @@ export function createUsageReports(
         unreadable,
         prices: { source: lookup.source, updatedAt: lookup.updatedAt },
       };
+    },
+    async save() {
+      const through = hourStart(now());
+      const since = history.savedThrough() ?? usagePeriods("1y", through)[0]!;
+      const { saved, unreadable } = await load(since);
+      // Otherwise the next save starts from the same hour, so nothing is skipped.
+      if (saved && unreadable.length === 0) history.setSavedThrough(through);
     },
   };
 }

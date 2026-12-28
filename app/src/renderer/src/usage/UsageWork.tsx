@@ -12,20 +12,15 @@ import {
   groupBy,
   largestHalf,
   metricValue,
+  rangeNames,
   sumUsage,
   usageByTask,
   type UsageMetric,
-  type UsageRange,
   type UsageReport,
 } from "./usage-data";
 import styles from "./Usage.module.css";
+import { ModelLines } from "./ModelLines";
 
-const rangeNames: Record<UsageRange, string> = {
-  "24h": "24 hours",
-  "7d": "7 days",
-  "30d": "30 days",
-  "90d": "90 days",
-};
 /** More blocks than this would be too thin to tell apart. */
 const maxBlocks = 6;
 const unlinkedHint =
@@ -175,21 +170,7 @@ export function UsageWork({
                   </button>
                   {open && (
                     <div className={styles.taskDetail}>
-                      <ul className={styles.modelLines}>
-                        {models.map((item) => (
-                          <li key={item.key}>
-                            <span className={styles.provider}>
-                              <ProviderMark provider={item.provider} />
-                              <span className={styles.cut}>{item.model}</span>
-                            </span>
-                            <span className={styles.dim}>
-                              {formatShare(item.cachedTokens, item.tokenCount)} cached
-                            </span>
-                            <span className={styles.dim}>{formatTokens(item.tokenCount)}</span>
-                            <span>{formatCost(item.cost)}</span>
-                          </li>
-                        ))}
-                      </ul>
+                      <ModelLines models={models} />
                       <button type="button" onClick={() => onOpenTask(task.id)}>
                         Open task
                       </button>

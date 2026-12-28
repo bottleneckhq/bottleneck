@@ -99,7 +99,7 @@ const usageTokens = z.object({
   output: z.number().int().nonnegative(),
 });
 
-export const usageRanges = ["24h", "7d", "30d", "90d"] as const;
+export const usageRanges = ["24h", "7d", "30d", "90d", "1y"] as const;
 
 export const operations = {
   "attachments.create": operation(
@@ -196,7 +196,7 @@ export const operations = {
     }),
   ),
   // Totals from the session logs agents keep on this device, including sessions started
-  // outside Bottleneck. Costs are estimates at public API prices, in US dollars.
+  // outside Bottleneck. Totals are saved, so they stay after an agent deletes its logs. Costs are estimates at public API prices, in US dollars.
   "usage.report": operation(
     "usage.report",
     z.object({ range: z.enum(usageRanges) }),

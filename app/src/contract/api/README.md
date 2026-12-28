@@ -159,7 +159,8 @@ choices.
 and detail otherwise. Run token/cost usage is separate.
 `usage.report({ range })` totals tokens and estimated cost by period, agent, model, and task
 from the Claude Code, Codex, and OpenCode session logs on this device, including
-sessions started outside Bottleneck. A null `cost` means the model has no known
+sessions started outside Bottleneck. `1y` is the past 365 days. Totals are
+saved by hour, so usage stays after an agent deletes its logs. A null `cost` means the model has no known
 price. `taskId` is the task whose run recorded the session. It is null for sessions
 without a run, and for tasks `tasks.list` leaves out: archived tasks and Bot chats.
 

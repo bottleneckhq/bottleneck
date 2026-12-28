@@ -40,6 +40,7 @@ ID was typed in a terminal during that turn, and is never sent again as a reply.
 | Project/device data   | Local `project_device_local` rows: repository and extra directory paths                                                                                                              |
 | Other device paths    | Local `artifact_device_local` and `cli_executable_device_local` rows for absolute worktree and CLI paths                                                                             |
 | Device-local metadata | Local `meta` table: persistent device ID, remembered run PIDs (`execution.process.<runId>`), CLI theme settings (`cli.themes`), and the CLI composer's unsent draft (`cli.composer`) |
+| Usage history         | Local `usage_device_local` rows: tokens and estimated cost by hour, provider session, and model, copied from the session logs agents keep on this device                              |
 | Change log            | Local outbox entries identifying changed entities; no uploader, merge engine, or replay protocol yet                                                                                 |
 | Journal               | Local `~/.bottleneck/app/journal.md`, not in SQLite; the app adds notes at the top and saves edits from the journal pane, and the user and General's agents edit it                                                           |
 | Mod code              | Manifest, browser JavaScript, and optional CSS files in personal mod folders; bundled assets ship with the app                                                                       |
@@ -79,8 +80,29 @@ clients can mistake an archived task for a deletion and remove its files.
 Update and restart both programs before archiving from either one.
 The agent conversation is a General task with `conversation`
 in `extra`; `tasks.list` and the CLI leave it out. `ui.agentSeenAt` records the last reply seen.
+`0008-usage-history.ts` adds the device-local usage history.
 Do not rewrite applied migrations: add the next numbered migration when a
 reviewed storage change needs one.
+
+## Usage history
+
+Agents delete their session logs; Claude Code does so after 30 days by default. Main
+therefore saves what `usage.report` reads from them in `usage_device_local`, with one row
+per hour, provider session, vendor, and model. Rows hold token counts, estimated cost, and
+session IDs, never prompts or paths. They stay on the device, outside the outbox, and are not
+pruned. Task links are not stored: each report finds them from the session IDs.
+
+Every report saves the hours it read. Main also saves 30 seconds after startup and every six
+hours, so history builds without opening Usage. That save reads from the hour in the
+`usage.saved_through` `meta` key, or a year back the first time. The key moves forward only
+when every agent's logs could be read and saved.
+
+For each agent and hour, a report uses either the logs or the saved rows, whichever has more
+tokens, and never adds them. Agents delete logs one session at a time and can copy responses
+into a later session's log, so adding them could count a response twice. Cost is saved
+because it depends on each prompt's size, which totals lose. While an hour's logs remain, its
+cost follows current prices; after that it keeps the last one. The CLI's Usage page reads only
+the logs.
 
 ## Mutation and execution ownership
 
