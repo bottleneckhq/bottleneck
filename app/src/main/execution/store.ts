@@ -32,6 +32,7 @@ import type { SettingsService } from "../services/settings.js";
 import type { TasksService } from "../services/tasks.js";
 import {
   commitInstruction,
+  nextCommitInstruction,
   folderCopiesInstruction,
   splitCommitMessage,
   type FolderCopy,
@@ -331,8 +332,14 @@ export function createExecutionStore(
           const config = readWorktreeConfig(
             settings.get(identity("project", project.id, worktreeConfigKey))?.value,
           );
+          // The CLI records its merges with the same event.
+          const merged = db
+            .prepare(
+              "SELECT 1 FROM events WHERE task_id = ? AND kind = 'workspace.merged' AND deleted_at IS NULL LIMIT 1",
+            )
+            .get(current.id);
           prompt.push(
-            commitInstruction +
+            (merged ? nextCommitInstruction : commitInstruction) +
               (config.conventionalCommits
                 ? " Use a Conventional Commits subject with the appropriate type, for example feat: add search."
                 : " Use a plain imperative subject without a Conventional Commits prefix."),

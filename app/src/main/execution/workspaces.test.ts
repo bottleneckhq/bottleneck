@@ -30,7 +30,7 @@ import { createRunsRepository } from "../repositories/runs.js";
 import { createSettingsService } from "../services/settings.js";
 import { createTaskRepliesService } from "../services/task-replies.js";
 import { createTasksService } from "../services/tasks.js";
-import { commitInstruction } from "./commit-message.js";
+import { commitInstruction, nextCommitInstruction } from "./commit-message.js";
 import { createDispatcher } from "./dispatcher.js";
 import { createExecutionStore } from "./store.js";
 import { createTaskDiffs } from "./task-diffs.js";
@@ -609,6 +609,19 @@ test("the agent names the merge, and only its own line is hidden from activity",
   await f.handlers["tasks.merge"]!({ id: task.id });
   await f.landed(task.id);
   expect(asked).toEqual(["Renew expired sessions", "Fix the login"]);
+
+  // After a merge, the agent is asked to name only what changed since.
+  await f.handlers["tasks.respond"]!({ id: task.id, message: "Add a test" });
+  const fourth = await f.session(4);
+  expect(fourth.request.prompt).toBe(
+    `Add a test\n\n${nextCommitInstruction} Use a plain imperative subject without a Conventional Commits prefix.`,
+  );
+  writeFileSync(join(fourth.request.cwd, "d.txt"), "new\n");
+  f.sessions.at(-1)!.finish({ message: "Added.\n\nCommit: Test session renewal" });
+  await wait(() => expect(f.tasks.get(task.id).status).toBe("pending_approval"));
+  await f.handlers["tasks.merge"]!({ id: task.id });
+  await f.landed(task.id);
+  expect(log(f.repo)[0]).toBe("Test session renewal");
 });
 
 test("an edited commit message is used, and suggested again after a failed check", async () => {
