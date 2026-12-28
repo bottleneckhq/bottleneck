@@ -8,10 +8,10 @@ const commitLine = "When you finish, end your final reply with one line: `Commit
 const subjectStyle = `in the imperative, in at most ${subjectLength} characters.`;
 
 /** Added to a worktree task's prompt, so its own agent names the merge without another model call. */
-export const commitInstruction = `${commitLine} Describe all of this task's changes so far, ${subjectStyle} Omit the line if the task has changed no files.`;
+export const commitInstruction = `${commitLine} Describe the complete set of task changes that would land if merged now, ${subjectStyle} Omit the line if the task has changed no files.`;
 
 /** Used instead once a task has merged. Its agent remembers that work, but it has its own commit. */
-export const nextCommitInstruction = `${commitLine} Earlier changes from this task were already merged. Do not describe the whole task again or reuse an earlier subject. Describe only the changes made since the last merge, ${subjectStyle} Omit the line if no files have changed since then.`;
+export const nextCommitInstruction = `${commitLine} Earlier changes from this task were already merged. Do not describe the whole task again or reuse an earlier subject. Describe the complete set of task changes that would land if merged now, ${subjectStyle} Omit the line if no files have changed since then.`;
 
 /** A folder the agent knows by its original path, and the task's own copy of it. */
 export interface FolderCopy {

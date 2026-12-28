@@ -250,10 +250,31 @@ func (c *Conn) PausedQuestion(t *Task) (string, error) {
 	return strings.Join(list, "\n"), nil
 }
 
-// NamedCommit is the commit message the task's agent suggested since this worktree was made.
+// NamedCommit prefers subjects from user-driven turns over merge recovery turns.
 func (c *Conn) NamedCommit(taskID, since string) (string, error) {
-	return c.text(`SELECT json_extract(data, '$.commitMessage') FROM events WHERE task_id = ? AND kind = 'run.exited'
-		AND deleted_at IS NULL AND id > ? AND json_extract(data, '$.commitMessage') IS NOT NULL ORDER BY id DESC LIMIT 1`, taskID, since)
+	return c.text(`SELECT json_extract(exited.data, '$.commitMessage') AS message
+		FROM events AS exited
+		LEFT JOIN events AS started ON started.run_id = exited.run_id
+		  AND started.kind = 'run.started' AND started.deleted_at IS NULL
+		LEFT JOIN events AS last_reply ON last_reply.id = (
+		  SELECT max(id) FROM events WHERE task_id = ?1 AND kind = 'user.message'
+		    AND run_id IS NULL AND deleted_at IS NULL AND id > ?2 AND id < started.id
+		)
+		WHERE exited.task_id = ?1 AND exited.kind = 'run.exited'
+		  AND exited.deleted_at IS NULL AND exited.id > ?2
+		  AND json_extract(exited.data, '$.commitMessage') IS NOT NULL
+		ORDER BY CASE WHEN json_extract(last_reply.data, '$.fromBottleneck') = 1
+		  AND NOT EXISTS (
+		    SELECT 1 FROM events AS reply
+		    WHERE reply.task_id = ?1 AND reply.kind = 'user.message'
+		      AND reply.run_id IS NULL AND reply.deleted_at IS NULL
+		      AND reply.id <= last_reply.id
+		      AND coalesce(json_extract(reply.data, '$.fromBottleneck'), 0) = 0
+		      AND reply.id > coalesce((
+		        SELECT max(id) FROM events WHERE task_id = ?1 AND kind = 'run.started'
+				 AND deleted_at IS NULL AND id > ?2 AND id < last_reply.id
+		      ), ?2)
+		  ) THEN 1 ELSE 0 END, exited.id DESC LIMIT 1`, taskID, since)
 }
 
 func (c *Conn) text(query string, args ...any) (string, error) {

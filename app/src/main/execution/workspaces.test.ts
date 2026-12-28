@@ -1357,19 +1357,31 @@ test("pending lines follow a worktree task to its target branch", async () => {
 });
 
 test("the target's changes are not pending while a conflict is being resolved", async () => {
-  const f = setup();
+  const subject = "feat: add a workflow map";
+  const confirmMerge = vi.fn(async ({ message }: MergeApproval) => ({ message }));
+  const f = setup({ config: { conventionalCommits: true }, confirmMerge });
   const task = f.queue(f.projectId);
   const { cwd } = (await f.session(1)).request;
   writeFileSync(join(cwd, "a.txt"), "one\ntask\nthree\n");
-  await f.finish(task);
+  f.sessions[0]!.finish({ message: `Added.\n\nCommit: ${subject}` });
+  await wait(() => expect(f.tasks.get(task.id).status).toBe("pending_approval"));
   writeFileSync(join(f.repo, "a.txt"), "one\nmine\nthree\n");
   writeFileSync(join(f.repo, "c.txt"), "1\n2\n3\n4\n5\n");
   git(f.repo, "add", ".");
   git(f.repo, "commit", "--quiet", "-m", "Mine");
   f.workspaces.merge(task.id, { resolveConflicts: true });
-  await f.session(2);
+  const recovery = await f.session(2);
   writeFileSync(join(cwd, "a.txt"), "one\nboth\nthree\n");
   expect(await f.workspaces.changes(task.id)).toMatchObject({ additions: 1, deletions: 1 });
+  const recoverySubject = "test: preserve workflow map coverage";
+  recovery.finish({ message: `Resolved.\n\nCommit: ${recoverySubject}` });
+  await wait(() => expect(f.tasks.get(task.id).status).toBe("pending_approval"));
+  expect(f.events(task.id, "run.exited").at(-1)?.data["commitMessage"]).toBe(recoverySubject);
+
+  await f.handlers["tasks.merge"]!({ id: task.id });
+  expect(confirmMerge).toHaveBeenCalledWith(expect.objectContaining({ message: subject }));
+  await f.landed(task.id);
+  expect(log(f.repo)[0]).toBe(subject);
 });
 
 test("pending lines for a task without a worktree are the folder's uncommitted changes", async () => {

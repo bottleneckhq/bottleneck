@@ -58,7 +58,10 @@ merging status, or merge message in activity.
 
 The suggested **commit message** comes from the task's own agent. Bottleneck adds a
 short instruction to each prompt in a worktree, and the agent ends its reply with
-a `Commit:` line that activity does not show. No extra model call is made.
+a `Commit:` line that describes the full set of changes to merge. Activity hides
+that line. Bottleneck uses the latest subject from a user-driven turn when
+available. Subjects from turns driven only by Bottleneck's merge-recovery
+replies are a fallback. No extra model call is made.
 If a task continues after a merge, the agent is asked to describe only the changes made since then.
 Project settings let you enable Conventional Commits for these suggestions. By default, agents are asked for a plain imperative subject.
 Prompts that start with `/` are sent unchanged. If no turn in the worktree gave a
