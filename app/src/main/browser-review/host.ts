@@ -106,7 +106,7 @@ export async function runBrowserReviewHost(
   let reply: Buffer;
   try {
     const pairing = readBrowserReviewPairing(config);
-    if (!pairing || !origin || !(pairing.allowedOrigins ?? [pairing.origin]).includes(origin))
+    if (!pairing || !origin || origin !== pairing.origin)
       throw new Error("This extension is not paired with Bottleneck.");
     const request = await readRequest();
     // Validate one JSON value before forwarding it into the local socket envelope.

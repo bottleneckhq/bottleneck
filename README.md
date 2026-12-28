@@ -64,7 +64,6 @@ The scope below includes goals that are not implemented yet.
 | `app/` | Electron desktop app |
 | `cli/` | [Terminal board and agent hooks](cli/README.md), written in Go |
 | `docs/` | Architecture and mod documentation |
-| `brand/` | [Logos and icons](brand/README.md) |
 
 Each part owns its tooling. The Electron app's JavaScript code, Zod contracts, and pnpm tooling live inside `app/`, with no root JavaScript workspace.
 
