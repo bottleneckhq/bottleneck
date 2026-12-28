@@ -1,5 +1,6 @@
 import { agentProviderSchema, type Project, type Run, type Task, type TaskStatus } from "#schema";
 import {
+  useContext,
   useEffect,
   useId,
   useRef,
@@ -64,6 +65,8 @@ import {
   nextPermissionMode,
   permissionModes,
 } from "../../../shared/permission-modes";
+import { statusOutcome, taskToast } from "../toasts/task-toasts";
+import { ToastPublisher } from "../toasts/use-toasts";
 
 const promptDraftFor = (task: Task): ComposerDraft => ({
   ...draftFor(task),
@@ -123,6 +126,7 @@ export function TaskDetail({
   const [actionsOpen, setActionsOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const taskReference = formatTaskReference(task.id);
+  const publishToast = useContext(ToastPublisher);
   const [resolvingCheck, setResolvingCheck] = useState(false);
   const [finishing, setFinishing] = useState(false);
   const detail = useRef<HTMLElement>(null);
@@ -402,11 +406,13 @@ export function TaskDetail({
       setTitle(saved.title);
       setEditing(false);
       setAgentDraft(null);
+      let result = saved;
       if (mode) {
         if (!(await execution.change("mode", mode))) return false;
         setDraftMode(null);
-        if (status) await board.updateTask({ id: task.id, status });
+        if (status) result = await board.updateTask({ id: task.id, status });
       }
+      if (status) notifyStatus(result);
       return true;
     } catch (reason) {
       setError(errorMessage(reason));
@@ -514,17 +520,26 @@ export function TaskDetail({
     }
   }
 
-  async function changeStatus(status: TaskStatus, needsInputReason?: "question") {
+  function notifyStatus(saved: Task, retry = false) {
+    const outcome = statusOutcome(task, saved, retry);
+    if (outcome) publishToast?.(taskToast(outcome));
+  }
+
+  async function changeStatus(
+    status: TaskStatus,
+    { needsInputReason, retry }: { needsInputReason?: "question"; retry?: boolean } = {},
+  ) {
     if (status === "done" && discardsWork(task, workspace) && !window.confirm(discardWarning))
       return;
     setError(null);
     if (status === "done") setFinishingWorktree(false);
     try {
-      await board.updateTask({
+      const saved = await board.updateTask({
         id: task.id,
         status,
         ...(needsInputReason && { needsInputReason }),
       });
+      notifyStatus(saved, retry);
       if (status === "done") onClose("done");
     } catch (reason) {
       setError(errorMessage(reason));
@@ -669,7 +684,7 @@ export function TaskDetail({
           void sendReply();
         } else if (task.status === "needs_input" && !execution.state?.requests.length) {
           event.preventDefault();
-          if (!board.busy && !editsDirty) void changeStatus("queued");
+          if (!board.busy && !editsDirty) void changeStatus("queued", { retry: true });
         }
       } else if (key === "s") {
         event.preventDefault();
@@ -684,7 +699,8 @@ export function TaskDetail({
     if (confirmArchiveWorkspace && !confirmArchiveWorkspace()) return;
     setError(null);
     try {
-      await board.archiveTask(task.id);
+      const archived = await board.archiveTask(task.id);
+      publishToast?.(taskToast({ task: archived, action: "archived" }));
       onClose("archived");
     } catch (reason) {
       setConfirmArchive(false);
@@ -750,7 +766,7 @@ export function TaskDetail({
             disabled={board.busy || editsDirty}
             aria-describedby={gaugeByRetry ? resumeDescription : undefined}
             onClick={() => {
-              void changeStatus("queued");
+              void changeStatus("queued", { retry: true });
             }}
           >
             Retry last attempt
@@ -1020,7 +1036,8 @@ export function TaskDetail({
           }}
           onStop={() => {
             // A paused question stays in Needs input, ready to answer after the agent stops.
-            if (execution.answering?.pausable) void changeStatus("needs_input", "question");
+            if (execution.answering?.pausable)
+              void changeStatus("needs_input", { needsInputReason: "question" });
             else void changeStatus("draft");
           }}
           status={task.status}

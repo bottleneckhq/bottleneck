@@ -1,4 +1,4 @@
-import type { Operations } from "#api";
+import type { Operations, WorkspaceState } from "#api";
 import { GENERAL_PROJECT_ID, type Project, type Run, type Task } from "#schema";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { z } from "zod";
@@ -13,7 +13,7 @@ import {
 } from "./agent-visibility";
 import { useActivityPreviews } from "./use-activity-previews";
 import { useWorkspaceCards } from "./use-workspaces";
-import { mergesWhenDone, discardWarning, discardsWork } from "./workspace-display";
+import { isMerging, mergesWhenDone, discardWarning, discardsWork } from "./workspace-display";
 import {
   defaultsKey,
   defaultsValue,
@@ -29,6 +29,8 @@ import {
 } from "./project-groups";
 import { errorMessage, isExternalRun } from "./task-display";
 import { lastPermissionModesKey } from "../../../shared/permission-modes";
+import { mergeOutcome, taskToast, type TaskOutcome } from "../toasts/task-toasts";
+import type { PublishToast } from "../toasts/use-toasts";
 
 const warmCacheSetting = {
   scope: "app",
@@ -46,7 +48,7 @@ const mergeStatusSetting = { scope: "app", projectId: null, key: "ui.showMergeSt
 
 const journalSetting = { scope: "app", projectId: null, key: "ui.enableJournal" } as const;
 
-export function useBoard() {
+export function useBoard(publishToast: PublishToast) {
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectGroups, setProjectGroups] = useState<ProjectGroup[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -215,10 +217,33 @@ export function useBoard() {
      * Starts merging a task's worktree. Landed changes wait in review to be verified. With nothing
      * to merge, the task is done and its state is already `merged`.
      */
-    mergeTask: async (task: Task) => {
+    mergeTask: async (task: Task, reportInitial?: (outcome: TaskOutcome) => void) => {
       const state = await api.call("tasks.merge", { id: task.id });
-      watchWorkspace(task.id, state, task.updatedAt);
-      if (state.phase === "merged") await refresh().catch(() => {});
+      const report = reportInitial ?? ((outcome: TaskOutcome) => publishToast(taskToast(outcome)));
+      async function readOutcome(workspace: WorkspaceState) {
+        const { task: saved } = await api.call("tasks.get", { id: task.id });
+        return mounted.current ? mergeOutcome(task, saved, workspace) : undefined;
+      }
+      if (isMerging(state)) {
+        const started = { task, action: "merge started" };
+        let toastId: string | undefined;
+        if (reportInitial) reportInitial(started);
+        else toastId = publishToast(taskToast(started));
+        watchWorkspace(task.id, state, task.updatedAt, (workspace) => {
+          void readOutcome(workspace)
+            .then((outcome) => {
+              if (outcome) publishToast(taskToast(outcome), toastId);
+            })
+            .catch(() => {});
+        });
+      } else {
+        watchWorkspace(task.id, state, task.updatedAt);
+        if (state.phase === "merged") {
+          const outcome = await readOutcome(state).catch(() => undefined);
+          if (outcome) report(outcome);
+          await refresh().catch(() => {});
+        }
+      }
       return state;
     },
     /** Whether marking this task done should merge it first. */

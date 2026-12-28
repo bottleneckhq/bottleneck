@@ -106,6 +106,13 @@ selected card to move the group to another column. Click an empty spot on the bo
 or press Esc while a board card has focus to clear the selection. Changes and activity persist across
 restarts; no demo records are inserted into the user's database.
 
+Task moves, queueing and retries, merges, and archiving show a brief notification
+under the title bar. The notification names the result and shows the saved task
+title. A merge can leave the task in Review for
+verification. A multi-card drop summarizes the confirmed outcomes, and the board
+reports any individual failures. Notifications pause while hovered, focused, or
+behind a dialog.
+
 Right-click a task card or a task in a navbar status count dropdown and choose
 **Copy task ID** to copy its full UUID. **Shift+F10** opens the same menu when
 the card or row has keyboard focus.

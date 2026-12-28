@@ -8,13 +8,14 @@ import { JournalPane } from "./board/JournalPane";
 import type { AgentCatalog } from "./board/agent-catalog";
 import type * as CatalogModule from "./board/agent-catalog";
 import type * as TabsModule from "./workspace/use-workspace-tabs";
+import type { Toast } from "./toasts/use-toasts";
 
 const mocks = vi.hoisted(() => ({
   modal: null as string | null,
   board: {
     defaults: { provider: "codex", model: "deep", effortLevel: "high" },
     visibility: { disabledProviders: [], disabledModels: { codex: ["hidden"] } },
-    tasks: [],
+    tasks: [] as Task[],
     projects: [],
     projectGroups: [],
     busy: false,
@@ -109,6 +110,7 @@ beforeEach(() => {
   mocks.pages = [];
   mocks.board.busy = false;
   mocks.board.loading = false;
+  mocks.board.tasks = [];
   mocks.board.journalEnabled = false;
   mocks.loadCatalog.mockResolvedValue(catalog);
   dialog = null;
@@ -373,12 +375,17 @@ it("opens one workspace per Cmd/Ctrl+T press, from the board or a workspace", as
 
 const moveCards = () =>
   (find(App(), Board)?.props as ReactModule.ComponentProps<typeof Board>).onMove;
-const card = (id: string) => ({ id, title: `Task ${id}`, needsInputReason: null }) as Task;
+const card = (id: string, status: Task["status"] = "draft") =>
+  ({ id, title: `Task ${id}`, status, needsInputReason: null }) as Task;
+const publishedToasts = () =>
+  mocks.setState.mock.calls.flatMap(([update]) =>
+    typeof update === "function" ? ((update({ toasts: [] })?.toasts ?? []) as Toast[]) : [],
+  );
 
 it("waits for each card move and reports individual failures after moving the rest", async () => {
   mocks.board.updateTask
     .mockRejectedValueOnce(new Error("Could not move"))
-    .mockResolvedValueOnce(undefined);
+    .mockResolvedValueOnce(card("b", "needs_input"));
 
   const moving = moveCards()([card("a"), card("b")], "needs_input");
   expect(mocks.board.updateTask).toHaveBeenCalledExactlyOnceWith({
@@ -394,6 +401,12 @@ it("waits for each card move and reports individual failures after moving the re
     needsInputReason: "question",
   });
   expect(mocks.board.setError).toHaveBeenCalledWith("Task a: Could not move");
+  expect(publishedToasts()).toEqual([
+    expect.objectContaining({
+      message: "Moved to Needs input",
+      description: "Task b",
+    }),
+  ]);
 });
 
 it("checks merge and discard rules per card when moving a group to Done", async () => {
@@ -401,10 +414,11 @@ it("checks merge and discard rules per card when moving a group to Done", async 
   mocks.board.shouldMerge.mockResolvedValueOnce(true).mockResolvedValue(false);
   mocks.board.mergeTask.mockResolvedValueOnce({ phase: "ready" });
   mocks.board.confirmDone.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  mocks.board.updateTask.mockResolvedValueOnce({ ...done, status: "done" });
 
   await moveCards()([review, canceled, done], "done");
 
-  expect(mocks.board.mergeTask).toHaveBeenCalledExactlyOnceWith(review);
+  expect(mocks.board.mergeTask).toHaveBeenCalledExactlyOnceWith(review, expect.any(Function));
   expect(mocks.board.confirmDone.mock.calls).toEqual([
     [canceled, true],
     [done, true],
@@ -414,4 +428,33 @@ it("checks merge and discard rules per card when moving a group to Done", async 
     status: "done",
     needsInputReason: null,
   });
+});
+
+it("reports the returned status for a Working drop", async () => {
+  const task = card("abc");
+  mocks.board.tasks = [task];
+  mocks.board.updateTask.mockResolvedValueOnce({ ...task, title: "Saved title", status: "queued" });
+
+  await moveCards()([task], "working");
+
+  expect(publishedToasts()).toEqual([
+    expect.objectContaining({
+      message: "Queued",
+      description: "Saved title",
+    }),
+  ]);
+});
+
+it("publishes one summary for confirmed batch outcomes", async () => {
+  const [first, second, third] = [card("a"), card("b"), card("c")] as const;
+  mocks.board.updateTask
+    .mockResolvedValueOnce({ ...first, status: "queued" })
+    .mockResolvedValueOnce({ ...second, status: "queued" })
+    .mockResolvedValueOnce({ ...third, status: "working" });
+
+  await moveCards()([first, second, third], "working");
+
+  expect(publishedToasts()).toEqual([
+    expect.objectContaining({ message: "2 tasks queued · 1 task moved to Working" }),
+  ]);
 });
