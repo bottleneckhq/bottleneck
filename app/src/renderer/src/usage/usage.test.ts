@@ -19,9 +19,9 @@ import {
 import { GlanceLimit } from "./UsageGlance";
 import { agentLimits } from "./usage-limits";
 import { UsageCycle } from "./UsageCycle";
-import { UsageCost } from "./UsageCost";
 import { UsageLimits } from "./UsageLimits";
-import { UsageWork } from "./UsageWork";
+import { UsageValue } from "./UsageValue";
+import { sortTasks, UsageWork } from "./UsageWork";
 
 vi.mock("../api", () => ({ api: { call: vi.fn() } }));
 
@@ -127,7 +127,6 @@ test("shows each task's use, and names what has no task", () => {
             { id: "a", name: "Alpha" },
             { id: "b", name: "Beta" },
           ] as Project[],
-          metric: "cost",
           onOpenTask: () => {},
         }),
       ),
@@ -138,6 +137,36 @@ test("shows each task's use, and names what has no task", () => {
   expect(html).toMatch(/Sessions with no task .*\$15\.00/);
   expect(render(report.usage.slice(3))).toContain("Tasks on your board made up 0% of it.");
   expect(render([])).toContain("No usage recorded");
+});
+
+test("sorts tasks by any column, keeping ties in order", () => {
+  const usage = (title: string, project: string, status: Task["status"], cost: number | null) => ({
+    taskId: title,
+    models: [],
+    task: { title, status },
+    project,
+    cost,
+    tokenCount: 10,
+    cachedTokens: 0,
+    unpricedTokens: 0,
+  });
+  const rows = [
+    usage("B", "x", "done", 5),
+    usage("a", "y", "draft", 3),
+    usage("C", "x", "working", null),
+  ];
+  const order = (column: Parameters<typeof sortTasks>[1]["column"], descending: boolean) =>
+    sortTasks(rows, { column, descending })
+      .map(({ taskId }) => taskId)
+      .join("");
+  expect(order("task", false)).toBe("aBC");
+  expect(order("task", true)).toBe("CBa");
+  expect(order("project", false)).toBe("BCa");
+  expect(order("project", true)).toBe("aBC");
+  expect(order("status", false)).toBe("aCB");
+  expect(order("cost", true)).toBe("BaC");
+  expect(order("cost", false)).toBe("CaB");
+  expect(order("tokens", true)).toBe("BaC");
 });
 
 test("charts each limit cycle, selected agent first, and names agents without one", () => {
@@ -267,7 +296,7 @@ test("runs a limit down from full", () => {
 });
 
 test("totals the cost by model and kind of token, averaged over days with use", () => {
-  const html = text(renderToStaticMarkup(createElement(UsageCost, { report })));
+  const html = text(renderToStaticMarkup(createElement(UsageValue, { report })));
   expect(html).toContain("$100.00 at API prices, past 30 days");
   // Two of the three days have use.
   expect(html).toContain("Average active day $50.00");
@@ -275,7 +304,7 @@ test("totals the cost by model and kind of token, averaged over days with use", 
   expect(html).toMatch(/By model claude-opus-5-6 .* \$75\.00 gpt-6\.2-sol .* \$25\.00/);
   expect(html).toContain("Output $100.00");
   const empty = renderToStaticMarkup(
-    createElement(UsageCost, { report: { ...report, usage: [] } }),
+    createElement(UsageValue, { report: { ...report, usage: [] } }),
   );
   expect(text(empty)).toContain("No usage recorded");
 });
@@ -283,7 +312,7 @@ test("totals the cost by model and kind of token, averaged over days with use", 
 test("shows tokens when no model has a known price", () => {
   const usage = [row(days[2]!, "codex", "codex-auto-review", 100, null)];
   const html = text(
-    renderToStaticMarkup(createElement(UsageCost, { report: { ...report, usage } })),
+    renderToStaticMarkup(createElement(UsageValue, { report: { ...report, usage } })),
   );
   expect(html).toContain("100 tokens, past 30 days");
   expect(html).not.toContain("By kind of token");
@@ -292,7 +321,7 @@ test("shows tokens when no model has a known price", () => {
 test("lays a year out by week, with a square for each day", () => {
   const periods = pastDays(365);
   const html = renderToStaticMarkup(
-    createElement(UsageCost, { report: { ...report, range: "1y", periods } }),
+    createElement(UsageValue, { report: { ...report, range: "1y", periods } }),
   );
   expect(html).toContain("repeat(53, minmax(0, 1fr))");
   expect(html.match(/aria-pressed/g)).toHaveLength(365);

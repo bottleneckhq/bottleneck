@@ -10,25 +10,20 @@ import {
   formatTokens,
   rangeNames,
   sumUsage,
-  type UsageMetric,
   type UsageRange,
   type UsageReport,
 } from "./usage-data";
 import { useLimitReports, useUsageReport } from "./use-usage";
 import styles from "./Usage.module.css";
-import { UsageCost } from "./UsageCost";
 import { UsageLimits } from "./UsageLimits";
+import { UsageValue } from "./UsageValue";
 import { UsageWork } from "./UsageWork";
 
-type View = "limits" | "cost" | "work";
+type View = "limits" | "value" | "work";
 const views: { value: View; label: string }[] = [
   { value: "limits", label: "Limits" },
-  { value: "cost", label: "Cost" },
+  { value: "value", label: "Value" },
   { value: "work", label: "Work" },
-];
-const metrics: { value: UsageMetric; label: string }[] = [
-  { value: "cost", label: "Cost" },
-  { value: "tokens", label: "Tokens" },
 ];
 const ranges: { value: UsageRange; label: string }[] = [
   { value: "24h", label: "24h" },
@@ -41,21 +36,17 @@ const ranges: { value: UsageRange; label: string }[] = [
 /** Buttons that choose one of a few values. */
 function Choices<T extends string>({
   label,
-  showLabel = false,
   options,
   value,
   onChange,
 }: {
   label: string;
-  /** For choices that could be mistaken for tabs. */
-  showLabel?: boolean;
   options: { value: T; label: string }[];
   value: T;
   onChange: (value: T) => void;
 }) {
   return (
     <div className={styles.choices} role="group" aria-label={label}>
-      {showLabel && <span aria-hidden="true">{label}</span>}
       {options.map((option) => (
         <button
           key={option.value}
@@ -87,7 +78,6 @@ export function UsageDialog({
 }) {
   const visibility = useAgentVisibility();
   const [view, setView] = useState<View>("limits");
-  const [metric, setMetric] = useState<UsageMetric>("cost");
   const [chosenRange, setChosenRange] = useState<UsageRange>("30d");
   const [revision, setRevision] = useState(0);
   const [now, setNow] = useState(Date.now);
@@ -113,15 +103,6 @@ export function UsageDialog({
         <>
           <Choices label="View" options={views} value={view} onChange={setView} />
           <span className={styles.headerSpace} />
-          {view === "work" && (
-            <Choices
-              label="Rank by"
-              showLabel
-              options={metrics}
-              value={metric}
-              onChange={setMetric}
-            />
-          )}
           {view !== "limits" && (
             <Choices
               label="Time range"
@@ -170,14 +151,13 @@ export function UsageDialog({
           report && (
             // The last report stays while another loads, so nothing jumps.
             <div className={styles.report} aria-busy={report.range !== range}>
-              {view === "cost" ? (
-                <UsageCost report={report} />
+              {view === "value" ? (
+                <UsageValue report={report} />
               ) : (
                 <UsageWork
                   report={report}
                   tasks={tasks}
                   projects={projects}
-                  metric={metric}
                   onOpenTask={onOpenTask}
                 />
               )}

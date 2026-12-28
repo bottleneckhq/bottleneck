@@ -177,12 +177,6 @@
   gap: 12px;
 }
 
-.choices > span {
-  align-self: center;
-  color: var(--text-dim);
-  font-size: 11px;
-}
-
 .choices button {
   padding: 4px 0;
   background: none;
@@ -523,7 +517,7 @@
   color: var(--text);
 }
 
-/* Cost */
+/* Value */
 .headline {
   display: flex;
   align-items: flex-end;
@@ -872,6 +866,26 @@
   padding-block: 0 4px;
   color: var(--text-dim);
   font-size: 10px;
+}
+
+.taskHead button {
+  justify-content: flex-start;
+  gap: 4px;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: inherit;
+  font-size: inherit;
+}
+
+.taskHead button:nth-last-child(-n + 2) {
+  justify-content: flex-end;
+}
+
+.taskHead button:hover:not(:disabled),
+.taskHead button[aria-pressed="true"] {
+  background: none;
+  color: var(--text);
 }
 
 .taskBar {

@@ -19,7 +19,7 @@ import { UsageCalendar } from "./UsageCalendar";
 import { UsageColumns } from "./UsageColumns";
 
 /** What use would cost at API prices, when it happened, and what it went on. */
-export function UsageCost({ report }: { report: UsageReport }) {
+export function UsageValue({ report }: { report: UsageReport }) {
   const [choice, setChoice] = useState<number | null>(null);
   const total = sumUsage(report.usage);
   if (total.tokenCount === 0)
