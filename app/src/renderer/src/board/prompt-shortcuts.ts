@@ -34,6 +34,8 @@ export interface PromptCommand {
   name: string;
   detail: string;
   apply: (draft: ComposerDraft) => ComposerDraft;
+  /** Opens a control after the command leaves the prompt. */
+  open?: () => void;
 }
 
 export function toggleWorktreeCommand(enabled: boolean): PromptCommand {
@@ -45,6 +47,11 @@ export function toggleWorktreeCommand(enabled: boolean): PromptCommand {
       worktree: { projectId: draft.projectId, enabled: !enabled },
     }),
   };
+}
+
+/** Opens the epic picker, which returns focus to the prompt when it closes. */
+export function epicCommand(open: () => void): PromptCommand {
+  return { name: "epic", detail: "Choose or create an epic", apply: (draft) => draft, open };
 }
 
 /** Compacts the task's agent session; the caller supplies the action. */

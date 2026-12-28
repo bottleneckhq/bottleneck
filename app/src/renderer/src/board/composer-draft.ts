@@ -8,6 +8,13 @@ import { initialDefaults, type AgentDefaults } from "./preferences.js";
 
 export type AgentField = keyof AgentDraft;
 
+/** The epic a new task joins. Without an `id`, it is created along with the task. */
+export type ComposerEpic = {
+  projectId: string;
+  id?: string;
+  title: string;
+};
+
 export interface ComposerDraft extends TaskDraft {
   projectId: string;
   /**
@@ -22,6 +29,8 @@ export interface ComposerDraft extends TaskDraft {
   /** Uploaded images, sent with the prompt when the task is created. */
   attachments?: Upload[];
   tags?: string[];
+  /** The epic chosen for one project; it does not apply to others. */
+  epic?: ComposerEpic;
 }
 
 /** Unchosen agent fields stay unassigned so defaults resolve when the task is queued. */
@@ -88,6 +97,8 @@ export function restoreComposerDraft(
   projects: Pick<Project, "id">[],
   projectId: string,
   defaults: AgentDefaults = initialDefaults,
+  /** The epic to start in, unless there is an unsent prompt. */
+  epic?: ComposerEpic,
 ): ComposerDraft {
   // Unchosen agent fields preview the current defaults rather than older saved ones.
   const draft: ComposerDraft = saved?.chosen?.provider
@@ -100,7 +111,15 @@ export function restoreComposerDraft(
         ...(saved?.attachments ? { attachments: saved.attachments } : {}),
         ...(saved?.tags ? { tags: saved.tags } : {}),
         ...(saved?.worktree ? { worktree: saved.worktree } : {}),
+        ...(saved?.epic ? { epic: saved.epic } : {}),
       };
+  if (
+    epic &&
+    !saved?.body.trim() &&
+    !saved?.attachments?.length &&
+    projects.some((project) => project.id === epic.projectId)
+  )
+    return { ...previewDefaults(draft, defaults), projectId: epic.projectId, epic };
   return {
     ...previewDefaults(draft, defaults),
     projectId:
@@ -169,6 +188,7 @@ function readDraft(value: unknown): ComposerDraft | null {
   const tags = readTags(fields["tags"]);
   const chosen = readChosen(fields);
   const worktree = readWorktree(fields["worktree"]);
+  const epic = readEpic(fields["epic"]);
   return {
     projectId: fields["projectId"],
     body: fields["body"],
@@ -185,7 +205,15 @@ function readDraft(value: unknown): ComposerDraft | null {
     ...(attachments.length > 0 ? { attachments } : {}),
     ...(tags.length > 0 ? { tags } : {}),
     ...(worktree ? { worktree } : {}),
+    ...(epic ? { epic } : {}),
   };
+}
+
+function readEpic(value: unknown): ComposerEpic | undefined {
+  if (value === null || typeof value !== "object") return undefined;
+  const { projectId, id, title } = value as Record<string, unknown>;
+  if (typeof projectId !== "string" || typeof title !== "string" || !title.trim()) return undefined;
+  return { projectId, title, ...(typeof id === "string" ? { id } : {}) };
 }
 
 function readWorktree(value: unknown): ComposerDraft["worktree"] {
@@ -228,6 +256,7 @@ export function createComposerDraftStorage(client: BottleneckClient) {
           | Upload[]
           | Record<string, true>
           | { projectId: string; enabled: boolean }
+          | ComposerEpic
         >
       | string
       | null,

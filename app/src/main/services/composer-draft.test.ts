@@ -336,3 +336,39 @@ test("tolerates missing or malformed saved preferences without losing a recovera
     effortLevel: "",
   });
 });
+
+test("restores a chosen or new epic and ignores malformed ones", async () => {
+  const { client, storage } = setup();
+  const projects = [{ id: draft.projectId }];
+  const defaults = { provider: "claude", model: null, effortLevel: null } as const;
+  for (const epic of [
+    { projectId: draft.projectId, id: uuidv7(), title: "Onboarding" },
+    { projectId: draft.projectId, title: "New epic" },
+  ]) {
+    const unchosen = { projectId: draft.projectId, body: "Prompt", provider: "", model: "" };
+    await storage.save({ ...unchosen, effortLevel: "", epic });
+    expect(restoreComposerDraft(await storage.load(), null, projects, "", defaults).epic).toEqual(
+      epic,
+    );
+  }
+  for (const epic of ["Onboarding", { title: "No project" }, { projectId: "a", title: " " }]) {
+    await client.call("settings.update", {
+      scope: "app",
+      projectId: null,
+      key: "ui.taskComposer",
+      value: { projectId: draft.projectId, body: "Prompt", epic },
+    });
+    expect(await storage.load()).not.toHaveProperty("epic");
+  }
+});
+
+test("starts in the open epic unless there is an unsent prompt", () => {
+  const epic = { projectId: uuidv7(), id: uuidv7(), title: "Onboarding" };
+  const projects = [{ id: draft.projectId }, { id: epic.projectId }];
+  const restore = (saved: ComposerDraft | null, available = projects) =>
+    restoreComposerDraft(saved, draft.projectId, available, "", undefined, epic);
+  expect(restore(null)).toMatchObject({ projectId: epic.projectId, epic });
+  expect(restore({ ...draft, body: " " })).toMatchObject({ projectId: epic.projectId, epic });
+  expect(restore(draft)).toEqual(draft);
+  expect(restore(null, projects.slice(0, 1))).not.toHaveProperty("epic");
+});

@@ -3,7 +3,7 @@ import type * as ReactModule from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { uuidv7, type Project } from "#schema";
 import { PromptInput } from "./PromptInput";
-import { toggleWorktreeCommand } from "./prompt-shortcuts";
+import { epicCommand, toggleWorktreeCommand } from "./prompt-shortcuts";
 import type { AgentVisibility } from "./agent-visibility";
 import type * as VisibilityModule from "./agent-visibility";
 import type { ComposerDraft } from "./composer-draft";
@@ -173,6 +173,19 @@ describe("Prompt autocomplete interactions", () => {
       worktree: { projectId: projects[0]!.id, enabled: !enabled },
     });
     expect(prompt.options()).toHaveLength(0);
+  });
+
+  it("removes /epic from the prompt before opening the epic picker", () => {
+    const open = vi.fn();
+    const frame = vi.fn();
+    vi.stubGlobal("requestAnimationFrame", frame);
+    const prompt = setup("", { rules: { commands: [epicCommand(open)] } });
+    prompt.type("Fix the bug /ep");
+    prompt.key("Enter");
+    expect(prompt.value().body).toBe("Fix the bug ");
+    expect(open).not.toHaveBeenCalled();
+    frame.mock.calls[0]![0]();
+    expect(open).toHaveBeenCalledOnce();
   });
 
   it("keeps unrecognized commands, paths, and URLs as prompt text", () => {

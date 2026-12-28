@@ -888,6 +888,14 @@ export function App() {
                 : filterProject?.id) ??
               ""
             }
+            epic={
+              projectPage && !selected
+                ? board.tasks.find(
+                    (task) =>
+                      task.id === epicPageId && task.epic && task.projectId === projectPage.id,
+                  )
+                : undefined
+            }
             board={board}
             onClose={() => setModal(null)}
           />

@@ -1121,11 +1121,28 @@ button kbd {
 
 .composerProjectRow > select {
   flex: 1;
+  min-width: 110px;
   font-size: 13px;
 }
 
 .composerProjectRow .agentPicker {
   max-width: 60%;
+}
+
+.composerProjectRow .epicPicker {
+  display: flex;
+  min-width: 0;
+  max-width: 34%;
+}
+
+.epicPicker .agentChip[data-chosen] {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  color: var(--accent);
+}
+
+.epicMenu {
+  max-height: min(320px, calc(100vh - 16px));
+  padding: 8px;
 }
 
 .composerProjectRow .agentChip {

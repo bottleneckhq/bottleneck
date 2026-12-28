@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
-import { uuidv7, type Project } from "#schema";
+import { GENERAL_PROJECT_ID, uuidv7, type Project } from "#schema";
 
 import { Composer } from "./Composer";
 import type { BoardState } from "./use-board";
@@ -16,6 +16,7 @@ const project: Project = {
   deviceId: uuidv7(),
 };
 const board = {
+  tasks: [],
   defaults: { provider: "codex", model: null, effortLevel: null },
   visibility: { disabledProviders: [], disabledModels: {} },
   lastModes: null,
@@ -53,4 +54,18 @@ test("adds tags from an icon beside the close button instead of the options row"
   );
   expect(html).toMatch(/aria-label="Add a tag".*aria-label="Close dialog".*<form/);
   expect(html).not.toContain("+ Tags");
+});
+
+test("offers epics for projects but not for General", () => {
+  const render = (id: string) =>
+    renderToStaticMarkup(
+      createElement(Composer, {
+        projects: [{ ...project, id }],
+        projectId: id,
+        board,
+        onClose: vi.fn(),
+      }),
+    );
+  expect(render(project.id)).toContain('aria-label="Epic: none"');
+  expect(render(GENERAL_PROJECT_ID)).not.toContain('aria-label="Epic: none"');
 });
