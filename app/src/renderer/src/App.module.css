@@ -2736,8 +2736,84 @@ button kbd {
   border-bottom: 1px solid var(--border);
 }
 
-.settingsTabs {
-  flex-wrap: wrap;
+.settingsModal[open] {
+  display: flex;
+  flex-direction: column;
+  width: min(840px, calc(100vw - 48px));
+  height: min(640px, calc(100vh - 64px));
+  overflow: hidden;
+}
+
+.settingsModal .modalHeader {
+  flex: none;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.settingsLayout {
+  display: grid;
+  grid-template-columns: 160px minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+
+.settingsSidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 10px;
+  overflow-y: auto;
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.settingsSidebar button {
+  flex: none;
+  justify-content: flex-start;
+  min-height: 34px;
+  border-color: transparent;
+  border-inline-start-width: 3px;
+  background: transparent;
+  text-align: left;
+}
+
+.settingsSidebar button:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.settingsSidebar button[aria-selected="true"] {
+  border-color: var(--border);
+  border-inline-start-color: var(--accent);
+  background: var(--surface-2);
+  font-weight: var(--title-weight);
+}
+
+.settingsSectionStart {
+  position: relative;
+  margin-top: 12px;
+}
+
+.settingsSectionStart::before {
+  position: absolute;
+  top: -9px;
+  inset-inline: 0;
+  border-top: 1px solid var(--border);
+  content: "";
+}
+
+.settingsPanel {
+  overflow: auto;
+}
+
+.settingsPanel:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.settingsPageTitle {
+  margin: 16px 18px 0;
+  font-size: calc(18px * var(--heading-scale));
+  font-weight: var(--title-weight);
 }
 
 .tab {

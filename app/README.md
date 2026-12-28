@@ -35,6 +35,9 @@ The project filter sits in the title bar, to the right of **Settings**. It is a
 folder icon until you choose a project or group, then shows its name. Choosing a
 project from any page opens the board filtered to it.
 
+Choose a page from the **Settings** sidebar. With focus in the sidebar,
+use **↑** and **↓** to switch pages or **Home** and **End** to jump to either end.
+
 On the board, press **P** to open the project filter with search focused. Type
 part of a project name and press **Enter** to filter to the highlighted match.
 Use **↑** and **↓** to highlight a different match. To return to **All projects**,
