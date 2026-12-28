@@ -61,6 +61,9 @@ behind it:
 
 - A modal dialog is open, or a popover overlaps the page area, such as a pane
   menu or a picker in a neighboring pane.
+- A task notification card overlaps the page area. Pages outside the cards
+  stay live, and an affected page becomes live again without reloading once
+  its last overlapping card is dismissed or expires.
 - A pane is being dragged to a new position.
 
 While hidden for these, a snapshot of the page stands in for it. Large snapshots
