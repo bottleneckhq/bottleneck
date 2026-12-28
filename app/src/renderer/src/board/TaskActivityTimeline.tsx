@@ -5,7 +5,7 @@ import styles from "../App.module.css";
 import { workedFor, type ActivityStep, type TaskActivityRow } from "./activity-events";
 import { CommentCards, eventComments } from "./DiffComments";
 import { Markdown } from "./Markdown";
-import { TaskReferenceText } from "./TaskReferences";
+import { ReferenceText } from "./TaskReferences";
 
 export function TaskActivityTimeline({
   rows,
@@ -27,7 +27,7 @@ export function TaskActivityTimeline({
         <li className={styles.feedUser}>
           <p>
             <strong>You: </strong>
-            <TaskReferenceText text={originalPrompt} />
+            <ReferenceText text={originalPrompt} />
           </p>
           {imagesFor(null)}
         </li>
@@ -139,7 +139,7 @@ function ActivityEvent({
           {fromUser ? (
             <>
               <strong>You: </strong>
-              <TaskReferenceText text={event.message ?? event.kind} />
+              <ReferenceText text={event.message ?? event.kind} />
             </>
           ) : (
             (event.message ?? event.kind)

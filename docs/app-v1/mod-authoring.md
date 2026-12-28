@@ -460,6 +460,11 @@ status or needs-input change. Other edits, such as a new title, add only 1 ms.
 | `projects.diff`      | `{ id, compare? }`                                                                                      | `{ projectId, branch, files, truncated }`: its folder's diff, by default uncommitted |
 | `projects.diffFile`  | `{ id, path, compare? }`                                                                                | `{ projectId, file }`: one file of that diff with every unchanged line              |
 | `projects.diffOptions` | `{ id }`                                                                                                | `{ projectId, branch, branches, commits }` for `compare`                            |
+| `epics.list`         | `{ projectId? }`                                                                                        | `{ epics: Epic[] }`, oldest first                                                   |
+| `epics.create`       | `{ projectId, title, body }`                                                                            | `{ epic: Epic }`; General cannot have epics                                         |
+| `epics.update`       | `{ id, title, body }`                                                                                   | `{ epic: Epic }`                                                                    |
+| `epics.addTask`      | `{ id, title, body }`                                                                                   | `{ task: Task }`, a draft in the epic                                               |
+| `epics.setTask`      | `{ taskId, epicId }` (null `epicId` removes the task from its epic)                                     | `{ task: Task }`                                                                    |
 | `tasks.list`         | `{ projectId?, status? }`                                                                               | `{ tasks: Task[] }` without the agent conversation                                  |
 | `tasks.get`          | `{ id }`                                                                                                | `{ task: Task }`                                                                    |
 | `tasks.diff`         | `{ id, directory?, compare? }`                                                                          | `{ taskId, branch, files, truncated }`: a bounded diff, by default pending changes  |
@@ -484,7 +489,9 @@ status or needs-input change. Other edits, such as a new title, add only 1 ms.
 Entity fields:
 
 - **Project:** `name`, `defaultBranch` (string or null).
-- **Task:** `projectId`, `title`, `body`, `status`, `needsInputReason`,
+- **Epic:** `projectId`, `title`, `body` (notes on the plan and goal). Its tasks are the
+  ones with its ID in `epicId`.
+- **Task:** `projectId`, `epicId` (absent when the task has no epic), `title`, `body`, `status`, `needsInputReason`,
   `provider`, `model`, `effortLevel`, `tags`. `status` is one of `draft`, `queued`,
   `working`, `needs_input`, `pending_approval`, or `done`.
   When status is `needs_input`, `needsInputReason` is `question`, `permission`,

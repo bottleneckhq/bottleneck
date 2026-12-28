@@ -1,5 +1,5 @@
 import { createClient } from "#api";
-import { uuidv7 } from "#schema";
+import { GENERAL_PROJECT_ID, uuidv7 } from "#schema";
 import { afterEach, expect, test } from "vitest";
 
 import { openDatabase, type Database } from "../db/connection.js";
@@ -42,7 +42,7 @@ function setup(now = () => 100) {
     tasks,
     settings: createSettingsService(db, deviceId),
     events: createEventsRepository(db),
-    epics: createEpicsService(tasks),
+    epics: createEpicsService(db, deviceId, tasks, now),
   });
   const client = createClient({
     clientVersion: "0.0.0",
@@ -57,7 +57,7 @@ function setup(now = () => 100) {
 
 test("groups new and existing tasks into an epic and releases them", async () => {
   const { client, project } = setup();
-  const { task: epic } = await client.call("epics.create", {
+  const { epic } = await client.call("epics.create", {
     projectId: project.id,
     title: "Epics",
     body: "",
@@ -84,18 +84,23 @@ test("groups new and existing tasks into an epic and releases them", async () =>
   expect(await members()).toEqual([existing.id]);
 
   const updated = await client.call("epics.update", { id: epic.id, title: "Plan", body: "Notes" });
-  expect(updated.task).toMatchObject({ title: "Plan", body: "Notes", epic: {} });
+  expect(updated.epic).toMatchObject({ id: epic.id, title: "Plan", body: "Notes" });
+  expect(await client.call("epics.list", { projectId: project.id })).toEqual({
+    epics: [updated.epic],
+  });
+  expect(await client.call("epics.list", { projectId: uuidv7() })).toEqual({ epics: [] });
+  expect((await client.call("tasks.list", {})).tasks.map((task) => task.id)).not.toContain(epic.id);
 });
 
-test("editing an epic or its members keeps their place on the board", async () => {
+test("moving a task into an epic keeps its place on the board", async () => {
   let clock = 100;
   const { client, project } = setup(() => clock);
   const input = { projectId: project.id, title: "Title", body: "" };
-  const { task: epic } = await client.call("epics.create", input);
+  const { epic } = await client.call("epics.create", input);
   const { task } = await client.call("tasks.create", input);
   clock = 5_000;
   const renamed = await client.call("epics.update", { id: epic.id, title: "Plan", body: "Notes" });
-  expect(renamed.task.updatedAt).toBe(101);
+  expect(renamed.epic.updatedAt).toBe(5_000);
   const added = await client.call("epics.setTask", { taskId: task.id, epicId: epic.id });
   expect(added.task.updatedAt).toBe(101);
 });
@@ -105,19 +110,24 @@ test("refuses memberships and edits that would break an epic", async () => {
   const other = projects.insert({ ...project, id: uuidv7(), name: "other" });
   const create = (projectId: string) =>
     client.call("epics.create", { projectId, title: "Epic", body: "" });
-  const { task: epic } = await create(project.id);
-  const { task: foreign } = await create(other.id);
+  const { epic } = await create(project.id);
+  const { epic: foreign } = await create(other.id);
   const { task } = await client.call("epics.addTask", { id: epic.id, title: "Task", body: "" });
 
-  for (const input of [
-    { taskId: epic.id, epicId: epic.id },
-    { taskId: task.id, epicId: foreign.id },
-    { taskId: task.id, epicId: task.id },
-  ])
-    await expect(client.call("epics.setTask", input)).rejects.toThrow("invalid_input");
-  await expect(client.call("tasks.update", { id: epic.id, status: "queued" })).rejects.toThrow(
-    "invalid_input",
+  await expect(
+    client.call("epics.setTask", { taskId: task.id, epicId: foreign.id }),
+  ).rejects.toThrow("invalid_input");
+  // An epic is not a task, and a task is not an epic.
+  await expect(client.call("epics.setTask", { taskId: epic.id, epicId: epic.id })).rejects.toThrow(
+    "not_found",
   );
+  await expect(client.call("epics.setTask", { taskId: task.id, epicId: task.id })).rejects.toThrow(
+    "not_found",
+  );
+  await expect(
+    client.call("epics.update", { id: task.id, title: "Task", body: "" }),
+  ).rejects.toThrow("not_found");
+  await expect(create(GENERAL_PROJECT_ID)).rejects.toThrow("invalid_input");
   await expect(client.call("tasks.update", { id: task.id, projectId: other.id })).rejects.toThrow(
     "invalid_input",
   );

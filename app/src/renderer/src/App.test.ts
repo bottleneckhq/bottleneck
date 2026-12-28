@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
     defaults: { provider: "codex", model: "deep", effortLevel: "high" },
     visibility: { disabledProviders: [], disabledModels: { codex: ["hidden"] } },
     tasks: [] as Task[],
+    epics: [],
     projects: [],
     projectGroups: [],
     busy: false,

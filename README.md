@@ -40,6 +40,9 @@ The desktop app displays task references as short labels such as **Task 123455**
 Task Detail copies the full `bottleneck-task#<uuid>` reference. Paste it into a
 prompt or reply to link to the task, or pass it to `bottleneck tasks` to read it
 from the terminal.
+An [epic](docs/app-v1/epics.md) groups a project's tasks under a shared goal. Its page shows
+its notes, progress, and every task, and copies a `bottleneck-epic#<uuid>` reference that
+links the same way. Read one from the terminal with `bottleneck epics`.
 The bundled Notes mod is a pane for Markdown notes with a preview. In a task's workspace
 it opens that task's notes and saves them as you type. In a workspace tab, closing the
 pane discards the note.

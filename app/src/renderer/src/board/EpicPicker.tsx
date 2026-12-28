@@ -1,4 +1,4 @@
-import type { Task } from "#schema";
+import type { Epic, Task } from "#schema";
 import {
   useEffect,
   useId,
@@ -26,6 +26,7 @@ export interface EpicOption {
 
 /** The project's epics whose title contains the text, and a way to create one with that title. */
 export function epicOptions(
+  epics: readonly Epic[],
   tasks: readonly Task[],
   projectId: string,
   query: string,
@@ -33,8 +34,8 @@ export function epicOptions(
 ): EpicOption[] {
   const title = query.trim();
   const search = title.toLocaleLowerCase();
-  const epics: EpicOption[] = tasks
-    .filter((task) => task.epic && task.projectId === projectId)
+  const existing: EpicOption[] = epics
+    .filter((epic) => epic.projectId === projectId)
     .sort(compareBoardTasks)
     .map((epic) => {
       const members = tasks.filter((task) => task.epicId === epic.id);
@@ -47,14 +48,14 @@ export function epicOptions(
       };
     });
   // An epic typed here is not on the board until its task is saved.
-  if (chosen && !epics.some((option) => option.key === chosen.id))
-    epics.unshift({ key: "new", label: chosen.title, detail: "New", value: chosen });
-  const options = epics.filter((option) => option.label.toLocaleLowerCase().includes(search));
+  if (chosen && !existing.some((option) => option.key === chosen.id))
+    existing.unshift({ key: "new", label: chosen.title, detail: "New", value: chosen });
+  const options = existing.filter((option) => option.label.toLocaleLowerCase().includes(search));
   if (!search)
     return chosen
       ? [{ key: "none", label: "No epic", detail: "", value: null }, ...options]
       : options;
-  if (!epics.some((option) => option.label.trim().toLocaleLowerCase() === search))
+  if (!existing.some((option) => option.label.trim().toLocaleLowerCase() === search))
     options.push({
       key: "create",
       label: `Create “${title}”`,
@@ -69,6 +70,7 @@ export function epicOptions(
  * can't clip it, and closing it returns focus to whatever opened it.
  */
 export function EpicPicker({
+  epics,
   tasks,
   projectId,
   value,
@@ -76,6 +78,7 @@ export function EpicPicker({
   buttonRef,
   onChange,
 }: {
+  epics: readonly Epic[];
   tasks: readonly Task[];
   projectId: string;
   value: ComposerEpic | undefined;
@@ -92,11 +95,11 @@ export function EpicPicker({
   const menuId = useId();
   const listId = useId();
   const options = useMemo(
-    () => (open ? epicOptions(tasks, projectId, query, value) : []),
-    [open, tasks, projectId, query, value],
+    () => (open ? epicOptions(epics, tasks, projectId, query, value) : []),
+    [open, epics, tasks, projectId, query, value],
   );
   const chosenKey = value && (options.find(({ key }) => key === value.id)?.key ?? "new");
-  const title = tasks.find((task) => task.id === value?.id)?.title ?? value?.title;
+  const title = epics.find((epic) => epic.id === value?.id)?.title ?? value?.title;
   // Start on the current choice, so Enter alone never changes it.
   const active =
     options.find(({ key }) => key === highlightedKey) ??

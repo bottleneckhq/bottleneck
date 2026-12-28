@@ -2,6 +2,7 @@ import {
   MAX_TAG_LENGTH,
   agentProviderSchema,
   attachmentArtifactSchema,
+  epicSchema,
   eventSchema,
   projectSchema,
   runSchema,
@@ -314,6 +315,11 @@ export const operations = {
     projectDiffFileSchema,
   ),
   "projects.diffOptions": operation("projects.diffOptions", idInput, projectDiffOptionsSchema),
+  "epics.list": operation(
+    "epics.list",
+    z.object({ projectId: z.exactOptional(uuidV7Schema) }),
+    z.object({ epics: z.array(epicSchema) }),
+  ),
   "epics.create": operation(
     "epics.create",
     z.object({
@@ -321,12 +327,12 @@ export const operations = {
       title: z.string().trim().min(1).max(200),
       body: z.string().max(12000),
     }),
-    z.object({ task: taskSchema }),
+    z.object({ epic: epicSchema }),
   ),
   "epics.update": operation(
     "epics.update",
     idInput.extend({ title: z.string().trim().min(1).max(200), body: z.string().max(12000) }),
-    z.object({ task: taskSchema }),
+    z.object({ epic: epicSchema }),
   ),
   "epics.addTask": operation(
     "epics.addTask",

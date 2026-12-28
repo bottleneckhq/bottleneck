@@ -31,6 +31,7 @@ func usage() string {
   bottleneck                      Open the board
   bottleneck status               List your open tasks
   bottleneck tasks [id]           Describe your open tasks, or one task, for an agent to read
+  bottleneck epics <id>           Show an epic's notes and all its tasks
   bottleneck add [prompt]         Add a task to To do. It also reads the prompt from stdin
   bottleneck models <provider>    List model IDs and effort choices from an installed provider
   bottleneck edit <id> [flags]    Edit a task's title, prompt, project, or agent settings
@@ -47,6 +48,7 @@ tasks, add and edit take --project <name>. add uses the current folder's project
 add and edit take --title, --provider, --model, --effort and --permission-mode.
 edit takes --prompt <text> to replace the original prompt.
 Task arguments accept a UUID or a Bottleneck reference (bottleneck-task#<uuid>).
+epics accepts an epic's UUID or reference (bottleneck-epic#<uuid>).
 Use bottleneck models <provider> or the desktop agent picker for model and effort choices.
 Permission modes use the desktop app's IDs:
 ` + strings.Join(modes, "\n") + `
@@ -71,6 +73,8 @@ func main() {
 		err = status()
 	case "tasks":
 		err = tasks(args[1:])
+	case "epics":
+		err = epics(args[1:], os.Stdout)
 	case "add":
 		err = add(args[1:], os.Stdin, os.Stdout)
 	case "models":
@@ -182,7 +186,11 @@ func tasks(args []string) error {
 		return err
 	}
 	if len(ids) == 1 {
-		return board.Show(os.Stdout, s, taskID(ids[0]))
+		id, err := recordID("task", ids[0])
+		if err != nil {
+			return err
+		}
+		return board.Show(os.Stdout, s, id)
 	}
 	if project != "" {
 		p, err := s.ProjectNamed(project)
@@ -192,6 +200,30 @@ func tasks(args []string) error {
 		project = p.ID
 	}
 	return board.Brief(os.Stdout, s, project)
+}
+
+// epics describes one epic and every task in it. Epics are edited in the desktop app.
+func epics(args []string, output io.Writer) error {
+	ids, err := parse("epics", args, nil)
+	if err != nil {
+		return err
+	}
+	if len(ids) != 1 || ids[0] == "" {
+		return errors.New("use bottleneck epics with one epic ID, copied from the epic's page in the desktop app")
+	}
+	id, err := recordID("epic", ids[0])
+	if err != nil {
+		return err
+	}
+	s, err := store.Open()
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	if err := track.Reconcile(s); err != nil && !store.WriteBlocked(err) {
+		return err
+	}
+	return board.ShowEpic(output, s, id)
 }
 
 // add files a task without starting it.

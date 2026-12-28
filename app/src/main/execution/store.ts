@@ -16,7 +16,11 @@ import {
 } from "../../shared/execution.js";
 import { isClaudeAlias } from "../../shared/claude-models.js";
 import { openCodeMode } from "../../shared/permission-modes.js";
-import { formatTaskReference, taskReferences } from "../../shared/task-references.js";
+import {
+  findReferences,
+  formatEpicReference,
+  formatTaskReference,
+} from "../../shared/task-references.js";
 import type { SessionEvent, SessionRequest, SessionResult } from "../agents/types.js";
 import { saveCache } from "./resume-cache.js";
 import { transaction, type Database } from "../db/connection.js";
@@ -323,9 +327,16 @@ export function createExecutionStore(
         const asksForCommit = Boolean(folder) && !isCommand;
         if (asksForCommit) askedForCommit.add(run.id);
         const prompt = [turn.prompt];
-        if (!isCommand && taskReferences(turn.prompt).length > 0)
+        const referenced = isCommand
+          ? new Set()
+          : new Set(findReferences(turn.prompt).map(({ kind }) => kind));
+        if (referenced.has("task"))
           prompt.push(
             `A \`${formatTaskReference("<uuid>")}\` token refers to a Bottleneck task. To read it when needed, pass the reference to \`bottleneck tasks\`. Preserve that format when citing the task so it opens in Bottleneck.`,
+          );
+        if (referenced.has("epic"))
+          prompt.push(
+            `A \`${formatEpicReference("<uuid>")}\` token refers to a Bottleneck epic, a collection of tasks with a shared goal. To read its notes and tasks when needed, pass the reference to \`bottleneck epics\`. Preserve that format when citing the epic so it opens in Bottleneck.`,
           );
         if (asksForCommit) {
           if (extra?.copies.length) prompt.push(folderCopiesInstruction(extra.copies));

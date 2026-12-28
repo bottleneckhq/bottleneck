@@ -246,7 +246,7 @@ async function start(): Promise<void> {
     replies,
     attachments,
     workspaces,
-    epics: createEpicsService(tasks),
+    epics: createEpicsService(db, deviceId, tasks),
     conversations: createConversationsService(db, tasks, replies),
     usageReports,
     async confirmMerge(details) {

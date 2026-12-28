@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { modDocsUrl } from "../../shared/browser";
 import type { FileSelection } from "../../shared/files";
 import type { MergeRequest } from "../../shared/ipc";
+import type { Reference } from "../../shared/task-references";
 import { codeDiffMod } from "../mods/code-diff/manifest";
 import { notesMod } from "../mods/notes/manifest";
 import styles from "./App.module.css";
@@ -15,6 +16,7 @@ import { AgentVisibilityContext } from "./board/agent-visibility";
 import { AgentUsage } from "./board/AgentUsage";
 import { Board } from "./board/Board";
 import { Composer } from "./board/Composer";
+import { EpicDetail } from "./board/EpicDetail";
 import { JournalDialog } from "./board/JournalDialog";
 import { JournalPane } from "./board/JournalPane";
 import type { TaskFilePreview } from "./board/links";
@@ -22,7 +24,7 @@ import { MergeDialog } from "./board/MergeDialog";
 import { ProjectDetail } from "./board/ProjectDetail";
 import { TaskDetail } from "./board/TaskDetail";
 import { TaskIdMenu } from "./board/TaskIdMenu";
-import { TaskReferenceNavigation } from "./board/TaskReferences";
+import { ReferenceNavigation } from "./board/TaskReferences";
 import { BrowserPane } from "./browser/BrowserPane";
 import { fileSelectionKey, FilesPane } from "./files/FilesPane";
 import { CodeDiffHost } from "./mods/CodeDiffHost";
@@ -99,7 +101,8 @@ export function App() {
   }>();
   const [filesDirty, setFilesDirty] = useState(false);
   const [projectPageId, setProjectPageId] = useState<string | null>(null);
-  const [epicPageId, setEpicPageId] = useState<string>();
+  /** The open epic, which closes back to the project page under it or the board. */
+  const [epicPageId, setEpicPageId] = useState<string | null>(null);
   const [view, setView] = useState("board");
   const [openedViews, setOpenedViews] = useState<string[]>([]);
   const [taskWorkspaces, setTaskWorkspaces] = useState<{ id: string; taskId: string }[]>([]);
@@ -152,24 +155,24 @@ export function App() {
   const selected = board.tasks.find((task) => task.id === selectedId);
   const projectPage =
     activeView === "board" ? board.projects.find((item) => item.id === projectPageId) : undefined;
-  const boardVisible = activeView === "board" && !selected && !projectPage;
+  const epicPage =
+    activeView === "board" ? board.epics.find((item) => item.id === epicPageId) : undefined;
+  const boardVisible = activeView === "board" && !selected && !projectPage && !epicPage;
   const filterProject = board.projects.find((project) => project.id === chosenFilter);
   const filterGroup = board.projectGroups.find((group) => group.id === chosenFilter);
   // A deleted project or group no longer filters.
   const filterId = filterProject?.id ?? filterGroup?.id ?? "";
   const visible = useMemo(
     () =>
-      board.tasks.filter(
-        (task) =>
-          !task.epic &&
-          (filterGroup
-            ? filterGroup.projectIds.includes(task.projectId)
-            : !filterId || task.projectId === filterId),
+      board.tasks.filter((task) =>
+        filterGroup
+          ? filterGroup.projectIds.includes(task.projectId)
+          : !filterId || task.projectId === filterId,
       ),
     [board.tasks, filterGroup, filterId],
   );
 
-  const epicTitles = useMemo(() => epicTitlesById(board.tasks), [board.tasks]);
+  const epicTitles = useMemo(() => epicTitlesById(board.epics), [board.epics]);
 
   const toggleAgent = () => setAgentOpen((open) => !open);
 
@@ -258,7 +261,8 @@ export function App() {
         ) {
           if (journalOpen) closeJournal();
           else workspace.current?.leaveWorkspace();
-        } else if (projectPage) setProjectPageId(null);
+        } else if (epicPage) closeEpic();
+        else if (projectPage) setProjectPageId(null);
         return;
       }
       if (isEditable(event.target)) return;
@@ -301,6 +305,7 @@ export function App() {
         setDetailBrowser(undefined);
       else if (detailDiff.current?.contains(document.activeElement)) setDiffTaskId(null);
       else if (selectedId) closeDetail();
+      else if (epicPage) closeEpic();
       else if (projectPage) setProjectPageId(null);
       else if (journalOpen) closeJournal();
       else if (inWorkspace) workspace.current?.closeFocusedPane();
@@ -381,6 +386,9 @@ export function App() {
   function closeDetail() {
     if (!dirty || window.confirm("Discard unsaved changes?")) setSelectedId(null);
   }
+  function closeEpic() {
+    if (!dirty || window.confirm("Discard unsaved changes?")) setEpicPageId(null);
+  }
   function changeView(next: string) {
     if (dirty && !window.confirm("Discard unsaved changes?")) return;
     showView(next);
@@ -388,6 +396,7 @@ export function App() {
   function showView(next: string) {
     setSelectedId(null);
     setProjectPageId(null);
+    setEpicPageId(null);
     setView(next);
     if (next !== "board")
       setOpenedViews((current) => (current.includes(next) ? current : [...current, next]));
@@ -440,17 +449,25 @@ export function App() {
     setChosenFilter(id);
     setSelectedId(null);
     setProjectPageId(null);
+    setEpicPageId(null);
     setView("board");
   }
-  function openProjectPage(id: string, epicId?: string) {
-    if (projectPage?.id === id && !selectedId && !epicId) {
+  function openProjectPage(id: string) {
+    if (projectPage?.id === id && !selectedId && !epicPage) {
       closeDetail();
       return;
     }
     if (dirty && !window.confirm("Discard unsaved changes?")) return;
     setSelectedId(null);
     setProjectPageId(id);
-    setEpicPageId(epicId);
+    setEpicPageId(null);
+    setView("board");
+  }
+  function openEpic(id: string) {
+    if (epicPage?.id === id && !selectedId) return;
+    if (dirty && !window.confirm("Discard unsaved changes?")) return;
+    setSelectedId(null);
+    setEpicPageId(id);
     setView("board");
   }
   function openTaskWorkspace(taskId: string) {
@@ -461,21 +478,20 @@ export function App() {
     );
     setSelectedId(null);
     setProjectPageId(null);
+    setEpicPageId(null);
     setView(id);
   }
   function selectTask(id: string) {
-    const task = board.tasks.find((item) => item.id === id);
-    if (task?.epic) {
-      openProjectPage(task.projectId, id);
-      return;
-    }
     if (id !== selectedId && dirty && !window.confirm("Discard unsaved changes?")) return;
     if (journalOpen) closeJournal();
     setSelectedId(id);
   }
-  function openTaskReference(id: string) {
-    if (board.tasks.some((task) => task.id === id)) selectTask(id);
-    else board.setError("This task is unavailable on this device.");
+  function openReference({ kind, id }: Reference) {
+    const records = kind === "epic" ? board.epics : board.tasks;
+    if (!records.some((record) => record.id === id))
+      board.setError(`This ${kind} is unavailable on this device.`);
+    else if (kind === "epic") openEpic(id);
+    else selectTask(id);
   }
   async function moveTasks(tasks: Task[], status: TaskStatus) {
     setMovingCards(true);
@@ -708,6 +724,7 @@ export function App() {
                   terminalTaskIds={terminalTaskIds}
                   onOpenTask={selectTask}
                   onOpenProject={openProjectPage}
+                  onOpenEpic={openEpic}
                   onCloseWorkspace={() => removeTab(id)}
                 />
               ))}
@@ -725,6 +742,7 @@ export function App() {
                 terminalTaskIds={terminalTaskIds}
                 onOpenTask={selectTask}
                 onOpenProject={openProjectPage}
+                onOpenEpic={openEpic}
                 onTerminalPaneChange={updateTerminalPane}
                 onHideWorkspace={() => changeView("board")}
                 onCloseWorkspace={() => {
@@ -741,13 +759,13 @@ export function App() {
                 onOpenTask={selectTask}
               />
             )}
-            {projectPage && !selected && (
+            {projectPage && !epicPage && !selected && (
               <ProjectDetail
                 key={projectPage.id}
                 project={projectPage}
-                initialEpicId={epicPageId}
-                onOpenEpic={setEpicPageId}
-                onEpicsChange={() => void board.refresh()}
+                epics={board.epics.filter((epic) => epic.projectId === projectPage.id)}
+                onOpenEpic={openEpic}
+                onCreateEpic={board.createEpic}
                 tasks={board.tasks.filter((task) => task.projectId === projectPage.id)}
                 runningTaskIds={board.runningTaskIds}
                 cliTaskIds={board.cliTaskIds}
@@ -766,6 +784,18 @@ export function App() {
                 onSelectTask={selectTask}
               />
             )}
+            {epicPage && !selected && (
+              <EpicDetail
+                key={epicPage.id}
+                epic={epicPage}
+                board={board}
+                terminalTaskIds={terminalTaskIds}
+                onClose={closeEpic}
+                onOpenProject={() => openProjectPage(epicPage.projectId)}
+                onSelectTask={selectTask}
+                onDirtyChange={setDirty}
+              />
+            )}
             {selected && (
               <TaskDetail
                 key={selected.id}
@@ -778,7 +808,8 @@ export function App() {
                     setSelectedId(null);
                 }}
                 onOpenFile={(preview) => openDetailPreview(selected.id, preview)}
-                onOpenProject={() => openProjectPage(selected.projectId, selected.epicId)}
+                onOpenProject={() => openProjectPage(selected.projectId)}
+                onOpenEpic={openEpic}
                 onDirtyChange={setDirty}
                 onOpenDiff={
                   codeDiff
@@ -885,20 +916,14 @@ export function App() {
           <Composer
             projects={board.projects}
             projectId={
+              epicPage?.projectId ??
               projectPage?.id ??
               (filterGroup
                 ? board.projects.find((project) => filterGroup.projectIds.includes(project.id))?.id
                 : filterProject?.id) ??
               ""
             }
-            epic={
-              projectPage && !selected
-                ? board.tasks.find(
-                    (task) =>
-                      task.id === epicPageId && task.epic && task.projectId === projectPage.id,
-                  )
-                : undefined
-            }
+            epic={selected ? undefined : epicPage}
             board={board}
             onClose={() => setModal(null)}
           />
@@ -993,10 +1018,10 @@ export function App() {
     </AgentVisibilityContext>
   );
   return (
-    <TaskReferenceNavigation value={openTaskReference}>
+    <ReferenceNavigation value={openReference}>
       <ToastPublisher value={publish}>
         <TaskIdMenu onError={board.setError}>{shell}</TaskIdMenu>
       </ToastPublisher>
-    </TaskReferenceNavigation>
+    </ReferenceNavigation>
   );
 }

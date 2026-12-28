@@ -36,7 +36,7 @@ export function Board({
 }: {
   tasks: Task[];
   projects: Project[];
-  /** Epic titles by epic id. Epics themselves are not on the board. */
+  /** Epic titles by epic id. */
   epicTitles?: ReadonlyMap<string, string>;
   runningTaskIds: ReadonlySet<string>;
   cliTaskIds: ReadonlySet<string>;

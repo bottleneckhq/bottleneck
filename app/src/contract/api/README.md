@@ -124,6 +124,11 @@ local paths atomically.
 directories; omitted fields stay unchanged. Paths are validated the same way
 and stay input-only. General cannot be edited.
 
+`epics.list` returns epics, oldest first, optionally for one project. An epic is its own
+record, not a task: `tasks.list` never returns one, and `tasks.*` operations reject its ID.
+`epics.create` and `epics.update` return the epic. `epics.addTask` and `epics.setTask` return
+the task, whose `epicId` names its epic. A task's epic must be in the same project.
+
 `settings.get` and `settings.update` identify a setting by `scope`, `projectId`,
 and `key`. App scope requires `projectId: null`; project scope requires a live
 project ID. A missing setting returns `{ setting: null }`, distinct from an

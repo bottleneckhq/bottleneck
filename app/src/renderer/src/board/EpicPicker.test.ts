@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { uuidv7, type Task } from "#schema";
+import { uuidv7, type Epic, type Task } from "#schema";
 
 import { epicOptions } from "./EpicPicker";
 
@@ -23,20 +23,31 @@ function task(title: string, updatedAt: number, fields: Partial<Task> = {}): Tas
     ...fields,
   };
 }
-const onboarding = task("Onboarding", 1, { epic: {}, body: "Notes about usage" });
-const usage = task("Usage views", 2, { epic: {} });
+function epic(title: string, updatedAt: number, fields: Partial<Epic> = {}): Epic {
+  return {
+    id: uuidv7(),
+    projectId,
+    title,
+    body: "",
+    createdAt: 1,
+    updatedAt,
+    deletedAt: null,
+    deviceId: uuidv7(),
+    ...fields,
+  };
+}
+const onboarding = epic("Onboarding", 1, { body: "Notes about usage" });
+const usage = epic("Usage views", 2);
+const epics = [onboarding, usage, epic("Elsewhere", 3, { projectId: uuidv7() })];
 const tasks = [
-  onboarding,
-  usage,
-  task("Elsewhere", 3, { epic: {}, projectId: uuidv7() }),
   task("Welcome page", 4, { epicId: onboarding.id, status: "done" }),
   task("Sign-in", 5, { epicId: onboarding.id }),
 ];
-const labels = (query: string, chosen?: Parameters<typeof epicOptions>[3]) =>
-  epicOptions(tasks, projectId, query, chosen).map(({ label }) => label);
+const labels = (query: string, chosen?: Parameters<typeof epicOptions>[4]) =>
+  epicOptions(epics, tasks, projectId, query, chosen).map(({ label }) => label);
 
 test("lists the project's epics, most recent first, with their progress", () => {
-  expect(epicOptions(tasks, projectId, "")).toEqual([
+  expect(epicOptions(epics, tasks, projectId, "")).toEqual([
     {
       key: usage.id,
       label: "Usage views",
@@ -55,7 +66,7 @@ test("lists the project's epics, most recent first, with their progress", () => 
 test("searches titles and offers to create an epic unless a title matches exactly", () => {
   expect(labels(" ONB ")).toEqual(["Onboarding", "Create “ONB”"]);
   expect(labels("onboarding")).toEqual(["Onboarding"]);
-  expect(epicOptions(tasks, projectId, " Billing ")).toEqual([
+  expect(epicOptions(epics, tasks, projectId, " Billing ")).toEqual([
     {
       key: "create",
       label: "Create “Billing”",

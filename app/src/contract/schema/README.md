@@ -33,6 +33,7 @@ After release, do not rename or remove a field in place. Add fields, then bump `
 Task status is `draft`, `queued`, `working`, `needs_input`, `pending_approval`, or `done`. `needs_input` can carry a reason: `question`, `permission`, `auth`, or `budget`. The reason is null when a person moves the task there by hand. A run status is `pending`, `running`, `needs_input`, or `exited`. `exited` carries an exit reason. Event `kind` is an open dotted string so new timeline entries are not a break.
 
 Task `projectId` is required; tasks outside a repository use the General project.
+An epic is a separate record with a title and notes. Its tasks name it in `epicId`.
 Draft null provider/model/effort preferences inherit settings at first queue
 entry. Once assigned, null model/effort means the CLI chooses. The first
 started run fixes provider and model for future attempts. Runs use

@@ -1,5 +1,5 @@
 import type { Operations, WorkspaceState } from "#api";
-import { GENERAL_PROJECT_ID, type Project, type Run, type Task } from "#schema";
+import { GENERAL_PROJECT_ID, type Epic, type Project, type Run, type Task } from "#schema";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { z } from "zod";
 
@@ -52,6 +52,7 @@ export function useBoard(publishToast: PublishToast) {
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectGroups, setProjectGroups] = useState<ProjectGroup[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [epics, setEpics] = useState<Epic[]>([]);
   const [runs, setRuns] = useState<Run[]>([]);
   /** Tasks with a run that hasn't exited; it holds an execution slot whatever the task's column. */
   const runningTaskIds = useMemo(
@@ -89,6 +90,7 @@ export function useBoard(publishToast: PublishToast) {
       const [
         projectResult,
         taskResult,
+        epicResult,
         runResult,
         settingsResult,
         visibilityResult,
@@ -101,6 +103,7 @@ export function useBoard(publishToast: PublishToast) {
       ] = await Promise.all([
         api.call("projects.list", {}),
         api.call("tasks.list", {}),
+        api.call("epics.list", {}),
         api.call("runs.list", {}),
         api.call("settings.get", { scope: "app", projectId: null, key: defaultsKey }),
         api.call("settings.get", { scope: "app", projectId: null, key: visibilityKey }),
@@ -115,6 +118,7 @@ export function useBoard(publishToast: PublishToast) {
       setProjects(projectResult.projects);
       setProjectGroups(readProjectGroups(groupsResult.setting?.value));
       setTasks(taskResult.tasks);
+      setEpics(epicResult.epics);
       setRuns(runResult.runs);
       savedDefaults.current = settingsResult.setting?.value ?? null;
       setDefaults(readDefaults(savedDefaults.current));
@@ -178,6 +182,14 @@ export function useBoard(publishToast: PublishToast) {
     });
   }
 
+  function acceptEpic({ epic }: { epic: Epic }) {
+    setEpics((current) =>
+      current.some((item) => item.id === epic.id)
+        ? current.map((item) => (item.id === epic.id ? epic : item))
+        : [...current, epic],
+    );
+  }
+
   function acceptProject({ project }: { project: Project }) {
     setProjects((current) =>
       // Match projects.list: General first, then by name.
@@ -193,6 +205,7 @@ export function useBoard(publishToast: PublishToast) {
     projects,
     projectGroups,
     tasks,
+    epics,
     runningTaskIds,
     cliTaskIds,
     activityPreviews,
@@ -258,6 +271,15 @@ export function useBoard(publishToast: PublishToast) {
       (await mutate(() => api.call("tasks.respond", input), acceptTask)).task,
     archiveTask: async (id: string) =>
       (await mutate(() => api.call("tasks.delete", { id }), acceptTask)).task,
+    createEpic: async (input: z.input<Operations["epics.create"]["input"]>) =>
+      (await mutate(() => api.call("epics.create", input), acceptEpic)).epic,
+    updateEpic: async (input: z.input<Operations["epics.update"]["input"]>) =>
+      (await mutate(() => api.call("epics.update", input), acceptEpic)).epic,
+    addEpicTask: async (input: z.input<Operations["epics.addTask"]["input"]>) =>
+      (await mutate(() => api.call("epics.addTask", input), acceptTask)).task,
+    /** Moves a task into an epic, or out of its epic when `epicId` is null. */
+    setTaskEpic: async (input: z.input<Operations["epics.setTask"]["input"]>) =>
+      (await mutate(() => api.call("epics.setTask", input), acceptTask)).task,
     createProject: async (input: z.input<Operations["projects.create"]["input"]>) =>
       (await mutate(() => api.call("projects.create", input), acceptProject)).project,
     updateProject: async (input: z.input<Operations["projects.update"]["input"]>) =>

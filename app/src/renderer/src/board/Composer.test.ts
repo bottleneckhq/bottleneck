@@ -17,6 +17,7 @@ const project: Project = {
 };
 const board = {
   tasks: [],
+  epics: [],
   defaults: { provider: "codex", model: null, effortLevel: null },
   visibility: { disabledProviders: [], disabledModels: {} },
   lastModes: null,

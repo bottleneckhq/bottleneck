@@ -220,6 +220,7 @@ closed. The app's Bottleneck agent uses them.
 bottleneck tasks                     # Every open task: what it waits for, what was last said
 bottleneck tasks --project my-app    # One project's
 bottleneck tasks <id>                # One task in full
+bottleneck epics <id>                # An epic's notes and all its tasks
 bottleneck add "Fix the login page"  # Adds it to To do, in the current folder's project
 bottleneck add --project my-app --title "Fix login" < prompt.md
 bottleneck models codex              # Model IDs and supported effort levels
@@ -306,6 +307,8 @@ Run it after changing how tasks, runs, or events are stored in either one.
 
 ## Epics
 
-An epic is a collection of tasks. The board labels Epic cards and their tasks,
-which work like any other task. Edit an epic in the Bottleneck desktop app.
+An epic is a collection of tasks. The board labels its tasks, which work like any
+other task. `bottleneck epics <id>` shows an epic's notes, progress, and every task in it.
+It accepts a UUID or the `bottleneck-epic#<uuid>` reference copied from the epic's page.
+Edit an epic in the Bottleneck desktop app.
 Upgrade the app and CLI together when using a shared database with epics.

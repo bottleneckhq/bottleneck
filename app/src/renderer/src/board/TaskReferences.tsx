@@ -1,56 +1,63 @@
 import { createContext, useContext, type ReactNode } from "react";
 
-import { formatTaskReference, taskReferences } from "../../../shared/task-references";
+import {
+  findReferences,
+  formatReference,
+  type Reference,
+  type ReferenceKind,
+} from "../../../shared/task-references";
 import styles from "../App.module.css";
 
-export type OpenTaskReference = (id: string) => void;
-export const TaskReferenceNavigation = createContext<OpenTaskReference | undefined>(undefined);
+export type OpenReference = (reference: Reference) => void;
+export const ReferenceNavigation = createContext<OpenReference | undefined>(undefined);
 
-export function taskReferenceLabel(id: string): string {
+const kindNames: Record<ReferenceKind, string> = { task: "Task", epic: "Epic" };
+
+export function referenceLabel({ kind, id }: Reference): string {
   // The UUID suffix is random in UUIDv7. This display number is never used for lookup.
   const number = 100_000 + (Number.parseInt(id.slice(-8), 16) % 900_000);
-  return `Task ${number}`;
+  return `${kindNames[kind]} ${number}`;
 }
 
-export function TaskReferenceText({ text }: { text: string }) {
-  return linkTaskReferences(text, useContext(TaskReferenceNavigation));
+export function ReferenceText({ text }: { text: string }) {
+  return linkReferences(text, useContext(ReferenceNavigation));
 }
 
-export function linkTaskReferences(text: string, openTask?: OpenTaskReference): ReactNode {
-  if (!openTask) return text;
-  const references = taskReferences(text);
+export function linkReferences(text: string, open?: OpenReference): ReactNode {
+  if (!open) return text;
+  const references = findReferences(text);
   if (references.length === 0) return text;
 
   const parts: ReactNode[] = [];
   let end = 0;
-  for (const reference of references) {
+  for (const { kind, id, index, text: source } of references) {
     parts.push(
-      text.slice(end, reference.index),
-      <TaskReferenceLink key={reference.index} id={reference.id} openTask={openTask} />,
+      text.slice(end, index),
+      <ReferenceLink key={index} reference={{ kind, id }} open={open} />,
     );
-    end = reference.index + reference.text.length;
+    end = index + source.length;
   }
   parts.push(text.slice(end));
   return parts;
 }
 
-export function TaskReferenceLink({
-  id,
-  openTask,
+export function ReferenceLink({
+  reference,
+  open,
   children,
 }: {
-  id: string;
-  openTask: OpenTaskReference;
+  reference: Reference;
+  open: OpenReference;
   children?: ReactNode;
 }) {
   return (
     <button
       type="button"
       className={styles.taskReferenceLink}
-      title={`Open task ${formatTaskReference(id)}`}
-      onClick={() => openTask(id)}
+      title={`Open ${reference.kind} ${formatReference(reference)}`}
+      onClick={() => open(reference)}
     >
-      {children ?? taskReferenceLabel(id)}
+      {children ?? referenceLabel(reference)}
     </button>
   );
 }

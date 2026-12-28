@@ -88,6 +88,7 @@ export function Workspace({
   theme,
   onOpenTask,
   onOpenProject,
+  onOpenEpic,
   shown = active,
   initialTaskId,
   onCloseWorkspace,
@@ -105,7 +106,8 @@ export function Workspace({
   mods: ModsState;
   theme: ModTheme;
   onOpenTask: (id: string) => void;
-  onOpenProject: (id: string, epicId?: string) => void;
+  onOpenProject: (id: string) => void;
+  onOpenEpic: (id: string) => void;
   initialTaskId?: string;
   onCloseWorkspace: () => void;
   onTerminalPaneChange?: (taskId: string, open: boolean) => void;
@@ -438,7 +440,7 @@ export function Workspace({
           const Host = page?.bundled && page.manifest.id === codeDiffModId ? CodeDiffHost : ModHost;
           const task =
             content?.kind === "task"
-              ? board.tasks.find((item) => item.id === content.id && !item.epic)
+              ? board.tasks.find((item) => item.id === content.id)
               : undefined;
           const assignedTask = content?.kind === "task" && content.id === initialTaskId;
           return (
@@ -546,7 +548,8 @@ export function Workspace({
                         return setPaneContent(current, paneId, null);
                       });
                     }}
-                    onOpenProject={() => onOpenProject(task.projectId, task.epicId)}
+                    onOpenProject={() => onOpenProject(task.projectId)}
+                    onOpenEpic={onOpenEpic}
                     onOpenFile={(preview) => openFilePreview(paneId, task.id, preview)}
                     onOpenDiff={canOpenDiff ? () => openDiff(paneId, task.id) : undefined}
                     dirtyPanes={dirtyPanes.current}
@@ -629,7 +632,7 @@ export function Workspace({
       </div>
       {active && pickingTask && (
         <SearchDialog
-          tasks={board.tasks.filter((task) => !task.epic)}
+          tasks={board.tasks}
           projects={board.projects}
           showProjects
           onClose={() => setPickingTask(null)}
@@ -704,6 +707,7 @@ function WorkspaceTask({
   onClose,
   confirmArchiveWorkspace,
   onOpenProject,
+  onOpenEpic,
   onOpenDiff,
   onOpenFile,
   dirtyPanes,
@@ -716,6 +720,7 @@ function WorkspaceTask({
   onClose: (reason: TaskDetailCloseReason) => void;
   confirmArchiveWorkspace?: (() => boolean) | undefined;
   onOpenProject: () => void;
+  onOpenEpic: (id: string) => void;
   onOpenDiff?: (() => void) | undefined;
   onOpenFile: (preview: TaskFilePreview) => void;
   dirtyPanes: Set<string>;
@@ -740,6 +745,7 @@ function WorkspaceTask({
       onClose={onClose}
       confirmArchiveWorkspace={confirmArchiveWorkspace}
       onOpenProject={onOpenProject}
+      onOpenEpic={onOpenEpic}
       onOpenDiff={onOpenDiff}
       onOpenFile={onOpenFile}
       onDirtyChange={onDirtyChange}

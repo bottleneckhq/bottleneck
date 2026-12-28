@@ -644,11 +644,6 @@ exports[`operation contracts are stable 1`] = `
                       },
                     ],
                   },
-                  "epic": {
-                    "additionalProperties": false,
-                    "properties": {},
-                    "type": "object",
-                  },
                   "epicId": {
                     "format": "uuid",
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
@@ -894,11 +889,6 @@ exports[`operation contracts are stable 1`] = `
                   },
                 ],
               },
-              "epic": {
-                "additionalProperties": false,
-                "properties": {},
-                "type": "object",
-              },
               "epicId": {
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
@@ -1088,11 +1078,6 @@ exports[`operation contracts are stable 1`] = `
                   },
                 ],
               },
-              "epic": {
-                "additionalProperties": false,
-                "properties": {},
-                "type": "object",
-              },
               "epicId": {
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
@@ -1238,16 +1223,11 @@ exports[`operation contracts are stable 1`] = `
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
-          "task": {
+          "epic": {
             "additionalProperties": {},
             "properties": {
               "body": {
                 "type": "string",
-              },
-              "conversation": {
-                "additionalProperties": false,
-                "properties": {},
-                "type": "object",
               },
               "createdAt": {
                 "maximum": 9007199254740991,
@@ -1271,100 +1251,15 @@ exports[`operation contracts are stable 1`] = `
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
                 "type": "string",
               },
-              "effortLevel": {
-                "anyOf": [
-                  {
-                    "minLength": 1,
-                    "type": "string",
-                  },
-                  {
-                    "type": "null",
-                  },
-                ],
-              },
-              "epic": {
-                "additionalProperties": false,
-                "properties": {},
-                "type": "object",
-              },
-              "epicId": {
-                "format": "uuid",
-                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
-                "type": "string",
-              },
               "id": {
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
                 "type": "string",
               },
-              "model": {
-                "anyOf": [
-                  {
-                    "minLength": 1,
-                    "type": "string",
-                  },
-                  {
-                    "type": "null",
-                  },
-                ],
-              },
-              "needsInputReason": {
-                "anyOf": [
-                  {
-                    "enum": [
-                      "question",
-                      "permission",
-                      "auth",
-                      "budget",
-                    ],
-                    "type": "string",
-                  },
-                  {
-                    "type": "null",
-                  },
-                ],
-              },
               "projectId": {
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
                 "type": "string",
-              },
-              "provider": {
-                "anyOf": [
-                  {
-                    "enum": [
-                      "claude",
-                      "codex",
-                      "grok",
-                      "antigravity",
-                      "opencode",
-                      "custom",
-                    ],
-                    "type": "string",
-                  },
-                  {
-                    "type": "null",
-                  },
-                ],
-              },
-              "status": {
-                "enum": [
-                  "draft",
-                  "queued",
-                  "working",
-                  "needs_input",
-                  "pending_approval",
-                  "done",
-                ],
-                "type": "string",
-              },
-              "tags": {
-                "default": [],
-                "items": {
-                  "minLength": 1,
-                  "type": "string",
-                },
-                "type": "array",
               },
               "title": {
                 "minLength": 1,
@@ -1385,18 +1280,99 @@ exports[`operation contracts are stable 1`] = `
               "projectId",
               "title",
               "body",
-              "status",
-              "needsInputReason",
-              "provider",
-              "model",
-              "effortLevel",
-              "tags",
             ],
             "type": "object",
           },
         },
         "required": [
-          "task",
+          "epic",
+        ],
+        "type": "object",
+      },
+    },
+    "epics.list": {
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "projectId": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string",
+          },
+        },
+        "type": "object",
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "epics": {
+            "items": {
+              "additionalProperties": {},
+              "properties": {
+                "body": {
+                  "type": "string",
+                },
+                "createdAt": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "deletedAt": {
+                  "anyOf": [
+                    {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                },
+                "deviceId": {
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                  "type": "string",
+                },
+                "id": {
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                  "type": "string",
+                },
+                "projectId": {
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                  "type": "string",
+                },
+                "title": {
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "updatedAt": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+              },
+              "required": [
+                "id",
+                "createdAt",
+                "updatedAt",
+                "deletedAt",
+                "deviceId",
+                "projectId",
+                "title",
+                "body",
+              ],
+              "type": "object",
+            },
+            "type": "array",
+          },
+        },
+        "required": [
+          "epics",
         ],
         "type": "object",
       },
@@ -1477,11 +1453,6 @@ exports[`operation contracts are stable 1`] = `
                     "type": "null",
                   },
                 ],
-              },
-              "epic": {
-                "additionalProperties": false,
-                "properties": {},
-                "type": "object",
               },
               "epicId": {
                 "format": "uuid",
@@ -1628,16 +1599,11 @@ exports[`operation contracts are stable 1`] = `
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
-          "task": {
+          "epic": {
             "additionalProperties": {},
             "properties": {
               "body": {
                 "type": "string",
-              },
-              "conversation": {
-                "additionalProperties": false,
-                "properties": {},
-                "type": "object",
               },
               "createdAt": {
                 "maximum": 9007199254740991,
@@ -1661,100 +1627,15 @@ exports[`operation contracts are stable 1`] = `
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
                 "type": "string",
               },
-              "effortLevel": {
-                "anyOf": [
-                  {
-                    "minLength": 1,
-                    "type": "string",
-                  },
-                  {
-                    "type": "null",
-                  },
-                ],
-              },
-              "epic": {
-                "additionalProperties": false,
-                "properties": {},
-                "type": "object",
-              },
-              "epicId": {
-                "format": "uuid",
-                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
-                "type": "string",
-              },
               "id": {
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
                 "type": "string",
               },
-              "model": {
-                "anyOf": [
-                  {
-                    "minLength": 1,
-                    "type": "string",
-                  },
-                  {
-                    "type": "null",
-                  },
-                ],
-              },
-              "needsInputReason": {
-                "anyOf": [
-                  {
-                    "enum": [
-                      "question",
-                      "permission",
-                      "auth",
-                      "budget",
-                    ],
-                    "type": "string",
-                  },
-                  {
-                    "type": "null",
-                  },
-                ],
-              },
               "projectId": {
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
                 "type": "string",
-              },
-              "provider": {
-                "anyOf": [
-                  {
-                    "enum": [
-                      "claude",
-                      "codex",
-                      "grok",
-                      "antigravity",
-                      "opencode",
-                      "custom",
-                    ],
-                    "type": "string",
-                  },
-                  {
-                    "type": "null",
-                  },
-                ],
-              },
-              "status": {
-                "enum": [
-                  "draft",
-                  "queued",
-                  "working",
-                  "needs_input",
-                  "pending_approval",
-                  "done",
-                ],
-                "type": "string",
-              },
-              "tags": {
-                "default": [],
-                "items": {
-                  "minLength": 1,
-                  "type": "string",
-                },
-                "type": "array",
               },
               "title": {
                 "minLength": 1,
@@ -1775,18 +1656,12 @@ exports[`operation contracts are stable 1`] = `
               "projectId",
               "title",
               "body",
-              "status",
-              "needsInputReason",
-              "provider",
-              "model",
-              "effortLevel",
-              "tags",
             ],
             "type": "object",
           },
         },
         "required": [
-          "task",
+          "epic",
         ],
         "type": "object",
       },
@@ -4145,11 +4020,6 @@ exports[`operation contracts are stable 1`] = `
                   },
                 ],
               },
-              "epic": {
-                "additionalProperties": false,
-                "properties": {},
-                "type": "object",
-              },
               "epicId": {
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
@@ -4327,11 +4197,6 @@ exports[`operation contracts are stable 1`] = `
                     "type": "null",
                   },
                 ],
-              },
-              "epic": {
-                "additionalProperties": false,
-                "properties": {},
-                "type": "object",
               },
               "epicId": {
                 "format": "uuid",
@@ -5246,11 +5111,6 @@ exports[`operation contracts are stable 1`] = `
                   },
                 ],
               },
-              "epic": {
-                "additionalProperties": false,
-                "properties": {},
-                "type": "object",
-              },
               "epicId": {
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
@@ -5437,11 +5297,6 @@ exports[`operation contracts are stable 1`] = `
                       "type": "null",
                     },
                   ],
-                },
-                "epic": {
-                  "additionalProperties": false,
-                  "properties": {},
-                  "type": "object",
                 },
                 "epicId": {
                   "format": "uuid",
@@ -6396,11 +6251,6 @@ exports[`operation contracts are stable 1`] = `
                   },
                 ],
               },
-              "epic": {
-                "additionalProperties": false,
-                "properties": {},
-                "type": "object",
-              },
               "epicId": {
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
@@ -7080,11 +6930,6 @@ exports[`operation contracts are stable 1`] = `
                     "type": "null",
                   },
                 ],
-              },
-              "epic": {
-                "additionalProperties": false,
-                "properties": {},
-                "type": "object",
               },
               "epicId": {
                 "format": "uuid",

@@ -142,6 +142,40 @@ func Show(w io.Writer, s *store.Store, id string) error {
 	return nil
 }
 
+// ShowEpic describes an epic and every task in it, finished ones included.
+func ShowEpic(w io.Writer, s *store.Store, id string) error {
+	epic, err := s.Epic(id)
+	if err != nil {
+		return err
+	}
+	if epic == nil {
+		return fmt.Errorf("no epic has the ID %q", id)
+	}
+	tasks, err := s.EpicTasks(id)
+	if err != nil {
+		return err
+	}
+	done := 0
+	for _, t := range tasks {
+		if t.Status == store.Done {
+			done++
+		}
+	}
+	fmt.Fprintf(w, "%s\nEpic id %s · %s\n%d of %d done\n", clean(epic.Title), epic.ID, clean(epic.Project), done, len(tasks))
+	if epic.Body != "" {
+		fmt.Fprintf(w, "\n## Plan and goal\n\n%s\n", cleanLines(epic.Body))
+	}
+	if len(tasks) == 0 {
+		fmt.Fprintln(w, "\nNo tasks yet.")
+		return nil
+	}
+	fmt.Fprintln(w, "\n## Tasks\n\n`bottleneck tasks <id>` shows one task in full.")
+	for _, t := range tasks {
+		fmt.Fprintf(w, "\n- %s\n  %s · %s\n", clean(t.Title), columnNames[columnOf[t.Status]], facts(t))
+	}
+	return nil
+}
+
 func prompt(t *store.Task) string {
 	if t.Body != "" {
 		return t.Body

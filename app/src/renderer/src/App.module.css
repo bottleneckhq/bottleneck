@@ -1380,6 +1380,14 @@ button kbd {
   flex-basis: 100%;
   justify-content: flex-end;
 }
+.detailBreadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-dim);
+  font-size: 12px;
+}
 .detailProject {
   justify-content: flex-start;
   min-width: 0;
@@ -3439,21 +3447,47 @@ button kbd {
   color: var(--accent);
 }
 
-.epicSection,
 .epicForm {
   display: grid;
   gap: 10px;
   min-width: 0;
 }
 
-.epicSection {
-  padding-block: 10px;
-  border-top: 1px solid var(--border);
-}
-
-.epicSection > button,
 .epicForm > button {
   justify-self: start;
+}
+
+.epicList,
+.epicTasks {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.epicLink {
+  width: 100%;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.epicLink span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.epicLink span:last-child {
+  flex-shrink: 0;
+}
+
+.epicTasks li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
 }
 
 .epicForm label {

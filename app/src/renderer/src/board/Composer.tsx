@@ -1,4 +1,4 @@
-import { agentProviderSchema, GENERAL_PROJECT_ID, type Project, type Task } from "#schema";
+import { agentProviderSchema, GENERAL_PROJECT_ID, type Epic, type Project } from "#schema";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 
 import styles from "../App.module.css";
@@ -47,7 +47,7 @@ export function Composer({
   projects: Project[];
   projectId: string;
   /** The epic to start in, unless there is an unsent prompt. */
-  epic?: Task | undefined;
+  epic?: Epic | undefined;
   board: BoardState;
   onClose: () => void;
 }) {
@@ -198,8 +198,7 @@ export function Composer({
       let epicId = epic?.id;
       if (epic && !epicId) {
         const { projectId, title } = epic;
-        const saved = await api.call("epics.create", { projectId, title, body: "" });
-        epicId = saved.task.id;
+        epicId = (await board.createEpic({ projectId, title, body: "" })).id;
         // Epics can't be deleted, so trying again must reuse this one.
         changeDraft({ ...latest.current, epic: { projectId, id: epicId, title } });
       }
@@ -215,7 +214,7 @@ export function Composer({
       });
       if (epicId) {
         try {
-          await api.call("epics.setTask", { taskId: created.id, epicId });
+          await board.setTaskEpic({ taskId: created.id, epicId });
         } catch (reason) {
           board.setError(
             `Task saved as a draft; it could not be added to its epic: ${errorMessage(reason)}`,
@@ -324,6 +323,7 @@ export function Composer({
             </select>
             {epicsShown && (
               <EpicPicker
+                epics={board.epics}
                 tasks={board.tasks}
                 projectId={draft.projectId}
                 value={epic}

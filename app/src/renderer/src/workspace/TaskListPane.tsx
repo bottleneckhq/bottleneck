@@ -6,19 +6,25 @@ import type { BoardState } from "../board/use-board";
 import styles from "./Workspace.module.css";
 
 export function TaskListPane({
-  board: { tasks, projects, runningTaskIds, cliTaskIds, activityPreviews, cardWorkspaces },
+  board: { tasks, epics, projects, runningTaskIds, cliTaskIds, activityPreviews, cardWorkspaces },
   terminalTaskIds,
   onOpenTask,
 }: {
   board: Pick<
     BoardState,
-    "tasks" | "projects" | "runningTaskIds" | "cliTaskIds" | "activityPreviews" | "cardWorkspaces"
+    | "tasks"
+    | "epics"
+    | "projects"
+    | "runningTaskIds"
+    | "cliTaskIds"
+    | "activityPreviews"
+    | "cardWorkspaces"
   >;
   terminalTaskIds?: ReadonlySet<string> | undefined;
   onOpenTask: (id: string) => void;
 }) {
   const recent = useMemo(() => [...tasks].sort(compareBoardTasks), [tasks]);
-  const epicTitles = useMemo(() => epicTitlesById(tasks), [tasks]);
+  const epicTitles = useMemo(() => epicTitlesById(epics), [epics]);
   const projectNames = useMemo(
     () => new Map(projects.map(({ id, name }) => [id, name])),
     [projects],

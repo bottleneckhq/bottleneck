@@ -70,6 +70,7 @@ export function createHandlers({
   return {
     ...(epics
       ? {
+          "epics.list": epics.list,
           "epics.create": epics.create,
           "epics.update": epics.update,
           "epics.addTask": epics.addTask,

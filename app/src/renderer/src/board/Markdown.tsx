@@ -1,14 +1,14 @@
 import { marked } from "marked";
 import { Fragment, useContext, type CSSProperties, type ReactNode } from "react";
 
-import { parseTaskReference } from "../../../shared/task-references";
+import { parseReference } from "../../../shared/task-references";
 import styles from "../App.module.css";
 import { linkKind } from "./links";
 import {
-  linkTaskReferences,
-  TaskReferenceLink,
-  TaskReferenceNavigation,
-  type OpenTaskReference,
+  linkReferences,
+  ReferenceLink,
+  ReferenceNavigation,
+  type OpenReference,
 } from "./TaskReferences";
 
 // Parsed bodies keyed by source text, so polling re-renders don't re-parse the feed.
@@ -29,13 +29,13 @@ export function Markdown({
   /** Opens a file link. Without it, file links stay inert. */
   onOpenFile?: (href: string) => void;
 }) {
-  const openTask = useContext(TaskReferenceNavigation);
-  return <>{renderChildren(parse(text), "md", { openFile: onOpenFile, openTask })}</>;
+  const openReference = useContext(ReferenceNavigation);
+  return <>{renderChildren(parse(text), "md", { openFile: onOpenFile, openReference })}</>;
 }
 
 type MarkdownLinks = {
   openFile: ((href: string) => void) | undefined;
-  openTask: OpenTaskReference | undefined;
+  openReference: OpenReference | undefined;
 };
 
 function parse(text: string): HTMLElement {
@@ -65,17 +65,17 @@ function renderNode(node: ChildNode, key: string, links: MarkdownLinks): ReactNo
     // React rejects text directly inside table structure, and Marked's is only newlines.
     if (!text.trim() && tableStructure.has(node.parentNode?.nodeName.toLowerCase() ?? ""))
       return null;
-    return <Fragment key={key}>{linkTaskReferences(text, links.openTask)}</Fragment>;
+    return <Fragment key={key}>{linkReferences(text, links.openReference)}</Fragment>;
   }
   if (node.nodeType !== Node.ELEMENT_NODE) return null;
 
   const element = node as HTMLElement;
   const tag = element.tagName.toLowerCase();
-  const { openTask, openFile } = links;
+  const { openReference, openFile } = links;
   const children = renderChildren(
     element,
     key,
-    tag === "a" || tag === "pre" || tag === "code" ? { ...links, openTask: undefined } : links,
+    tag === "a" || tag === "pre" || tag === "code" ? { ...links, openReference: undefined } : links,
   );
   switch (tag) {
     case "p":
@@ -134,10 +134,14 @@ function renderNode(node: ChildNode, key: string, links: MarkdownLinks): ReactNo
         />
       ) : null;
     case "code": {
-      const taskId = openTask && parseTaskReference(element.textContent);
+      const reference = openReference && parseReference(element.textContent);
       return (
         <code key={key}>
-          {taskId && openTask ? <TaskReferenceLink id={taskId} openTask={openTask} /> : children}
+          {reference && openReference ? (
+            <ReferenceLink reference={reference} open={openReference} />
+          ) : (
+            children
+          )}
         </code>
       );
     }
@@ -181,16 +185,16 @@ function renderNode(node: ChildNode, key: string, links: MarkdownLinks): ReactNo
     case "a": {
       const href = element.getAttribute("href") ?? "";
       const title = element.getAttribute("title") ?? href;
-      const taskId = parseTaskReference(href);
-      if (taskId && openTask) {
+      const reference = parseReference(href);
+      if (reference && openReference) {
         const label = element.textContent.trim();
         return (
-          <TaskReferenceLink key={key} id={taskId} openTask={openTask}>
-            {label && !parseTaskReference(label) ? children : undefined}
-          </TaskReferenceLink>
+          <ReferenceLink key={key} reference={reference} open={openReference}>
+            {label && !parseReference(label) ? children : undefined}
+          </ReferenceLink>
         );
       }
-      const kind = taskId ? null : linkKind(href);
+      const kind = reference ? null : linkKind(href);
       // Main routes web and file links through their respective handlers.
       if (kind === "web")
         return (

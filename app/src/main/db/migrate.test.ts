@@ -27,12 +27,13 @@ afterEach(() => {
 describe("migrate", () => {
   test("creates every table on a fresh database", () => {
     const db = openDatabase(":memory:");
-    expect(migrate(db, migrations)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(migrate(db, migrations)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
     expect(tables(db)).toEqual([
       "artifact_device_local",
       "artifacts",
       "change_log",
       "cli_executable_device_local",
+      "epics",
       "events",
       "meta",
       "project_device_local",
@@ -75,7 +76,7 @@ describe("migrate", () => {
 
   test("keeps working after a newer version adds to the database", () => {
     const db = openDatabase(":memory:");
-    const future = { id: 9, name: "future", sql: "CREATE TABLE future (id TEXT) STRICT;" };
+    const future = { id: 10, name: "future", sql: "CREATE TABLE future (id TEXT) STRICT;" };
     migrate(db, [...migrations, future]);
     expect(migrate(db, migrations)).toEqual([]);
   });
@@ -84,6 +85,50 @@ describe("migrate", () => {
     const db = openDatabase(":memory:");
     migrate(db, migrations);
     expect(() => migrate(db, migrations.slice(0, 6))).toThrow(/Update the app/);
+  });
+
+  test("moves epics out of the tasks table with their tasks still in them", () => {
+    const db = openDatabase(":memory:");
+    migrate(db, migrations.slice(0, 8));
+    db.exec(`INSERT INTO projects (id, name, created_at, updated_at, device_id) VALUES ('p', 'App', 1, 1, 'd');
+      INSERT INTO tasks (id, project_id, title, body, status, created_at, updated_at, device_id, extra) VALUES
+        ('epic', 'p', 'Launch', 'Plan', 'draft', 2, 3, 'd', '{"epic":{},"later":"kept"}'),
+        ('member', 'p', 'Work', '', 'draft', 4, 5, 'd', '{"epicId":"epic"}');
+      INSERT INTO runs (id, task_id, provider, model, effort, status, created_at, updated_at, device_id)
+        VALUES ('run', 'epic', 'codex', 'm', '{}', 'exited', 1, 1, 'd');
+      INSERT INTO events (id, task_id, run_id, kind, created_at, updated_at, device_id) VALUES
+        ('e1', 'epic', 'run', 'task.created', 1, 1, 'd'), ('e2', 'member', NULL, 'task.created', 1, 1, 'd');
+      INSERT INTO artifacts (id, task_id, run_id, kind, created_at, updated_at, device_id)
+        VALUES ('a', 'epic', 'run', 'worktree', 1, 1, 'd');
+      INSERT INTO artifact_device_local (artifact_id, device_id, worktree_path, updated_at)
+        VALUES ('a', 'd', '/tmp/a', 1);
+      INSERT INTO change_log (entity, entity_id, changed_at) VALUES
+        ('task', 'epic', 3), ('event', 'e1', 1), ('task', 'member', 5);`);
+
+    expect(migrate(db, migrations)).toEqual([9]);
+    expect(db.prepare("SELECT * FROM epics").all()).toEqual([
+      {
+        id: "epic",
+        project_id: "p",
+        title: "Launch",
+        body: "Plan",
+        created_at: 2,
+        updated_at: 3,
+        deleted_at: null,
+        device_id: "d",
+        extra: '{"later":"kept"}',
+      },
+    ]);
+    expect(db.prepare("SELECT id, extra FROM tasks").all()).toEqual([
+      { id: "member", extra: '{"epicId":"epic"}' },
+    ]);
+    expect(db.prepare("SELECT id FROM events").all()).toEqual([{ id: "e2" }]);
+    expect(db.prepare("SELECT entity, entity_id FROM change_log ORDER BY seq").all()).toEqual([
+      { entity: "task", entity_id: "member" },
+      { entity: "epic", entity_id: "epic" },
+    ]);
+    expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+    expect(() => migrate(db, migrations.slice(0, 8))).toThrow(/Update the app/);
   });
 
   // The CLI embeds these files. After adding a migration, run
@@ -111,7 +156,7 @@ describe("migrate", () => {
 
   test("rejects a gap in applied history instead of rerunning migrations", () => {
     const db = openDatabase(":memory:");
-    migrate(db, [...migrations, { id: 9, name: "future", sql: "SELECT 1;" }]);
+    migrate(db, [...migrations, { id: 10, name: "future", sql: "SELECT 1;" }]);
     db.exec("DELETE FROM schema_migrations WHERE id = 1");
     expect(() => migrate(db, migrations)).toThrow(/history has gaps/);
   });

@@ -10,7 +10,6 @@ import {
 } from "react";
 
 import styles from "../App.module.css";
-import { formatTaskReference } from "../../../shared/task-references";
 import type { BoardState } from "./use-board";
 import { dialogOpen, hasCommand, isFocusInput } from "./shortcuts";
 import { draftFor, type AgentDraft } from "./task-draft";
@@ -27,9 +26,9 @@ import {
 } from "./task-display";
 import { TaskActivity } from "./TaskActivity";
 import type { TaskFilePreview } from "./links";
-import { taskReferenceLabel } from "./TaskReferences";
+import { CopyReferenceButton } from "./CopyReferenceButton";
 import { StatusBadge } from "./StatusBadge";
-import { CloseIcon, CopyIcon, MoreIcon } from "./icons";
+import { CloseIcon, MoreIcon } from "./icons";
 import { AgentFields, RefreshModelsButton } from "./TaskFields";
 import { Modal } from "./Modal";
 import { TaskTitle } from "./TaskTitle";
@@ -86,6 +85,7 @@ export function TaskDetail({
   onClose,
   confirmArchiveWorkspace,
   onOpenProject,
+  onOpenEpic,
   onDirtyChange,
   onOpenDiff,
   onOpenFile,
@@ -99,6 +99,7 @@ export function TaskDetail({
   onClose: (reason: TaskDetailCloseReason) => void;
   confirmArchiveWorkspace?: (() => boolean) | undefined;
   onOpenProject: () => void;
+  onOpenEpic: (id: string) => void;
   onDirtyChange: (dirty: boolean) => void;
   onOpenFile: (preview: TaskFilePreview) => void;
   onOpenDiff?: (() => void) | undefined;
@@ -125,8 +126,7 @@ export function TaskDetail({
   // The agent, model, and effort being picked in the agent dialog, saved together.
   const [agentDraft, setAgentDraft] = useState<ComposerDraft | null>(null);
   const [actionsOpen, setActionsOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const taskReference = formatTaskReference(task.id);
+  const epic = board.epics.find((item) => item.id === task.epicId);
   const publishToast = useContext(ToastPublisher);
   const [resolvingCheck, setResolvingCheck] = useState(false);
   const [finishing, setFinishing] = useState(false);
@@ -792,34 +792,31 @@ export function TaskDetail({
     <aside ref={detail} className={styles.detail} aria-label="Task detail">
       <div className={styles.detailScroll}>
         <header className={styles.detailHeader}>
-          <button
-            className={styles.detailProject}
-            onClick={onOpenProject}
-            title={task.epicId ? "Open epic" : "Open project"}
-          >
-            <span>
-              {board.projects.find((item) => item.id === draft.projectId)?.name ??
-                project?.name ??
-                "Project"}
-              {task.epicId && " / Epic"}
-            </span>
-            <span aria-hidden="true">→</span>
-          </button>
-          <div className={styles.detailHeaderActions}>
-            <button
-              className={styles.taskReference}
-              aria-label="Copy task reference"
-              title={copied ? "Copied!" : taskReference}
-              onClick={() => {
-                void navigator.clipboard.writeText(taskReference).then(
-                  () => setCopied(true),
-                  (reason: unknown) => setError(errorMessage(reason)),
-                );
-              }}
-            >
-              <span>{copied ? "Copied" : taskReferenceLabel(task.id)}</span>
-              <CopyIcon />
+          <div className={styles.detailBreadcrumb}>
+            <button className={styles.detailProject} onClick={onOpenProject} title="Open project">
+              <span>
+                {board.projects.find((item) => item.id === draft.projectId)?.name ??
+                  project?.name ??
+                  "Project"}
+              </span>
+              {!epic && <span aria-hidden="true">→</span>}
             </button>
+            {epic && (
+              <>
+                <span aria-hidden="true">/</span>
+                <button
+                  className={styles.detailProject}
+                  onClick={() => onOpenEpic(epic.id)}
+                  title={`Open epic: ${epic.title}`}
+                >
+                  <span>{epic.title}</span>
+                  <span aria-hidden="true">→</span>
+                </button>
+              </>
+            )}
+          </div>
+          <div className={styles.detailHeaderActions}>
+            <CopyReferenceButton reference={{ kind: "task", id: task.id }} onError={setError} />
             <AddTagButton disabled={board.busy || addingTag} onClick={() => setAddingTag(true)} />
             <div className={styles.detailMenu} ref={actions}>
               <button
@@ -870,8 +867,13 @@ export function TaskDetail({
                     </button>
                   )}
                   <button role="menuitem" onClick={onOpenProject}>
-                    {task.epicId ? "View epic" : "View project"}
+                    View project
                   </button>
+                  {epic && (
+                    <button role="menuitem" onClick={() => onOpenEpic(epic.id)}>
+                      View epic
+                    </button>
+                  )}
                   <button
                     role="menuitem"
                     disabled={board.busy}

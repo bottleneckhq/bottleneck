@@ -8,7 +8,7 @@ import { AttachmentList, type ImagePreview } from "./Attachments";
 import { commentCount, eventComments } from "./DiffComments";
 import { openTaskFileLink, type TaskFilePreview } from "./links";
 import { TaskActivityTimeline } from "./TaskActivityTimeline";
-import { TaskReferenceText } from "./TaskReferences";
+import { ReferenceText } from "./TaskReferences";
 import { Modal } from "./Modal";
 import { errorMessage } from "./task-display";
 
@@ -288,7 +288,7 @@ export function TaskActivity({
           <div className={styles.feedUser}>
             <strong>You:</strong>
             <p>
-              <TaskReferenceText text={latestPrompt} />
+              <ReferenceText text={latestPrompt} />
             </p>
             {latestComments > 0 && (
               <span className={styles.help}>{commentCount(latestComments)}</span>

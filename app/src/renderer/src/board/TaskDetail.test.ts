@@ -25,6 +25,7 @@ const board: BoardState = {
   projects: [project],
   projectGroups: [],
   tasks: [task],
+  epics: [],
   runningTaskIds: new Set<string>(),
   cliTaskIds: new Set<string>(),
   activityPreviews: new Map(),
@@ -49,6 +50,10 @@ const board: BoardState = {
   shouldMerge: vi.fn(async () => false),
   archiveTask: vi.fn(async () => task),
   confirmDone: vi.fn(async () => true),
+  createEpic: vi.fn(),
+  updateEpic: vi.fn(),
+  addEpicTask: vi.fn(async () => task),
+  setTaskEpic: vi.fn(async () => task),
   createProject: vi.fn(async () => project),
   updateProject: vi.fn(async () => project),
   saveProjectGroups: vi.fn(async () => {}),
@@ -73,6 +78,7 @@ function render(status: TaskStatus, changes: Partial<Task> = {}, defaults = boar
       onOpenFile: () => {},
       onClose: vi.fn(),
       onOpenProject: vi.fn(),
+      onOpenEpic: vi.fn(),
       onDirtyChange: vi.fn(),
     }),
   );
@@ -91,6 +97,16 @@ describe("task workspace", () => {
     expect(html).toContain('aria-label="Task activity"');
     expect(html).not.toContain("<select");
     expect(html).not.toContain('aria-label="Reply to the agent"');
+  });
+
+  it("links to the task's epic beside its project", () => {
+    const epic = { ...record, id: uuidv7(), projectId: project.id, title: "Launch plan", body: "" };
+    board.epics.push(epic);
+    const html = render("draft", { epicId: epic.id });
+    board.epics.pop();
+    expect(html).toContain('title="Open project"><span>Bottleneck</span>');
+    expect(html).toContain('title="Open epic: Launch plan"><span>Launch plan</span>');
+    expect(render("draft")).not.toContain("Open epic");
   });
 
   it("disables Queue when the draft prompt is empty", () => {

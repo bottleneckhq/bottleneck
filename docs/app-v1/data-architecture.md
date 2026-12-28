@@ -33,6 +33,7 @@ ID was typed in a terminal during that turn, and is never sent again as a reply.
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Projects              | Syncable identity/name/default branch; project IDs are required on tasks; General has a fixed ID                                                                                     |
 | Tasks                 | Syncable intent (`title`, `body`), status/reason, assigned provider/model/effort preferences, and a list of `tags`                                                                   |
+| Epics                 | Syncable title and notes (`body`) for a collection of tasks in one project; each task names its epic in `epicId`                                                                     |
 | Runs                  | Syncable attempts with provider, model preference, effort budget shape, session ID, timing, usage, and exit reason                                                                   |
 | Events                | Syncable timeline: task changes, user/agent messages, commands, errors, and run markers                                                                                              |
 | Artifacts             | Contract and SQL table for branch/worktree/diff/attachment metadata; image attachments and [task worktrees](worktrees.md) implemented                                                |
@@ -74,7 +75,8 @@ creates the tables; mods, replies, and activity pagination reuse them.
 paths; see [task worktrees](worktrees.md#implementation).
 `0005-epics.ts` added an earlier epic design, and `0006-simple-epics.ts` drops its
 table and index. Epic membership is saved in task `extra`. Both require an updated
-app and CLI. See [epics](epics.md).
+app and CLI. Epics stayed marked task records until `0009-epics-table.ts` moved them to
+their own table; it also requires an updated app and CLI. See [epics](epics.md).
 `0007-task-archive.ts` raises the minimum compatible migration to 7. Earlier
 clients can mistake an archived task for a deletion and remove its files.
 Update and restart both programs before archiving from either one.
@@ -189,6 +191,10 @@ UUID to open the task from the local board, or report that it is unavailable.
 The dispatcher explains the syntax to agents when it sends a prompt containing a reference,
 and General's and Bot's instructions explain how to cite one. The CLI accepts the
 reference in any task ID argument.
+
+Epic references use `bottleneck-epic#<uuid>` and work the same way: the epic's page copies
+them, links read "Epic" and a number, and they open the epic. `bottleneck epics` accepts them.
+Task commands reject them, and `bottleneck epics` rejects task references.
 
 Images pasted or dropped into New task, a draft task's prompt, or a reply are uploaded with
 `attachments.create` and stored as `<data folder>/attachments/<id>.<ext>` on that

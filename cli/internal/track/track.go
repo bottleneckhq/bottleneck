@@ -112,9 +112,6 @@ func Handle(s *store.Store, e Event) error {
 			return state.save(c, e.Provider, e.SessionID)
 		}
 		task, err := find(c, e, state)
-		if task != nil && task.Epic {
-			return nil
-		}
 		if err != nil {
 			return err
 		}

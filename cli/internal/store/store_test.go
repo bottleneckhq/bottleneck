@@ -133,7 +133,7 @@ func TestNewerDatabases(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := s.DeviceID
-	if _, err := s.db.Exec("INSERT INTO schema_migrations VALUES (9, 'future', 'x', 1)"); err != nil {
+	if _, err := s.db.Exec("INSERT INTO schema_migrations VALUES (10, 'future', 'x', 1)"); err != nil {
 		t.Fatal(err)
 	}
 	s.Close()
@@ -143,7 +143,7 @@ func TestNewerDatabases(t *testing.T) {
 	if s.DeviceID != id {
 		t.Error("the device ID changed")
 	}
-	s.SetMeta(minMigrationKey, "9")
+	s.SetMeta(minMigrationKey, "10")
 	s.Close()
 	if s, err = OpenPath(path); err == nil {
 		s.Close()
@@ -164,7 +164,7 @@ func TestDoesNotStrandOldData(t *testing.T) {
 	}
 }
 
-func TestDesktopEpicCardsAreReadOnly(t *testing.T) {
+func TestEpicsAreSeparateFromTasks(t *testing.T) {
 	s, err := OpenPath(filepath.Join(t.TempDir(), "epics.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -174,39 +174,41 @@ func TestDesktopEpicCardsAreReadOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parent, err := s.CreateTask(project.ID, "Epic", "Goal", "", "", "")
-	if err != nil {
+	epic := NewID()
+	if _, err := s.db.Exec(`INSERT INTO epics (id, project_id, title, body, created_at, updated_at, device_id)
+		VALUES (?, ?, 'Epic', 'Goal', 1, 1, ?)`, epic, project.ID, s.DeviceID); err != nil {
 		t.Fatal(err)
 	}
 	child, err := s.CreateTask(project.ID, "Child", "Work", "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.Exec(`UPDATE tasks SET extra = json_object('epic', json_object()) WHERE id = ?`, parent.ID); err != nil {
+	if _, err := s.CreateTask(project.ID, "Other", "Work", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.Exec(`UPDATE tasks SET extra = json_object('epicId', ?) WHERE id = ?`, parent.ID, child.ID); err != nil {
+	if _, err := s.db.Exec(`UPDATE tasks SET extra = json_object('epicId', ?) WHERE id = ?`, epic, child.ID); err != nil {
 		t.Fatal(err)
 	}
-	task, err := s.Task(parent.ID)
-	if err != nil || task == nil || !task.Epic {
-		t.Fatalf("epic card: %v, %v", task, err)
+	found, err := s.Epic(epic)
+	if err != nil || found == nil || *found != (Epic{epic, project.Name, "Epic", "Goal"}) {
+		t.Fatalf("epic: %v, %v", found, err)
 	}
-	if _, err := s.Folder(task); err == nil {
-		t.Error("epic card could open in the CLI")
+	if missing, err := s.Epic(child.ID); err != nil || missing != nil {
+		t.Errorf("a task was read as an epic: %v, %v", missing, err)
 	}
-	if err := s.SetStatus(task, Done, ""); err == nil {
-		t.Error("epic card could be marked done in the CLI")
+	if task, err := s.Task(epic); err != nil || task != nil {
+		t.Errorf("an epic was read as a task: %v, %v", task, err)
 	}
-	if err := s.ArchiveTask(task); err == nil {
-		t.Error("epic card could be archived in the CLI")
+	if tasks, err := s.Tasks(0); err != nil || len(tasks) != 2 {
+		t.Errorf("expected only the two tasks, got %v, %v", tasks, err)
 	}
-	member, err := s.Task(child.ID)
-	if err != nil || member == nil || member.EpicID != parent.ID {
-		t.Fatalf("epic task: %v, %v", member, err)
+	if err := s.SetStatus(child, Done, ""); err != nil {
+		t.Fatal(err)
 	}
-	if err := s.SetStatus(member, Done, ""); err != nil {
-		t.Errorf("epic task could not be marked done in the CLI: %v", err)
+	// Finished tasks stay in the list.
+	members, err := s.EpicTasks(epic)
+	if err != nil || len(members) != 1 || members[0].ID != child.ID || members[0].EpicID != epic {
+		t.Errorf("epic tasks: %v, %v", members, err)
 	}
 }
 

@@ -18,7 +18,7 @@ const task = {
   effortLevel: null,
   tags: [],
 };
-const epic = { ...task, epic: {} };
+const epic = { ...record, projectId: id, title: "Epic", body: "Goal" };
 const run = {
   ...record,
   taskId: id,
@@ -210,8 +210,9 @@ const examples = {
       commits: [{ commit: "a".repeat(40), message: "Example", committedAt: 1 }],
     },
   },
-  "epics.create": { input: { projectId: id, title: "Epic", body: "Goal" }, output: { task: epic } },
-  "epics.update": { input: { id, title: "Epic", body: "Goal" }, output: { task: epic } },
+  "epics.list": { input: { projectId: id }, output: { epics: [epic] } },
+  "epics.create": { input: { projectId: id, title: "Epic", body: "Goal" }, output: { epic } },
+  "epics.update": { input: { id, title: "Epic", body: "Goal" }, output: { epic } },
   "epics.addTask": { input: { id, title: "Task", body: "Work" }, output: { task } },
   "epics.setTask": { input: { taskId: id, epicId: null }, output: { task } },
   "conversations.current": { input: {}, output: { task: { ...task, conversation: {} } } },

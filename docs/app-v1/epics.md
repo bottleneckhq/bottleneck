@@ -9,16 +9,27 @@ to search the project's epics by title. Text that matches no title exactly offer
 create an epic with that title. A new epic is created when the task is saved or queued,
 so closing the dialog creates nothing. If the task can't join its epic, it stays a draft.
 The choice is kept with the unsent prompt and applies only to the project it was made for.
-Opening New task from a project page with an epic expanded starts in that epic, unless
-there is an unsent prompt.
+Opening New task from an epic's page starts in that epic, unless there is an unsent prompt.
 
-You can also open a project's **Epics** section to create one. Draft new tasks in the epic, or
+You can also create one in a project's **Epics** section, which lists the project's epics.
+Choosing one opens its page. It is also linked from the header of each task in it. The page
+shows the notes and every task, finished ones included. Click the title to rename the epic.
+
+Under **Add tasks**, draft new tasks in the epic, or
 use **Search existing tasks** to find tasks by title or prompt. Suggestions are
 limited to tasks in that project that have no epic. Removing a task from an epic
 keeps the task. Epic tasks are ordinary tasks: they run, branch, and merge like any other.
 A task must leave its epic before it can move to another project. General has no
 epics, and epics cannot be deleted yet.
 
-An epic is a task record marked with `epic`, hidden from the board, with its notes
-in `body`. Its tasks carry `epicId`. Upgrade the desktop app and CLI together. The
-CLI labels epic cards and their tasks, and leaves editing epics to the app.
+The epic's page copies a `bottleneck-epic#<uuid>` reference. Paste it into a prompt, reply,
+or epic's notes to link to the epic, or pass it to `bottleneck epics` to read the epic and
+its tasks from the terminal. Right-click an epic in a project's list to copy the ID alone.
+
+## Storage
+
+Epics have their own `epics` table and `Epic` type. An epic has a project, a title, and its
+notes in `body`. It has no status, agent, runs, or timeline. Its tasks carry `epicId` in
+`extra`. Up to migration 8, an epic was a task record marked with `epic`. Migration 9 moves
+those to the table with the same IDs, and drops their timeline events. Upgrade the desktop
+app and CLI together. The CLI labels epic tasks and reads epics, and leaves editing them to the app.

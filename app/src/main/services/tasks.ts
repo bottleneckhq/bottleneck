@@ -146,7 +146,7 @@ export function createTasksService(
 
   function create(
     input: Input<"tasks.create">,
-    marks: Pick<Task, "epic" | "epicId" | "conversation"> = {},
+    marks: Pick<Task, "epicId" | "conversation"> = {},
   ): Task {
     const project = projects.get(input.projectId);
     if (!project || project.deletedAt !== null)
@@ -190,7 +190,6 @@ export function createTasksService(
     },
     update(input: Input<"tasks.update">): Task {
       const previous = requireTask(input.id);
-      if (previous.epic) throw new ApiError("invalid_input", "Edit this card from the epic page.");
       if (
         previous.epicId &&
         input.projectId !== undefined &&
@@ -297,8 +296,6 @@ export function createTasksService(
     archive(id: string): Task {
       return transaction(db, () => {
         const previous = requireTask(id);
-        if (previous.epic)
-          throw new ApiError("invalid_input", "Epic cards cannot be archived yet.");
         const timestamp = Math.max(now(), previous.updatedAt + 1);
         return commit(
           { ...previous, deletedAt: timestamp, updatedAt: timestamp },

@@ -28,10 +28,17 @@ export const GENERAL_PROJECT_ID = "01a15bc1-f400-7529-9f16-c16b4dcfff07";
 /** The maximum length of a tag accepted by the API. */
 export const MAX_TAG_LENGTH = 50;
 
+/** A titled collection of tasks in one project, with notes on the plan and goal in `body`. */
+export const epicSchema = syncableObject({
+  projectId: uuidV7Schema,
+  title: z.string().min(1),
+  body: z.string(),
+});
+
+export type Epic = z.infer<typeof epicSchema>;
+
 export const taskSchema = syncableObject({
   projectId: uuidV7Schema,
-  /** Present on an epic card: a titled collection of tasks, with its notes in `body`. */
-  epic: z.exactOptional(z.object({})),
   /** The epic this task belongs to. */
   epicId: z.exactOptional(uuidV7Schema),
   /**

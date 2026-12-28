@@ -8,7 +8,7 @@ import { afterEach, expect, test, vi } from "vitest";
 
 import type { AgentAdapter, SessionEvent, SessionRequest, SessionResult } from "../agents/types.js";
 import { executionKey, executionLimitsKey } from "../../shared/execution.js";
-import { formatTaskReference } from "../../shared/task-references.js";
+import { formatEpicReference, formatTaskReference } from "../../shared/task-references.js";
 import { openDatabase, transaction, type Database } from "../db/connection.js";
 import { migrate } from "../db/migrate.js";
 import { migrations } from "../db/migrations/index.js";
@@ -868,20 +868,26 @@ test("failed continuations retain the session and prompt for an explicit retry",
   await complete(f, 2);
 });
 
-test("explains task references to the agent without changing the saved prompt", async () => {
-  const f = setup();
-  const reference = formatTaskReference(f.draft().id);
-  const body = `Review ${reference}.`;
-  const task = f.tasks.create({ projectId: f.firstProject.id, title: "Review a task", body });
-  f.tasks.update({ id: task.id, status: "queued" });
-  f.dispatcher.tick();
+test.each([
+  { kind: "task", format: formatTaskReference },
+  { kind: "epic", format: formatEpicReference },
+])(
+  "explains $kind references to the agent without changing the saved prompt",
+  async ({ kind, format }) => {
+    const f = setup();
+    const reference = format(f.draft().id);
+    const body = `Review ${reference}.`;
+    const task = f.tasks.create({ projectId: f.firstProject.id, title: "Review a task", body });
+    f.tasks.update({ id: task.id, status: "queued" });
+    f.dispatcher.tick();
 
-  expect(f.started[0]!.request.prompt).toContain(`${body}\n\n`);
-  expect(f.started[0]!.request.prompt).toContain("refers to a Bottleneck task");
-  const events = createEventsRepository(f.db).list({ taskId: task.id });
-  expect(events.find((event) => event.kind === "run.started")?.data["prompt"]).toBe(body);
-  await complete(f, 0);
-});
+    expect(f.started[0]!.request.prompt).toContain(`${body}\n\n`);
+    expect(f.started[0]!.request.prompt).toContain(`refers to a Bottleneck ${kind}`);
+    const events = createEventsRepository(f.db).list({ taskId: task.id });
+    expect(events.find((event) => event.kind === "run.started")?.data["prompt"]).toBe(body);
+    await complete(f, 0);
+  },
+);
 
 test("without a saved session, a follow-up includes the original task and saved conversation", async () => {
   const f = setup();
