@@ -487,8 +487,9 @@ Entity fields:
 - **Task:** `projectId`, `title`, `body`, `status`, `needsInputReason`,
   `provider`, `model`, `effortLevel`, `tags`. `status` is one of `draft`, `queued`,
   `working`, `needs_input`, `pending_approval`, or `done`.
-  `needsInputReason` is `question`, `permission`, `auth`, or `budget` when
-  status is `needs_input`, and null otherwise. `tags` is a list of short labels
+  When status is `needs_input`, `needsInputReason` is `question`, `permission`,
+  `auth`, `budget`, or null if someone moved the task there by hand. It is null
+  for every other status. `tags` is a list of short labels
   (empty when there are none). Sending `tags` replaces the whole list. Each tag
   can have up to 50 characters after trimming, and repeats that differ only by
   case are dropped.
@@ -695,7 +696,7 @@ layout preference. Start new mods from it.
         const reason =
           task.status === "pending_approval"
             ? "Plan approval"
-            : reasons[task.needsInputReason];
+            : (reasons[task.needsInputReason] ?? "Needs input");
         detail.textContent = `${names.get(task.projectId) ?? "Unknown project"} · ${reason}`;
         button.append(name, detail);
         button.addEventListener("click", () =>

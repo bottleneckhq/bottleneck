@@ -500,8 +500,8 @@ export function App() {
             const saved = await board.updateTask({
               id,
               status,
-              needsInputReason:
-                status === "needs_input" ? (task.needsInputReason ?? "question") : null,
+              // Moving a card by hand doesn't mean the agent asked anything.
+              needsInputReason: status === "needs_input" ? task.needsInputReason : null,
             });
             const outcome = statusOutcome(task, saved);
             if (outcome) outcomes.push(outcome);

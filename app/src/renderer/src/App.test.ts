@@ -430,14 +430,14 @@ it("waits for each card move and reports individual failures after moving the re
   expect(mocks.board.updateTask).toHaveBeenCalledExactlyOnceWith({
     id: "a",
     status: "needs_input",
-    needsInputReason: "question",
+    needsInputReason: null,
   });
   await moving;
 
   expect(mocks.board.updateTask).toHaveBeenLastCalledWith({
     id: "b",
     status: "needs_input",
-    needsInputReason: "question",
+    needsInputReason: null,
   });
   expect(mocks.board.setError).toHaveBeenCalledWith("Task a: Could not move");
   expect(publishedToasts()).toEqual([

@@ -56,13 +56,6 @@ export const taskSchema = syncableObject({
   /** Short labels shown on the task's card, such as a ticket number. Older records have none. */
   tags: z.array(z.string().min(1)).default([]),
 }).superRefine((task, ctx) => {
-  if (task.status === "needs_input" && task.needsInputReason === null) {
-    ctx.addIssue({
-      code: "custom",
-      path: ["needsInputReason"],
-      message: "needsInputReason is required when status is needs_input",
-    });
-  }
   if (task.status !== "needs_input" && task.needsInputReason !== null) {
     ctx.addIssue({
       code: "custom",

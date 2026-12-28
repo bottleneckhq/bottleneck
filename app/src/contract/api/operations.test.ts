@@ -377,7 +377,7 @@ test.each([
 test.each([
   ["projects.list", { projects: {} }],
   ["projects.get", { project: { ...project, repoPath: "/repo" } }],
-  ["tasks.list", { tasks: [{ ...task, status: "needs_input" }] }],
+  ["tasks.list", { tasks: [{ ...task, status: "unknown" }] }],
   ["tasks.get", { task: { ...task, title: "" } }],
   ["tasks.create", { task: { ...task, projectId: "invalid" } }],
   ["tasks.update", { task: { ...task, needsInputReason: "question" } }],

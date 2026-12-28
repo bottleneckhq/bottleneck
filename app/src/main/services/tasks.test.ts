@@ -141,8 +141,12 @@ test("archiving preserves the task's intent, note and layout and logs the change
 
 test("status changes fire once, preserve intent, and clear input reasons on exit", () => {
   const { tasks, draft, db } = setup();
+  const manual = draft();
+  expect(tasks.update({ id: manual.id, status: "needs_input" })).toMatchObject({
+    status: "needs_input",
+    needsInputReason: null,
+  });
   const task = draft();
-  expect(() => tasks.update({ id: task.id, status: "needs_input" })).toThrow(/needsInputReason/);
   const waiting = tasks.update({
     id: task.id,
     status: "needs_input",
@@ -159,7 +163,7 @@ test("status changes fire once, preserve intent, and clear input reasons on exit
     db.prepare("SELECT count(*) AS count FROM events WHERE kind = 'task.status_changed'").get()?.[
       "count"
     ],
-  ).toBe(2);
+  ).toBe(3);
 });
 
 test("only state changes bring updatedAt to the current time", () => {

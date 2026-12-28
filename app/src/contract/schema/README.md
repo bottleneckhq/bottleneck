@@ -30,7 +30,7 @@ A task's `updatedAt` tracks its last activity: creation, archiving, or a status 
 
 After release, do not rename or remove a field in place. Add fields, then bump `SCHEMA_VERSION`. Before release, reviewed breaking edits are allowed.
 
-Task status is `draft`, `queued`, `working`, `needs_input`, `pending_approval`, or `done`. `needs_input` carries a reason: `question`, `permission`, `auth`, or `budget`. A run status is `pending`, `running`, `needs_input`, or `exited`. `exited` carries an exit reason. Event `kind` is an open dotted string so new timeline entries are not a break.
+Task status is `draft`, `queued`, `working`, `needs_input`, `pending_approval`, or `done`. `needs_input` can carry a reason: `question`, `permission`, `auth`, or `budget`. The reason is null when a person moves the task there by hand. A run status is `pending`, `running`, `needs_input`, or `exited`. `exited` carries an exit reason. Event `kind` is an open dotted string so new timeline entries are not a break.
 
 Task `projectId` is required; tasks outside a repository use the General project.
 Draft null provider/model/effort preferences inherit settings at first queue
