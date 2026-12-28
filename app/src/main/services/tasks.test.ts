@@ -1,5 +1,5 @@
 import { createClient } from "#api";
-import { uuidv7 } from "#schema";
+import { uuidv7, type Task } from "#schema";
 import { afterEach, expect, test } from "vitest";
 
 import { openDatabase, type Database } from "../db/connection.js";
@@ -20,7 +20,7 @@ afterEach(() => {
   for (const db of databases.splice(0)) db.close();
 });
 
-function setup() {
+function setup(now = () => 100) {
   const db = openDatabase(":memory:");
   databases.push(db);
   migrate(db, migrations);
@@ -35,7 +35,7 @@ function setup() {
     updatedAt: 1,
     deletedAt: null,
   });
-  const tasks = createTasksService(db, deviceId, () => 100);
+  const tasks = createTasksService(db, deviceId, now);
   const handlers = createHandlers({
     appVersion: "0.0.0",
     projects: createProjectsService(db, deviceId),
@@ -160,6 +160,38 @@ test("status changes fire once, preserve intent, and clear input reasons on exit
       "count"
     ],
   ).toBe(2);
+});
+
+test("only state changes bring updatedAt to the current time", () => {
+  let clock = 100;
+  const { db, tasks, draft } = setup(() => clock);
+  const { id } = draft();
+  const edits: Partial<Task>[] = [
+    { title: "Renamed" },
+    { tags: ["ABC-1"] },
+    { body: "Another prompt" },
+    { provider: "codex" },
+  ];
+  for (const [index, edit] of edits.entries()) {
+    clock = 1_000 * (index + 1);
+    expect(tasks.update({ id, ...edit }).updatedAt).toBe(101 + index);
+    // The timeline and outbox keep the time of the edit itself.
+    const event = createEventsRepository(db).list({ taskId: id, order: "desc", limit: 1 })[0];
+    expect(event).toMatchObject({ kind: "task.updated", createdAt: clock });
+    expect(
+      db.prepare("SELECT MAX(changed_at) AS at FROM change_log WHERE entity = 'task'").get()?.[
+        "at"
+      ],
+    ).toBe(clock);
+  }
+
+  clock = 10_000;
+  const asked = { id, status: "needs_input", needsInputReason: "question" } as const;
+  expect(tasks.update(asked).updatedAt).toBe(10_000);
+  clock = 11_000;
+  expect(tasks.update({ ...asked, needsInputReason: "permission" }).updatedAt).toBe(11_000);
+  clock = 12_000;
+  expect(tasks.update({ id, title: "Done now", status: "done" }).updatedAt).toBe(12_000);
 });
 
 test("rolls back task, event, and outbox together on a failed log write", () => {

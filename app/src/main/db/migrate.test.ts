@@ -27,7 +27,7 @@ afterEach(() => {
 describe("migrate", () => {
   test("creates every table on a fresh database", () => {
     const db = openDatabase(":memory:");
-    expect(migrate(db, migrations)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(migrate(db, migrations)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
     expect(tables(db)).toEqual([
       "artifact_device_local",
       "artifacts",
@@ -42,6 +42,7 @@ describe("migrate", () => {
       "schema_migrations",
       "settings",
       "tasks",
+      "usage_device_local",
     ]);
   });
 
@@ -74,7 +75,7 @@ describe("migrate", () => {
 
   test("keeps working after a newer version adds to the database", () => {
     const db = openDatabase(":memory:");
-    const future = { id: 8, name: "future", sql: "CREATE TABLE future (id TEXT) STRICT;" };
+    const future = { id: 9, name: "future", sql: "CREATE TABLE future (id TEXT) STRICT;" };
     migrate(db, [...migrations, future]);
     expect(migrate(db, migrations)).toEqual([]);
   });
@@ -82,7 +83,7 @@ describe("migrate", () => {
   test("requires an archive-aware client after the archive migration", () => {
     const db = openDatabase(":memory:");
     migrate(db, migrations);
-    expect(() => migrate(db, migrations.slice(0, -1))).toThrow(/Update the app/);
+    expect(() => migrate(db, migrations.slice(0, 6))).toThrow(/Update the app/);
   });
 
   // The CLI embeds these files. After adding a migration, run
@@ -110,7 +111,7 @@ describe("migrate", () => {
 
   test("rejects a gap in applied history instead of rerunning migrations", () => {
     const db = openDatabase(":memory:");
-    migrate(db, [...migrations, { id: 8, name: "future", sql: "SELECT 1;" }]);
+    migrate(db, [...migrations, { id: 9, name: "future", sql: "SELECT 1;" }]);
     db.exec("DELETE FROM schema_migrations WHERE id = 1");
     expect(() => migrate(db, migrations)).toThrow(/history has gaps/);
   });

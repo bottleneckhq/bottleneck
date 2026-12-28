@@ -21,6 +21,7 @@ const taskDragType = "application/x-bottleneck-task";
 export function Board({
   tasks,
   projects,
+  epicTitles,
   runningTaskIds,
   cliTaskIds,
   activityPreviews,
@@ -35,6 +36,8 @@ export function Board({
 }: {
   tasks: Task[];
   projects: Project[];
+  /** Epic titles by epic id. Epics themselves are not on the board. */
+  epicTitles?: ReadonlyMap<string, string>;
   runningTaskIds: ReadonlySet<string>;
   cliTaskIds: ReadonlySet<string>;
   activityPreviews: ReadonlyMap<string, TaskActivityPreview>;
@@ -131,6 +134,7 @@ export function Board({
               projectName={
                 projects.find((project) => project.id === task.projectId)?.name ?? "Project"
               }
+              epicTitle={task.epicId && epicTitles?.get(task.epicId)}
               selected={selectedId === task.id || selectedCards.has(task.id)}
               running={runningTaskIds.has(task.id)}
               cli={cliTaskIds.has(task.id)}

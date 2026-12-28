@@ -6,9 +6,9 @@ import {
   formatHour,
   formatUsage,
   metricValue,
+  pricedMetric,
   usageCurve,
   type PeriodUsage,
-  type UsageMetric,
 } from "./usage-data";
 import {
   dayMs,
@@ -23,37 +23,28 @@ import styles from "./Usage.module.css";
 
 const percent = (share: number) => `${share * 100}%`;
 
-/**
- * What is left of an agent's limit, from full at the start of its cycle to the reset.
- * Without a limit nothing runs down, so its use since `startsAt` adds up instead.
- */
+/** What is left of an agent's limit, from full at the start of its cycle to the reset. */
 export function UsageCycle({
   provider,
   window,
-  startsAt,
   periods,
-  metric,
   now,
   chosen,
   onChoose,
 }: {
   provider: AgentProvider;
-  window: LimitWindow | null;
-  startsAt: number;
+  window: LimitWindow;
   /** Use on this device, oldest first: by hour for a five-hour limit, else by local day. */
   periods: PeriodUsage[];
-  metric: UsageMetric;
   now: number;
   /** The start of the chosen period. */
   chosen: number | null;
   onChoose: (start: number) => void;
 }) {
-  const hourly = window?.kind === "session";
+  const { startsAt, resetsAt: end, usedPercent: used, runsOutAt: out } = window;
+  const hourly = window.kind === "session";
   const formatPeriod = hourly ? formatHour : formatDay;
-  const end = window?.resetsAt ?? now;
-  const used = window?.usedPercent ?? 100;
-  // Unpriced models can still show when they were used.
-  const shape = periods.some((period) => metricValue(period, metric) > 0) ? metric : "tokens";
+  const shape = pricedMetric(periods);
   const curve = usageCurve(
     periods.map((period) => ({ start: period.start, value: metricValue(period, shape) })),
     startsAt,
@@ -66,12 +57,10 @@ export function UsageCycle({
   ];
   const x = (at: number) => Math.min(1, Math.max(0, (at - startsAt) / (end - startsAt)));
   // SVG counts down from the top, as a limit does, so the share used is the distance from it.
-  const y = (share: number) => (window ? share : 100 - share);
   const path = points
-    .map((point, index) => `${index ? "L" : "M"}${x(point.at) * 1000},${y(point.percent)}`)
+    .map((point, index) => `${index ? "L" : "M"}${x(point.at) * 1000},${point.percent}`)
     .join("");
-  const projected = window && projectedPercent(window, now);
-  const out = window?.runsOutAt ?? null;
+  const projected = projectedPercent(window, now);
   // Without logs there is nothing to show for a period.
   const segments = (curve ? periods : []).flatMap((period, index) => {
     const from = Math.max(period.start, startsAt);
@@ -81,32 +70,22 @@ export function UsageCycle({
 
   return (
     <div className={styles.cycle}>
-      {window && (
-        <p className={styles.cycleTitle}>
-          <strong>{windowLabels[window.kind]}</strong>
-          <b data-level={usageLevel(used)}>{Math.round(100 - used)}% left</b>
-          <span>resets {formatMoment(window.resetsAt, now)}</span>
-        </p>
-      )}
+      <p className={styles.cycleTitle}>
+        <strong>{windowLabels[window.kind]}</strong>
+        <b data-level={usageLevel(used)}>{Math.round(100 - used)}% left</b>
+        <span>resets {formatMoment(end, now)}</span>
+      </p>
       <div className={styles.plot}>
-        {window && (
-          <>
-            <span className={styles.gridline} style={{ bottom: "100%" }}>
-              <span>100%</span>
-            </span>
-            <span className={styles.gridline} style={{ bottom: "50%" }}>
-              <span>50%</span>
-            </span>
-          </>
-        )}
-        <span className={styles.gridline} style={{ bottom: 0 }}>
-          {window && <span>0%</span>}
-        </span>
-        {window && out !== null && (
+        {[100, 50, 0].map((share) => (
+          <span key={share} className={styles.gridline} style={{ bottom: `${share}%` }}>
+            <span>{share}%</span>
+          </span>
+        ))}
+        {out !== null && (
           <span
             className={styles.out}
             style={{ left: percent(x(out)), right: 0 }}
-            title={`Out for ${formatDuration(window.resetsAt - out)}`}
+            title={`Out for ${formatDuration(end - out)}`}
           >
             <span>Out</span>
           </span>
@@ -117,22 +96,18 @@ export function UsageCycle({
           {projected !== null && (
             <path
               className={styles.projection}
-              d={`M${x(now) * 1000},${y(used)}L${x(out ?? end) * 1000},${y(projected)}`}
+              d={`M${x(now) * 1000},${used}L${x(out ?? end) * 1000},${projected}`}
             />
           )}
         </svg>
-        {window && (
-          <>
-            <i className={styles.now} style={{ left: percent(x(now)) }} aria-hidden="true">
-              <span>now</span>
-            </i>
-            <i
-              className={styles.point}
-              style={{ left: percent(x(now)), bottom: `${100 - used}%` }}
-              aria-hidden="true"
-            />
-          </>
-        )}
+        <i className={styles.now} style={{ left: percent(x(now)) }} aria-hidden="true">
+          <span>now</span>
+        </i>
+        <i
+          className={styles.point}
+          style={{ left: percent(x(now)), bottom: `${100 - used}%` }}
+          aria-hidden="true"
+        />
         <div
           role="group"
           aria-label={`${providerLabels[provider]}: show one ${hourly ? "hour" : "day"}`}
@@ -140,8 +115,8 @@ export function UsageCycle({
           {segments.map(({ period, from, to }) => {
             const reached = curve?.find((point) => point.at === to)?.percent;
             const facts = [
-              formatUsage(period, metric),
-              ...(window && reached !== undefined
+              formatUsage(period, shape),
+              ...(reached !== undefined
                 ? [`${Math.round(100 - reached)}% left ${to === now ? "now" : "at the end"}`]
                 : []),
             ];

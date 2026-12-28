@@ -1,0 +1,64 @@
+import type { WorkspaceState } from "#api";
+import type { Task } from "#schema";
+
+import { statusLabels } from "../board/task-display";
+
+export interface ToastNotice {
+  message: string;
+  description?: string;
+  attention?: boolean;
+}
+
+export interface TaskOutcome {
+  task: Pick<Task, "title">;
+  action: string;
+  attention?: boolean;
+}
+
+export function statusOutcome(previous: Task, saved: Task, retry = false): TaskOutcome | undefined {
+  if (previous.status === saved.status) return;
+  const action =
+    saved.status === "queued"
+      ? retry
+        ? "queued for retry"
+        : "queued"
+      : `moved to ${statusLabels[saved.status]}`;
+  return { task: saved, action };
+}
+
+export function mergeOutcome(previous: Task, saved: Task, workspace: WorkspaceState): TaskOutcome {
+  if (workspace.failedCheck || workspace.error)
+    return { task: saved, action: "merge needs attention", attention: true };
+  if (workspace.phase === "merged") {
+    if (previous.status !== "done" && saved.status === "done")
+      return { task: saved, action: "moved to Done" };
+    return {
+      task: saved,
+      action: saved.status === "pending_approval" ? "merged · Ready to verify" : "merged",
+    };
+  }
+  return { task: saved, action: `merge ended · ${statusLabels[saved.status]}` };
+}
+
+export function taskToast({ task, action, attention }: TaskOutcome): ToastNotice {
+  return {
+    message: action.charAt(0).toUpperCase() + action.slice(1),
+    description: task.title,
+    ...(attention && { attention }),
+  };
+}
+
+export function batchToast(outcomes: readonly TaskOutcome[]): ToastNotice | undefined {
+  if (outcomes.length === 0) return;
+  if (outcomes.length === 1) return taskToast(outcomes[0]!);
+  const counts = new Map<string, number>();
+  for (const { action } of outcomes) counts.set(action, (counts.get(action) ?? 0) + 1);
+  return {
+    message: Array.from(counts, ([action, count]) =>
+      action === "merge started"
+        ? `${count} ${count === 1 ? "merge" : "merges"} started`
+        : `${count} ${count === 1 ? "task" : "tasks"} ${action}`,
+    ).join(" · "),
+    ...(outcomes.some(({ attention }) => attention) && { attention: true }),
+  };
+}

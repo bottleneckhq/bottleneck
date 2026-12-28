@@ -9,7 +9,7 @@ import { CloseIcon, GearIcon } from "./icons";
 import { ProjectEpics } from "./ProjectEpics";
 import { StatusBadge } from "./StatusBadge";
 import { TaskCard } from "./TaskCard";
-import { compareBoardTasks } from "./task-display";
+import { compareBoardTasks, epicTitlesById } from "./task-display";
 import type { CardWorkspace } from "./use-workspaces";
 
 const RECENT_TASKS_PAGE_SIZE = 24;
@@ -53,6 +53,7 @@ export function ProjectDetail({
 }) {
   const [visibleCount, setVisibleCount] = useState(RECENT_TASKS_PAGE_SIZE);
   const regular = useMemo(() => tasks.filter((task) => !task.epic), [tasks]);
+  const epicTitles = useMemo(() => epicTitlesById(tasks), [tasks]);
   const recent = useMemo(() => [...regular].sort(compareBoardTasks), [regular]);
   const statusCounts = taskStatuses
     .map((status) => ({ status, count: regular.filter((task) => task.status === status).length }))
@@ -182,6 +183,7 @@ export function ProjectDetail({
               <TaskCard
                 key={task.id}
                 task={task}
+                epicTitle={task.epicId && epicTitles.get(task.epicId)}
                 selected={false}
                 running={runningTaskIds.has(task.id)}
                 cli={cliTaskIds.has(task.id)}

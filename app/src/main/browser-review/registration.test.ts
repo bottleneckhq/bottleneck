@@ -1,13 +1,4 @@
-import { createHash } from "node:crypto";
-import {
-  lstatSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { lstatSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, test } from "vitest";
@@ -31,19 +22,9 @@ test.runIf(process.platform === "darwin")(
       registration.pair();
       expect(registration.connected()).toBe(true);
 
-      const manifest = JSON.parse(
-        readFileSync(
-          new URL("../../../../chrome-extension/manifest.json", import.meta.url),
-          "utf8",
-        ),
-      );
-      const extensionId = createHash("sha256")
-        .update(Buffer.from(manifest.key, "base64"))
-        .digest("hex")
-        .slice(0, 32)
-        .replace(/[0-9a-f]/g, (n) => String.fromCharCode(97 + Number.parseInt(n, 16)));
       const pairing = readBrowserReviewPairing(join(userData, "browser-review.json"));
-      expect(pairing?.origin).toBe(`chrome-extension://${extensionId}/`);
+      // This ID comes from the `key` in the extension's manifest.
+      expect(pairing?.origin).toBe("chrome-extension://iknlfkiggldjoaibklgkanipflgkkile/");
       const launcher = join(userData, "browser-review", "native-host");
       expect(lstatSync(launcher).mode & 0o777).toBe(0o700);
       expect(readFileSync(launcher, "utf8")).toContain(
@@ -62,40 +43,36 @@ test.runIf(process.platform === "darwin")(
 );
 
 test.runIf(process.platform === "darwin")(
-  "restores an existing pairing for both unpacked checkout IDs",
+  "restore drops extra extension IDs that older versions allowed",
   () => {
     const root = mkdtempSync("/tmp/bottleneck-pair-");
     try {
-      const options = {
+      const registration = browserReviewRegistration({
         appData: root,
         userData: join(root, "profile"),
         appPath: join(root, "app"),
         electron: "/Electron.app/Contents/MacOS/Electron",
-      };
-      const extension = join(root, "chrome-extension");
-      mkdirSync(extension);
-      writeFileSync(join(extension, "manifest.json"), "{}");
-      browserReviewRegistration({ ...options, packaged: true }).pair();
-      const config = join(options.userData, "browser-review.json");
+        packaged: false,
+      });
+      registration.pair();
+      const config = join(root, "profile", "browser-review.json");
       const previous = readBrowserReviewPairing(config);
-      const id = createHash("sha256")
-        .update(realpathSync(extension))
-        .digest("hex")
-        .slice(0, 32)
-        .replace(/[0-9a-f]/g, (digit) => String.fromCharCode(97 + Number.parseInt(digit, 16)));
-      const legacyOrigin = `chrome-extension://${id}/`;
-
-      expect(browserReviewRegistration({ ...options, packaged: false }).restore()).toBe(true);
-      const pairing = readBrowserReviewPairing(config);
-      expect(pairing?.key).toBe(previous?.key);
-      expect(pairing?.allowedOrigins).toEqual([previous?.origin, legacyOrigin]);
-      const nativeManifest = JSON.parse(
-        readFileSync(
-          join(root, "Google/Chrome/NativeMessagingHosts/dev.bottleneck.browser_review.json"),
-          "utf8",
-        ),
+      const manifest = join(
+        root,
+        "Google/Chrome/NativeMessagingHosts/dev.bottleneck.browser_review.json",
       );
-      expect(nativeManifest.allowed_origins).toEqual(pairing?.allowedOrigins);
+      const current = JSON.parse(readFileSync(manifest, "utf8"));
+      const legacyOrigin = `chrome-extension://${"a".repeat(32)}/`;
+      writeFileSync(
+        manifest,
+        JSON.stringify({ ...current, allowed_origins: [previous?.origin, legacyOrigin] }),
+      );
+
+      expect(registration.restore()).toBe(true);
+      expect(JSON.parse(readFileSync(manifest, "utf8")).allowed_origins).toEqual([
+        previous?.origin,
+      ]);
+      expect(readBrowserReviewPairing(config)?.key).toBe(previous?.key);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

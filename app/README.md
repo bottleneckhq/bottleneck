@@ -35,6 +35,9 @@ The project filter sits in the title bar, to the right of **Settings**. It is a
 folder icon until you choose a project or group, then shows its name. Choosing a
 project from any page opens the board filtered to it.
 
+Choose a page from the **Settings** sidebar. With focus in the sidebar,
+use **↑** and **↓** to switch pages or **Home** and **End** to jump to either end.
+
 On the board, press **P** to open the project filter with search focused. Type
 part of a project name and press **Enter** to filter to the highlighted match.
 Use **↑** and **↓** to highlight a different match. To return to **All projects**,
@@ -50,8 +53,8 @@ project. An empty group has its own trash icon, which deletes the group.
 Searching lists matching projects and groups, plus the projects in those groups.
 
 Press **⌘K** on any page to search task titles and prompts in a centered dialog.
-Use **↑** and **↓** to highlight a match and **Enter** to open it. Search covers
-only the filtered project or group when the project filter is set.
+Use **↑** and **↓** to highlight a match and **Enter** to open its task workspace.
+Search covers only the filtered project or group when the project filter is set.
 
 The journal is experimental and off by default. Turn on **Settings → Experimental →
 Enable journal**, then press **⌘J** on any page to add a thought or to-do without making a
@@ -102,6 +105,13 @@ change its status. Shift-click task cards to select or deselect them, then drag 
 selected card to move the group to another column. Click an empty spot on the board
 or press Esc while a board card has focus to clear the selection. Changes and activity persist across
 restarts; no demo records are inserted into the user's database.
+
+Task moves, queueing and retries, merges, and archiving show a brief notification
+under the title bar. The notification names the result and shows the saved task
+title. A merge can leave the task in Review for
+verification. A multi-card drop summarizes the confirmed outcomes, and the board
+reports any individual failures. Notifications pause while hovered, focused, or
+behind a dialog.
 
 Right-click a task card or a task in a navbar status count dropdown and choose
 **Copy task ID** to copy its full UUID. **Shift+F10** opens the same menu when
@@ -163,12 +173,15 @@ agent runs appears as one truncated line (hover for the full command), while
 raw command results are hidden. Timeline timestamps use the same inset and
 type size across event types. Agent responses render
 Markdown, including tables, task lists, and code blocks. Web links open in
-your browser, file links open in their default app, and raw HTML shows as
-text. Before its first run, a draft shows a prompt editor with **Save draft**
+your browser. Local HTML file previews open in the Browser pane, and other text
+file previews open in Files. Other files open in their default app or are shown
+in the file manager. Raw HTML in a message shows as text. Before its first run,
+a draft shows a prompt editor with **Save draft**
 (Cmd/Ctrl+S) and **Queue** (Cmd/Ctrl+Enter), matching New task. **Save draft**
 saves the edits and closes task detail. **Task actions → Mark done** also
-completes a draft. Open **Task actions → Edit task** to change
-the title or prompt of an inactive task. Before its first run, you can also
+completes a draft. Once a task has started, click its title to rename it, in any
+status. Enter or clicking elsewhere saves the new title, and Esc cancels. Open
+**Task actions → Edit task** to change the title or prompt of an inactive task. Before its first run, you can also
 choose a different **Project** there and click **Save changes**. Agent settings
 open from the compact selector. Unsaved edits are preserved during polling.
 
@@ -192,7 +205,7 @@ split, clear, or close it. ⌘D splits the focused pane to the right, ⌘⇧D sp
 down, and ⌘W closes it. Closing the last pane closes the workspace. ⌘[ and ⌘] move to the previous and next pane.
 
 Choose **Task List** from a pane menu to see a scrollable column of task cards
-across projects and statuses, most recently updated first. Select a card to open
+across projects and statuses, most recent activity first. Select a card to open
 its task details. Open workspaces and their layouts return on the next launch.
 
 Terminal, Code Diff, Git Visualizer, and Notes are bundled frontend mods. **Settings → Mods**
@@ -383,9 +396,15 @@ The Claude, Codex, Grok, Antigravity, and OpenCode marks are from
 [MIT License](https://github.com/lobehub/lobe-icons/blob/master/LICENSE), copyright
 LobeHub. The marks are trademarks of their respective owners.
 
-## Board task workspaces
+## Task workspaces
 
-Select a board task to open its workspace. Use the pane menu to split it and choose a mod for the new pane. Each task remembers its layout: click the same board task to return to it, even after pressing Esc, marking the task done, or restarting Bottleneck. Task workspaces stay out of the navbar. Press Esc to return to the board. Terminals in the workspace keep running until you mark the task done, close their pane, or quit Bottleneck. Closing the last pane also closes it, and resets the layout to the task details alone.
+Select a task from the board or global task search to open its workspace. Use the
+pane menu, **⌘D**, or **⌘⇧D** to split it. Each task remembers its layout when
+reopened, even after pressing Esc, marking the task done, or restarting
+Bottleneck. Task workspaces stay out of the navbar. Press Esc to return to the
+board. Terminals in the workspace keep running until you mark the task done,
+close their pane, or quit Bottleneck. Closing the last pane also closes it, and
+resets the layout to the task details alone.
 
 ### Running an OpenCode task
 

@@ -442,7 +442,8 @@ All IDs are UUIDv7 strings. All timestamps are UTC Unix epoch milliseconds.
 Every input is validated before it is sent; unknown or missing required
 fields reject the call. Each entity has `id`, `createdAt`, `updatedAt`,
 `deletedAt`, and `deviceId` in addition to the fields shown. List and get
-operations omit deleted records.
+operations omit deleted records. A task's `updatedAt` is the time of its last
+status or needs-input change. Other edits, such as a new title, add only 1 ms.
 
 | Operation            | Input                                                                                                   | Output                                                                              |
 | -------------------- | ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
@@ -469,7 +470,7 @@ operations omit deleted records.
 | `events.list`        | `{ taskId, afterId?, beforeId?, order?: "asc" \| "desc", limit?: 1–500 }`                               | `{ events: Event[] }`; default oldest first, limit 100                              |
 | `agents.catalog`     | `{ provider }`                                                                                          | `{ provider, models: { id, label, isDefault, supportedEfforts, defaultEffort }[] }` |
 | `agents.usage`       | `{ provider }`                                                                                          | `{ provider, checkedAt, observedAt, primary, weekly, detail }`                      |
-| `usage.report`       | `{ range: "24h" \| "7d" \| "30d" \| "90d" }`                                     | `{ range, checkedAt, periods, sessions, usage: { period, provider, model, taskId, tokens, cost }[], unreadable, prices }`; all agent sessions on this device, with estimated cost in US dollars. `taskId` is null for sessions with no listed task |
+| `usage.report`       | `{ range: "24h" \| "7d" \| "30d" \| "90d" \| "1y" }`                             | `{ range, checkedAt, periods, sessions, usage: { period, provider, model, taskId, tokens, cost }[], unreadable, prices }`; all agent sessions on this device, with estimated cost in US dollars. `taskId` is null for sessions with no listed task |
 | `meta.versions`      | `{}`                                                                                                    | `{ apiVersion, minSupportedVersion, latestVersion }`                                |
 | `settings.get`       | Use `sdk.storage.get`                                                                                   |                                                                                     |
 | `settings.update`    | Use `sdk.storage.set`                                                                                   |                                                                                     |

@@ -71,7 +71,7 @@ ChatGPT before you open one of those cards.
 
 ### Search tasks
 
-`ctrl+k` lists your tasks, most recently updated first. Type part of a title or
+`ctrl+k` lists your tasks, most recent activity first. Type part of a title or
 prompt to narrow it, choose with the arrows, and press `enter`, or click a task, to
 open it. As on the board, that edits a task in To do and opens the agent for any other.
 
@@ -174,8 +174,8 @@ hidden in the desktop app are left out.
 with a breakdown by model. Press `←` and `→` to change the range. The totals include
 sessions started outside Bottleneck, and follow the same rules as the desktop app's.
 They come from the logs Claude Code, Codex, and OpenCode keep on this computer, which
-Bottleneck only reads, so history an agent has deleted is missing. The logs are read
-each time you open Usage.
+Bottleneck only reads, so history an agent has deleted is missing. The desktop app saves
+its totals and can show more. The logs are read each time you open Usage.
 
 ### Merging
 

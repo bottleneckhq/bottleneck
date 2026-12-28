@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from "react";
+import { useId, useState, type CSSProperties, type KeyboardEvent } from "react";
 
 import styles from "../App.module.css";
 import { builtinThemes, resolveTheme } from "../theme/themes";
@@ -14,15 +14,18 @@ import { GeneralSettings } from "./GeneralSettings";
 import { errorMessage } from "./task-display";
 import type { BoardState } from "./use-board";
 
-export type SettingsPage =
-  | "general"
-  | "agents"
-  | "appearance"
-  | "mods"
-  | "shortcuts"
-  | "experimental"
-  | "about"
-  | "feedback";
+const settingsPages = [
+  ["general", "General"],
+  ["agents", "Models"],
+  ["appearance", "Appearance"],
+  ["mods", "Mods"],
+  ["shortcuts", "Keybinds"],
+  ["experimental", "Experimental"],
+  ["about", "About"],
+  ["feedback", "Feedback"],
+] as const;
+
+export type SettingsPage = (typeof settingsPages)[number][0];
 
 export function SettingsDialog({
   board,
@@ -42,67 +45,102 @@ export function SettingsDialog({
   onClose: () => void;
 }) {
   const [openingDocumentation, setOpeningDocumentation] = useState(false);
+  const id = useId();
+  const pageIndex = settingsPages.findIndex(([key]) => key === page);
+  const navigationDisabled = mods.busy || openingDocumentation;
+
+  function navigate(event: KeyboardEvent<HTMLDivElement>) {
+    if (navigationDisabled) return;
+    const last = settingsPages.length - 1;
+    let next: number;
+    switch (event.key) {
+      case "ArrowUp":
+        next = pageIndex === 0 ? last : pageIndex - 1;
+        break;
+      case "ArrowDown":
+        next = pageIndex === last ? 0 : pageIndex + 1;
+        break;
+      case "Home":
+        next = 0;
+        break;
+      case "End":
+        next = last;
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    event.currentTarget.querySelectorAll<HTMLButtonElement>("[role=tab]")[next]?.focus();
+    onPageChange(settingsPages[next]![0]);
+  }
+
   return (
     <Modal
       title="Settings"
       busy={board.busy || mods.busy || openingDocumentation}
       onClose={onClose}
-      wide
+      className={styles.settingsModal}
     >
-      <div
-        className={`${styles.tabs} ${styles.settingsTabs}`}
-        role="tablist"
-        aria-label="Settings pages"
-      >
-        {(
-          [
-            ["general", "General"],
-            ["agents", "Models"],
-            ["appearance", "Appearance"],
-            ["mods", "Mods"],
-            ["shortcuts", "Keybinds"],
-            ["experimental", "Experimental"],
-            ["about", "About"],
-            ["feedback", "Feedback"],
-          ] as const
-        ).map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            disabled={mods.busy || openingDocumentation}
-            aria-selected={page === id}
-            className={styles.tab}
-            onClick={() => onPageChange(id)}
-          >
-            {label}
-          </button>
-        ))}
+      <div className={styles.settingsLayout}>
+        <div
+          className={styles.settingsSidebar}
+          role="tablist"
+          aria-label="Settings pages"
+          aria-orientation="vertical"
+          onKeyDown={navigate}
+        >
+          {settingsPages.map(([key, label]) => (
+            <button
+              key={key}
+              id={`${id}-${key}`}
+              type="button"
+              role="tab"
+              disabled={navigationDisabled}
+              aria-controls={`${id}-panel`}
+              aria-selected={page === key}
+              tabIndex={page === key ? 0 : -1}
+              className={key === "about" ? styles.settingsSectionStart : undefined}
+              onClick={() => onPageChange(key)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <div
+          key={page}
+          id={`${id}-panel`}
+          className={styles.settingsPanel}
+          role="tabpanel"
+          aria-labelledby={`${id}-${page}`}
+          tabIndex={0}
+        >
+          <h3 className={styles.settingsPageTitle}>{settingsPages[pageIndex]?.[1]}</h3>
+          {page === "general" && <GeneralSettings />}
+          {page === "agents" && <AgentsSettings board={board} />}
+          {page === "appearance" && <Appearance theme={theme} />}
+          {page === "mods" && (
+            <ModsSettings
+              mods={mods}
+              onOpenDocumentation={
+                onOpenDocumentation && !openingDocumentation && !board.busy
+                  ? async () => {
+                      setOpeningDocumentation(true);
+                      try {
+                        await onOpenDocumentation();
+                      } finally {
+                        setOpeningDocumentation(false);
+                      }
+                    }
+                  : undefined
+              }
+            />
+          )}
+          {page === "shortcuts" && <ShortcutsPanel journal={board.journalEnabled} />}
+          {page === "experimental" && <ExperimentalSettings board={board} />}
+          {page === "about" && <AboutPanel />}
+          {page === "feedback" && <FeedbackPanel />}
+        </div>
       </div>
-      {page === "general" && <GeneralSettings />}
-      {page === "agents" && <AgentsSettings board={board} />}
-      {page === "appearance" && <Appearance theme={theme} />}
-      {page === "mods" && (
-        <ModsSettings
-          mods={mods}
-          onOpenDocumentation={
-            onOpenDocumentation && !openingDocumentation && !board.busy
-              ? async () => {
-                  setOpeningDocumentation(true);
-                  try {
-                    await onOpenDocumentation();
-                  } finally {
-                    setOpeningDocumentation(false);
-                  }
-                }
-              : undefined
-          }
-        />
-      )}
-      {page === "shortcuts" && <ShortcutsPanel journal={board.journalEnabled} />}
-      {page === "experimental" && <ExperimentalSettings board={board} />}
-      {page === "about" && <AboutPanel />}
-      {page === "feedback" && <FeedbackPanel />}
     </Modal>
   );
 }

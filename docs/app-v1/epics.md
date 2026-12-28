@@ -1,7 +1,8 @@
 # Epics
 
 An epic is a collection of tasks with a title and notes about the plan and goal.
-It shows how many of its tasks are done.
+It shows how many of its tasks are done. Task cards show their epic's title as an
+accent-colored tag, ahead of the task's own tags.
 
 Open a project's **Epics** section to create one. Draft new tasks in the epic, or
 use **Search existing tasks** to find tasks by title or prompt. Suggestions are

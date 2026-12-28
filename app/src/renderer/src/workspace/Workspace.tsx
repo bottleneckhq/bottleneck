@@ -16,6 +16,7 @@ import { api } from "../api";
 import { BrowserPane } from "../browser/BrowserPane";
 import { SearchDialog } from "../board/SearchDialog";
 import { TaskDetail, type TaskDetailCloseReason } from "../board/TaskDetail";
+import type { TaskFilePreview } from "../board/links";
 import { adjacentPage, dialogOpen } from "../board/shortcuts";
 import { errorMessage } from "../board/task-display";
 import type { BoardState } from "../board/use-board";
@@ -273,13 +274,21 @@ export function Workspace({
     else split(paneId, "row", { kind: "mod", id: codeDiffModId, taskId });
   }
 
-  function openFiles(paneId: string, taskId: string, href: string) {
+  function openFilePreview(paneId: string, taskId: string, preview: TaskFilePreview) {
     const current = currentLayout.current;
     if (!current) return;
     const currentPanes = positionPanes(current);
     const source = currentPanes.find((pane) => pane.paneId === paneId)?.content;
     if (source?.kind !== "task" || source.id !== taskId) return;
-    const selection = { kind: "link", href } as const;
+    if (preview.kind === "browser") {
+      const existing = currentPanes.find(
+        ({ content }) => content?.kind === "browser" && content.url === preview.url,
+      );
+      if (existing) focus(existing.paneId);
+      else split(paneId, "row", browserContent(preview.url));
+      return;
+    }
+    const { selection } = preview;
     const next = { kind: "files", taskId, selection } as const;
     const existing = currentPanes.find(
       ({ content }) => content?.kind === "files" && (content.taskId ?? initialTaskId) === taskId,
@@ -529,7 +538,7 @@ export function Workspace({
                       });
                     }}
                     onOpenProject={() => onOpenProject(task.projectId, task.epicId)}
-                    onOpenFile={(href) => openFiles(paneId, task.id, href)}
+                    onOpenFile={(preview) => openFilePreview(paneId, task.id, preview)}
                     onOpenDiff={canOpenDiff ? () => openDiff(paneId, task.id) : undefined}
                     dirtyPanes={dirtyPanes.current}
                     paneId={paneId}
@@ -699,7 +708,7 @@ function WorkspaceTask({
   confirmArchiveWorkspace?: (() => boolean) | undefined;
   onOpenProject: () => void;
   onOpenDiff?: (() => void) | undefined;
-  onOpenFile: (href: string) => void;
+  onOpenFile: (preview: TaskFilePreview) => void;
   dirtyPanes: Set<string>;
   paneId: string;
 }) {

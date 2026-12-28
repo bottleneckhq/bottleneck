@@ -1,5 +1,6 @@
 import { agentProviderSchema, type Project, type Run, type Task, type TaskStatus } from "#schema";
 import {
+  useContext,
   useEffect,
   useId,
   useRef,
@@ -25,11 +26,13 @@ import {
   titleFromPrompt,
 } from "./task-display";
 import { TaskActivity } from "./TaskActivity";
+import type { TaskFilePreview } from "./links";
 import { taskReferenceLabel } from "./TaskReferences";
 import { StatusBadge } from "./StatusBadge";
 import { CloseIcon, CopyIcon, MoreIcon } from "./icons";
 import { AgentFields, RefreshModelsButton } from "./TaskFields";
 import { Modal } from "./Modal";
+import { TaskTitle } from "./TaskTitle";
 import { AddTagButton, TagFields } from "./TaskTags";
 import { AgentSummary, TaskReply } from "./TaskReply";
 import { ModelSwitchNotice, ResumeGauge, useResumeEstimate } from "./ResumeGauge";
@@ -63,6 +66,8 @@ import {
   nextPermissionMode,
   permissionModes,
 } from "../../../shared/permission-modes";
+import { statusOutcome, taskToast } from "../toasts/task-toasts";
+import { ToastPublisher } from "../toasts/use-toasts";
 
 const promptDraftFor = (task: Task): ComposerDraft => ({
   ...draftFor(task),
@@ -95,7 +100,7 @@ export function TaskDetail({
   confirmArchiveWorkspace?: (() => boolean) | undefined;
   onOpenProject: () => void;
   onDirtyChange: (dirty: boolean) => void;
-  onOpenFile: (href: string) => void;
+  onOpenFile: (preview: TaskFilePreview) => void;
   onOpenDiff?: (() => void) | undefined;
 }) {
   const [draft, setDraft] = useState(promptDraftFor(task));
@@ -103,6 +108,8 @@ export function TaskDetail({
   // A mode picked for an unsaved agent; it is applied once that agent is saved.
   const [draftMode, setDraftMode] = useState<{ provider: string; mode: string } | null>(null);
   const [title, setTitle] = useState(task.title);
+  // The title being typed while a started task is renamed in place.
+  const [rename, setRename] = useState<string | null>(null);
   const [addingTag, setAddingTag] = useState(false);
   // Saved as the user types, so closing the task never discards it.
   const { draft: replyDraft, update: updateReply } = useReplyDraft(task.id);
@@ -120,6 +127,7 @@ export function TaskDetail({
   const [actionsOpen, setActionsOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const taskReference = formatTaskReference(task.id);
+  const publishToast = useContext(ToastPublisher);
   const [resolvingCheck, setResolvingCheck] = useState(false);
   const [finishing, setFinishing] = useState(false);
   const detail = useRef<HTMLElement>(null);
@@ -198,6 +206,7 @@ export function TaskDetail({
     JSON.stringify(draft) !== JSON.stringify(promptDraftFor(task)) ||
     (editableDraft && (promptImages.length > 0 || images.uploading)) ||
     pendingMode !== null;
+  const renameDirty = rename !== null && rename.trim() !== "" && rename.trim() !== task.title;
   const contentDirty = title !== task.title || draft.body !== task.body;
   const projectDirty = draft.projectId !== task.projectId;
   const preferencesDirty =
@@ -333,9 +342,9 @@ export function TaskDetail({
   }, [task.id, task.updatedAt, active]);
 
   useEffect(() => {
-    onDirtyChange(editsDirty);
+    onDirtyChange(editsDirty || renameDirty);
     return () => onDirtyChange(false);
-  }, [editsDirty, onDirtyChange]);
+  }, [editsDirty, renameDirty, onDirtyChange]);
 
   useEffect(() => {
     if (!finishingWorktree) return;
@@ -353,12 +362,10 @@ export function TaskDetail({
     const previous = previousTask.current;
     if (previous === task) return;
     previousTask.current = task;
-    if (
-      title === previous.title &&
-      JSON.stringify(draft) === JSON.stringify(promptDraftFor(previous))
-    ) {
+    // Separate from the draft, so saving other edits never undoes a rename.
+    if (title === previous.title) setTitle(task.title);
+    if (JSON.stringify(draft) === JSON.stringify(promptDraftFor(previous))) {
       setDraft(promptDraftFor(task));
-      setTitle(task.title);
     } else if (task.model !== previous.model && draft.model === (previous.model ?? "")) {
       // A run records its exact model; keeping the old alias here would save it as a switch.
       setDraft({ ...draft, model: task.model ?? "" });
@@ -400,11 +407,13 @@ export function TaskDetail({
       setTitle(saved.title);
       setEditing(false);
       setAgentDraft(null);
+      let result = saved;
       if (mode) {
         if (!(await execution.change("mode", mode))) return false;
         setDraftMode(null);
-        if (status) await board.updateTask({ id: task.id, status });
+        if (status) result = await board.updateTask({ id: task.id, status });
       }
+      if (status) notifyStatus(result);
       return true;
     } catch (reason) {
       setError(errorMessage(reason));
@@ -512,17 +521,26 @@ export function TaskDetail({
     }
   }
 
-  async function changeStatus(status: TaskStatus, needsInputReason?: "question") {
+  function notifyStatus(saved: Task, retry = false) {
+    const outcome = statusOutcome(task, saved, retry);
+    if (outcome) publishToast?.(taskToast(outcome));
+  }
+
+  async function changeStatus(
+    status: TaskStatus,
+    { needsInputReason, retry }: { needsInputReason?: "question"; retry?: boolean } = {},
+  ) {
     if (status === "done" && discardsWork(task, workspace) && !window.confirm(discardWarning))
       return;
     setError(null);
     if (status === "done") setFinishingWorktree(false);
     try {
-      await board.updateTask({
+      const saved = await board.updateTask({
         id: task.id,
         status,
         ...(needsInputReason && { needsInputReason }),
       });
+      notifyStatus(saved, retry);
       if (status === "done") onClose("done");
     } catch (reason) {
       setError(errorMessage(reason));
@@ -569,6 +587,21 @@ export function TaskDetail({
     }
   }
 
+  /** Like tags, a new title saves at once, in any status. A failed save keeps the typed title. */
+  async function saveRename() {
+    if (!renameDirty) {
+      setRename(null);
+      return;
+    }
+    setError(null);
+    try {
+      await board.updateTask({ id: task.id, title: rename.trim() });
+      setRename(null);
+    } catch (reason) {
+      setError(errorMessage(reason));
+    }
+  }
+
   /** Tags do not affect the run, so they save at once, in any status. */
   async function changeTags(tags: string[]) {
     setError(null);
@@ -580,7 +613,8 @@ export function TaskDetail({
   }
 
   function close() {
-    if (!editsDirty || window.confirm("Discard unsaved changes?")) onClose("dismissed");
+    if (!(editsDirty || renameDirty) || window.confirm("Discard unsaved changes?"))
+      onClose("dismissed");
   }
 
   async function saveAndClose() {
@@ -592,6 +626,8 @@ export function TaskDetail({
     const shortcut = (event: KeyboardEvent) => {
       if (!active || event.defaultPrevented || event.isComposing || dialogOpen()) return;
       if (hasShortcutFocus && !hasShortcutFocus()) return;
+      // The title field handles its own keys while a task is renamed.
+      if (event.target instanceof Element && event.target.closest("[data-task-rename]")) return;
       // Shift+Tab cycles the task's mode wherever focus is, not only in its prompt.
       if (
         modeControl &&
@@ -649,7 +685,7 @@ export function TaskDetail({
           void sendReply();
         } else if (task.status === "needs_input" && !execution.state?.requests.length) {
           event.preventDefault();
-          if (!board.busy && !editsDirty) void changeStatus("queued");
+          if (!board.busy && !editsDirty) void changeStatus("queued", { retry: true });
         }
       } else if (key === "s") {
         event.preventDefault();
@@ -664,7 +700,8 @@ export function TaskDetail({
     if (confirmArchiveWorkspace && !confirmArchiveWorkspace()) return;
     setError(null);
     try {
-      await board.archiveTask(task.id);
+      const archived = await board.archiveTask(task.id);
+      publishToast?.(taskToast({ task: archived, action: "archived" }));
       onClose("archived");
     } catch (reason) {
       setConfirmArchive(false);
@@ -730,7 +767,7 @@ export function TaskDetail({
             disabled={board.busy || editsDirty}
             aria-describedby={gaugeByRetry ? resumeDescription : undefined}
             onClick={() => {
-              void changeStatus("queued");
+              void changeStatus("queued", { retry: true });
             }}
           >
             Retry last attempt
@@ -871,7 +908,14 @@ export function TaskDetail({
               onChange={(event) => setTitle(event.target.value)}
             />
           ) : (
-            <h2 className={styles.detailTitle}>{task.title}</h2>
+            <TaskTitle
+              title={task.title}
+              value={rename}
+              onChange={setRename}
+              onSave={() => {
+                void saveRename();
+              }}
+            />
           )}
           <div className={styles.detailStatus}>
             <TagFields
@@ -993,7 +1037,8 @@ export function TaskDetail({
           }}
           onStop={() => {
             // A paused question stays in Needs input, ready to answer after the agent stops.
-            if (execution.answering?.pausable) void changeStatus("needs_input", "question");
+            if (execution.answering?.pausable)
+              void changeStatus("needs_input", { needsInputReason: "question" });
             else void changeStatus("draft");
           }}
           status={task.status}

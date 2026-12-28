@@ -5,6 +5,7 @@ import { api } from "../api";
 import app from "../App.module.css";
 import type { ComposerDraft } from "../board/composer-draft";
 import { CloseIcon } from "../board/icons";
+import type { TaskFilePreview } from "../board/links";
 import { TaskActivity } from "../board/TaskActivity";
 import { needsInputLabels, providerLabels } from "../board/task-display";
 import { executionModeControl, TaskQuestion, useTaskExecution } from "../board/TaskPermissions";
@@ -48,7 +49,7 @@ export function ConversationPane({
   conversation: Conversation;
   board: Pick<BoardState, "projects" | "defaults">;
   onClose: () => void;
-  onOpenFile: (taskId: string, href: string) => void;
+  onOpenFile: (taskId: string, preview: TaskFilePreview) => void;
   hasUnsavedFileChanges: boolean;
 }) {
   const { task, busy } = conversation;
@@ -175,7 +176,7 @@ export function ConversationPane({
           <TaskActivity
             key={task.id}
             taskId={task.id}
-            onOpenFile={(href) => onOpenFile(task.id, href)}
+            onOpenFile={(preview) => onOpenFile(task.id, preview)}
             runs={runs}
             prompt={task.body}
             promptCreatedAt={task.createdAt}

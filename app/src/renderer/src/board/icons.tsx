@@ -21,7 +21,7 @@ function Icon({ children, className }: { children: ReactNode; className?: string
   );
 }
 
-/** The Bottleneck mark from brand/logo/mark.svg, drawn in the current text color. */
+/** The Bottleneck mark, drawn in the current text color. */
 export function BottleneckMark({ className }: { className?: string | undefined }) {
   return (
     <svg

@@ -17,11 +17,13 @@ import { Board } from "./board/Board";
 import { Composer } from "./board/Composer";
 import { JournalDialog } from "./board/JournalDialog";
 import { JournalPane } from "./board/JournalPane";
+import type { TaskFilePreview } from "./board/links";
 import { MergeDialog } from "./board/MergeDialog";
 import { ProjectDetail } from "./board/ProjectDetail";
 import { TaskDetail } from "./board/TaskDetail";
 import { TaskIdMenu } from "./board/TaskIdMenu";
 import { TaskReferenceNavigation } from "./board/TaskReferences";
+import { BrowserPane } from "./browser/BrowserPane";
 import { fileSelectionKey, FilesPane } from "./files/FilesPane";
 import { CodeDiffHost } from "./mods/CodeDiffHost";
 import { focusFrame } from "./mods/ModHost";
@@ -58,7 +60,7 @@ import {
 } from "./board/icons";
 import { ProjectFilter, type ProjectFilterHandle } from "./board/ProjectFilter";
 import { StatusCounter } from "./board/StatusCounter";
-import { errorMessage } from "./board/task-display";
+import { epicTitlesById, errorMessage } from "./board/task-display";
 import { useBoard } from "./board/use-board";
 import { useTheme } from "./theme/use-theme";
 import { UsageDialog } from "./usage/UsageDialog";
@@ -68,9 +70,13 @@ import { Workspace, type WorkspaceHandle } from "./workspace/Workspace";
 import { browserContent, tabLayoutSetting, taskLayoutSetting } from "./workspace/layout";
 import { TabNameInput } from "./workspace/TabNameInput";
 import { tabName, useWorkspaceTabs } from "./workspace/use-workspace-tabs";
+import { ToastHost } from "./toasts/ToastHost";
+import { batchToast, statusOutcome, type TaskOutcome } from "./toasts/task-toasts";
+import { ToastPublisher, useToasts } from "./toasts/use-toasts";
 
 export function App() {
-  const board = useBoard();
+  const { toasts, announcement, publish, dismiss } = useToasts();
+  const board = useBoard(publish);
   const [agentOpen, setAgentOpen] = useState(false);
   const conversation = useConversation(agentOpen);
   const theme = useTheme();
@@ -84,6 +90,13 @@ export function App() {
   const detailDiff = useRef<HTMLElement>(null);
   const detailFiles = useRef<HTMLElement>(null);
   const [detailFile, setDetailFile] = useState<{ taskId: string; selection: FileSelection }>();
+  const detailBrowserPane = useRef<HTMLElement>(null);
+  const detailBrowserFocused = useRef(false);
+  const [detailBrowser, setDetailBrowser] = useState<{
+    taskId: string;
+    url: string;
+    key: string;
+  }>();
   const [filesDirty, setFilesDirty] = useState(false);
   const [projectPageId, setProjectPageId] = useState<string | null>(null);
   const [epicPageId, setEpicPageId] = useState<string>();
@@ -155,6 +168,8 @@ export function App() {
       ),
     [board.tasks, filterGroup, filterId],
   );
+
+  const epicTitles = useMemo(() => epicTitlesById(board.tasks), [board.tasks]);
 
   const toggleAgent = () => setAgentOpen((open) => !open);
 
@@ -276,6 +291,11 @@ export function App() {
       if (rebuilding || modal || dialogOpen() || board.loading) return;
       if (document.activeElement?.closest("[data-agent-pane]")) setAgentOpen(false);
       else if (detailFiles.current?.contains(document.activeElement)) closeDetailFiles();
+      else if (
+        detailBrowserPane.current &&
+        (detailBrowserFocused.current || detailBrowserPane.current.contains(document.activeElement))
+      )
+        setDetailBrowser(undefined);
       else if (detailDiff.current?.contains(document.activeElement)) setDiffTaskId(null);
       else if (selectedId) closeDetail();
       else if (projectPage) setProjectPageId(null);
@@ -283,6 +303,14 @@ export function App() {
       else if (inWorkspace) workspace.current?.closeFocusedPane();
     }),
   );
+
+  useEffect(() => {
+    const leaveBrowser = () => {
+      detailBrowserFocused.current = false;
+    };
+    window.addEventListener("focus", leaveBrowser);
+    return () => window.removeEventListener("focus", leaveBrowser);
+  }, []);
 
   // More tabs can be open than fit, so scroll to the one shown.
   useEffect(() => {
@@ -339,6 +367,13 @@ export function App() {
     }
     if (filesDirty && !window.confirm("Discard unsaved file changes?")) return;
     setDetailFile({ taskId, selection });
+  }
+  function openDetailPreview(taskId: string, preview: TaskFilePreview) {
+    if (preview.kind === "files") selectDetailFile(taskId, preview.selection);
+    else {
+      detailBrowserFocused.current = false;
+      setDetailBrowser({ taskId, url: preview.url, key: window.crypto.randomUUID() });
+    }
   }
   function closeDetail() {
     if (!dirty || window.confirm("Discard unsaved changes?")) setSelectedId(null);
@@ -415,11 +450,14 @@ export function App() {
     setEpicPageId(epicId);
     setView("board");
   }
-  function openBoardTask(taskId: string) {
+  function openTaskWorkspace(taskId: string) {
+    if (dirty && !window.confirm("Discard unsaved changes?")) return;
     const id = `workspace:${taskId}`;
     setTaskWorkspaces((current) =>
       current.some((item) => item.id === id) ? current : [...current, { id, taskId }],
     );
+    setSelectedId(null);
+    setProjectPageId(null);
     setView(id);
   }
   function selectTask(id: string) {
@@ -439,6 +477,7 @@ export function App() {
   async function moveTasks(tasks: Task[], status: TaskStatus) {
     setMovingCards(true);
     const failures: string[] = [];
+    const outcomes: TaskOutcome[] = [];
     try {
       // The board writes one task at a time and can prompt before finishing worktree tasks.
       for (const task of tasks) {
@@ -448,16 +487,21 @@ export function App() {
             throw new Error("Save your changes before queuing this task.");
           // A worktree task merges first and stays in review to verify. Moving it again finishes it.
           if (status === "done" && (await board.shouldMerge(task))) {
-            const { phase } = await board.mergeTask(task);
+            const { phase } =
+              tasks.length > 1
+                ? await board.mergeTask(task, (outcome) => outcomes.push(outcome))
+                : await board.mergeTask(task);
             if (phase !== "merged") continue;
           } else {
             if (status === "done" && !(await board.confirmDone(task, tasks.length > 1))) continue;
-            await board.updateTask({
+            const saved = await board.updateTask({
               id,
               status,
               needsInputReason:
                 status === "needs_input" ? (task.needsInputReason ?? "question") : null,
             });
+            const outcome = statusOutcome(task, saved);
+            if (outcome) outcomes.push(outcome);
           }
           if (status === "done") setSelectedId((current) => (current === id ? null : current));
         } catch (reason) {
@@ -465,6 +509,8 @@ export function App() {
           failures.push(tasks.length > 1 ? `${task.title}: ${message}` : message);
         }
       }
+      const notice = batchToast(outcomes);
+      if (notice) publish(notice);
       if (failures.length > 0) board.setError(failures.join("\n"));
     } finally {
       setMovingCards(false);
@@ -611,6 +657,7 @@ export function App() {
             </button>
           </div>
         </header>
+        <ToastHost toasts={toasts} announcement={announcement} onDismiss={dismiss} />
         {board.error && (
           <div className={styles.errorBanner} role="alert">
             <span>{board.error}</span>
@@ -630,6 +677,7 @@ export function App() {
                 key={filterId}
                 tasks={visible}
                 projects={board.projects}
+                epicTitles={epicTitles}
                 runningTaskIds={board.runningTaskIds}
                 cliTaskIds={board.cliTaskIds}
                 activityPreviews={board.activityPreviews}
@@ -638,7 +686,7 @@ export function App() {
                 showWarmCacheIndicators={boardVisible && board.showWarmCacheIndicators}
                 selectedId={selectedId}
                 busy={board.busy || movingCards}
-                onSelect={openBoardTask}
+                onSelect={openTaskWorkspace}
                 onMove={moveTasks}
                 onCreate={() => setModal("task")}
               />
@@ -726,7 +774,7 @@ export function App() {
                   if (!taskFileDirty || window.confirm("Discard unsaved file changes?"))
                     setSelectedId(null);
                 }}
-                onOpenFile={(href) => selectDetailFile(selected.id, { kind: "link", href })}
+                onOpenFile={(preview) => openDetailPreview(selected.id, preview)}
                 onOpenProject={() => openProjectPage(selected.projectId, selected.epicId)}
                 onDirtyChange={setDirty}
                 onOpenDiff={
@@ -766,6 +814,35 @@ export function App() {
                 />
               </section>
             )}
+            {detailBrowser &&
+              (detailBrowser.taskId === selected?.id ||
+                (agentOpen && detailBrowser.taskId === conversation.task?.id)) && (
+                <section
+                  ref={detailBrowserPane}
+                  className={styles.detailDiff}
+                  aria-label="Browser pane"
+                >
+                  <button
+                    type="button"
+                    className={`${styles.iconButton} ${styles.closeDetailDiff}`}
+                    aria-label="Close Browser pane"
+                    title="Close Browser pane"
+                    onClick={() => setDetailBrowser(undefined)}
+                  >
+                    <CloseIcon />
+                  </button>
+                  <BrowserPane
+                    key={detailBrowser.key}
+                    url={detailBrowser.url}
+                    active
+                    covered={false}
+                    onNavigate={() => {}}
+                    onFocus={() => {
+                      detailBrowserFocused.current = true;
+                    }}
+                  />
+                </section>
+              )}
             {selected && codeDiff && diffTaskId === selected.id && (
               <section ref={detailDiff} className={styles.detailDiff} aria-label="Code Diff pane">
                 <button
@@ -795,7 +872,7 @@ export function App() {
                 conversation={conversation}
                 board={board}
                 onClose={() => setAgentOpen(false)}
-                onOpenFile={(taskId, href) => selectDetailFile(taskId, { kind: "link", href })}
+                onOpenFile={openDetailPreview}
                 hasUnsavedFileChanges={agentFileOpen && filesDirty}
               />
             )}
@@ -839,7 +916,7 @@ export function App() {
             onClose={() => setModal(null)}
             onSelect={(id) => {
               setModal(null);
-              selectTask(id);
+              openTaskWorkspace(id);
             }}
           />
         )}
@@ -906,7 +983,9 @@ export function App() {
   );
   return (
     <TaskReferenceNavigation value={openTaskReference}>
-      <TaskIdMenu onError={board.setError}>{shell}</TaskIdMenu>
+      <ToastPublisher value={publish}>
+        <TaskIdMenu onError={board.setError}>{shell}</TaskIdMenu>
+      </ToastPublisher>
     </TaskReferenceNavigation>
   );
 }

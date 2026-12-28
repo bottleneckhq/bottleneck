@@ -54,6 +54,51 @@ func TestTasksSortByLastUpdate(t *testing.T) {
 	}
 }
 
+func TestOnlyStateChangesMoveATask(t *testing.T) {
+	s, err := OpenPath(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	project, err := s.CreateProject("repo", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := s.CreateTask(project.ID, "Old", "", "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec("UPDATE tasks SET updated_at = 5 WHERE id = ?", task.ID); err != nil {
+		t.Fatal(err)
+	}
+	task.UpdatedAt = 5
+	start := now()
+	check := func(step string, err error, moved bool) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		saved, err := s.Task(task.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if saved.UpdatedAt != task.UpdatedAt || (saved.UpdatedAt >= start) != moved {
+			t.Errorf("%s: updated at %d", step, saved.UpdatedAt)
+		}
+		var logged int64
+		if err := s.db.QueryRow("SELECT changed_at FROM change_log WHERE entity = 'task' ORDER BY rowid DESC LIMIT 1").Scan(&logged); err != nil {
+			t.Fatal(err)
+		}
+		if logged < start {
+			t.Errorf("%s: logged at %d", step, logged)
+		}
+	}
+	task.Title = "Renamed"
+	check("edit", s.Edit(task), false)
+	check("assign", s.Assign(task, "codex"), false)
+	check("status", s.SetStatus(task, Done, ""), true)
+}
+
 func TestTasksLeavesOutTheAgentConversation(t *testing.T) {
 	s, err := OpenPath(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
@@ -88,7 +133,7 @@ func TestNewerDatabases(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := s.DeviceID
-	if _, err := s.db.Exec("INSERT INTO schema_migrations VALUES (8, 'future', 'x', 1)"); err != nil {
+	if _, err := s.db.Exec("INSERT INTO schema_migrations VALUES (9, 'future', 'x', 1)"); err != nil {
 		t.Fatal(err)
 	}
 	s.Close()
@@ -98,7 +143,7 @@ func TestNewerDatabases(t *testing.T) {
 	if s.DeviceID != id {
 		t.Error("the device ID changed")
 	}
-	s.SetMeta(minMigrationKey, "8")
+	s.SetMeta(minMigrationKey, "9")
 	s.Close()
 	if s, err = OpenPath(path); err == nil {
 		s.Close()

@@ -117,7 +117,7 @@ export function GlanceLimit({
 }
 
 /** Why an agent has no current limit. */
-export const limitDetail = (report: LimitReports[AgentProvider]): string | undefined =>
+const limitDetail = (report: LimitReports[AgentProvider]): string | undefined =>
   report === "failed" ? "Could not read this agent's limits." : report?.detail;
 
 /** Names the agents without a current limit, so none is silently left out. */

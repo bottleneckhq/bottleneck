@@ -40,6 +40,7 @@ ID was typed in a terminal during that turn, and is never sent again as a reply.
 | Project/device data   | Local `project_device_local` rows: repository and extra directory paths                                                                                                              |
 | Other device paths    | Local `artifact_device_local` and `cli_executable_device_local` rows for absolute worktree and CLI paths                                                                             |
 | Device-local metadata | Local `meta` table: persistent device ID, remembered run PIDs (`execution.process.<runId>`), CLI theme settings (`cli.themes`), and the CLI composer's unsent draft (`cli.composer`) |
+| Usage history         | Local `usage_device_local` rows: tokens and estimated cost by hour, provider session, and model, copied from the session logs agents keep on this device                              |
 | Change log            | Local outbox entries identifying changed entities; no uploader, merge engine, or replay protocol yet                                                                                 |
 | Journal               | Local `~/.bottleneck/app/journal.md`, not in SQLite; the app adds notes at the top and saves edits from the journal pane, and the user and General's agents edit it                                                           |
 | Mod code              | Manifest, browser JavaScript, and optional CSS files in personal mod folders; bundled assets ship with the app                                                                       |
@@ -50,6 +51,14 @@ nullable `deletedAt`, and origin `deviceId`. Origin device does not itself
 assign future execution. Device-local rows use entity/device keys and no
 tombstone. Local bookkeeping rows such as migration history and the change
 log are not syncable domain records and do not have the common record shape.
+
+A task's `updatedAt` orders and ages it by activity. It moves to the current
+time when the task is created or archived, or when its status or needs-input
+reason changes, which includes runs starting, pausing, and finishing. Any other
+edit, such as a title, tag, prompt, or agent change, adds 1 ms: the card keeps
+its place, and views still see a change. The edit's timeline event and change
+log entry hold its real time, so future sync must not resolve task edits by
+`updatedAt` alone.
 
 Syncable schemas preserve unknown fields, and their SQL tables have an
 `extra` JSON column. Known device-path field names are rejected in syncable
@@ -71,8 +80,29 @@ clients can mistake an archived task for a deletion and remove its files.
 Update and restart both programs before archiving from either one.
 The agent conversation is a General task with `conversation`
 in `extra`; `tasks.list` and the CLI leave it out. `ui.agentSeenAt` records the last reply seen.
+`0008-usage-history.ts` adds the device-local usage history.
 Do not rewrite applied migrations: add the next numbered migration when a
 reviewed storage change needs one.
+
+## Usage history
+
+Agents delete their session logs; Claude Code does so after 30 days by default. Main
+therefore saves what `usage.report` reads from them in `usage_device_local`, with one row
+per hour, provider session, vendor, and model. Rows hold token counts, estimated cost, and
+session IDs, never prompts or paths. They stay on the device, outside the outbox, and are not
+pruned. Task links are not stored: each report finds them from the session IDs.
+
+Every report saves the hours it read. Main also saves 30 seconds after startup and every six
+hours, so history builds without opening Usage. That save reads from the hour in the
+`usage.saved_through` `meta` key, or a year back the first time. The key moves forward only
+when every agent's logs could be read and saved.
+
+For each agent and hour, a report uses either the logs or the saved rows, whichever has more
+tokens, and never adds them. Agents delete logs one session at a time and can copy responses
+into a later session's log, so adding them could count a response twice. Cost is saved
+because it depends on each prompt's size, which totals lose. While an hour's logs remain, its
+cost follows current prices; after that it keeps the last one. The CLI's Usage page reads only
+the logs.
 
 ## Mutation and execution ownership
 
@@ -289,7 +319,7 @@ worktree is ready. Past worktree artifacts keep their merge history.
 | `ui.workspaceTabs`              | App; the navbar's workspace tabs in order, as `{ tabs: [{ id, number, name? }] }`. `number` names the tab until it has a `name`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `ui.workspaceTabs.<tabId>`      | App; that workspace's split tree, with a `ratio` (the first side's share) on resized splits, and Task Detail, Task List, Browser, Files, or mod selection per pane. Live terminal sessions and unsaved task edits stay in memory; unsent replies persist in `ui.taskReply.<taskId>`. Null once the tab closes.                                                                                                                                                                                                                                                                                                                                              |
 | `ui.workspaceLayout`            | App; the single Workspace page's layout from before tabs. Copied to the first tab when `ui.workspaceTabs` is missing, and otherwise unused.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `ui.taskWorkspace.<taskId>`     | App; split layout of the workspace opened from that task's board card, in the `ui.workspaceTabs.<tabId>` format. The assigned task pane stays in the layout when the workspace closes.                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `ui.taskWorkspace.<taskId>`     | App; split layout of the task workspace opened from the board or global task search, in the `ui.workspaceTabs.<tabId>` format. The assigned task pane stays in the layout when the workspace closes.                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 Mod settings calls are restricted to their own app namespace: mods cannot
 read/write project or core settings through `settings.*`. Declared domain

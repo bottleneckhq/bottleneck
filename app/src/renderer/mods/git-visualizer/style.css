@@ -40,6 +40,7 @@ body {
 
 .toolbar {
   border-bottom: 1px var(--border-style, solid) var(--border);
+  flex-wrap: wrap;
 }
 
 .footer {
@@ -76,8 +77,13 @@ select:focus-visible,
 }
 
 .project {
+  flex: 1 1 110px;
   min-width: 0;
-  width: 240px;
+  max-width: 240px;
+}
+
+.history-view {
+  max-width: 100%;
 }
 
 .load,

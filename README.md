@@ -63,9 +63,7 @@ The scope below includes goals that are not implemented yet.
 |---|---|
 | `app/` | Electron desktop app |
 | `cli/` | [Terminal board and agent hooks](cli/README.md), written in Go |
-| `chrome-extension/` | [Chrome page-review prototype](chrome-extension/README.md) |
 | `docs/` | Architecture and mod documentation |
-| `brand/` | [Logos and icons](brand/README.md) |
 
 Each part owns its tooling. The Electron app's JavaScript code, Zod contracts, and pnpm tooling live inside `app/`, with no root JavaScript workspace.
 
@@ -74,7 +72,7 @@ The CLI is a Go program that builds and tests alone. It uses the same local data
 ## Desktop app scope
 
 - Projects: a repo, plus optional extra directories
-- Tasks on a board, with a clear status lifecycle. Workspace shows several tasks and mods side by side in split panes, and offers a Task List pane ordered by most recently updated.
+- Tasks on a board, with a clear status lifecycle. Workspace shows several tasks and mods side by side in split panes, and offers a Task List pane ordered by most recent activity.
 - A dispatcher that runs agents in parallel, with global and per-project limits
 - An agent adapter layer: Codex, Claude, Grok, Antigravity, and OpenCode are implemented; custom CLI templates follow
 - An optional git worktree for each task

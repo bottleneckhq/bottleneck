@@ -8,30 +8,29 @@ import { Modal } from "../board/Modal";
 import { providerLabels } from "../board/task-display";
 import {
   formatTokens,
+  rangeNames,
   sumUsage,
-  type UsageMetric,
   type UsageRange,
   type UsageReport,
 } from "./usage-data";
 import { useLimitReports, useUsageReport } from "./use-usage";
 import styles from "./Usage.module.css";
-import { UsageTimeline } from "./UsageTimeline";
+import { UsageLimits } from "./UsageLimits";
+import { UsageValue } from "./UsageValue";
 import { UsageWork } from "./UsageWork";
 
-type View = "timeline" | "work";
+type View = "limits" | "value" | "work";
 const views: { value: View; label: string }[] = [
-  { value: "timeline", label: "Timeline" },
+  { value: "limits", label: "Limits" },
+  { value: "value", label: "Value" },
   { value: "work", label: "Work" },
-];
-const metrics: { value: UsageMetric; label: string }[] = [
-  { value: "cost", label: "Cost" },
-  { value: "tokens", label: "Tokens" },
 ];
 const ranges: { value: UsageRange; label: string }[] = [
   { value: "24h", label: "24h" },
   { value: "7d", label: "7d" },
   { value: "30d", label: "30d" },
   { value: "90d", label: "90d" },
+  { value: "1y", label: "Year" },
 ];
 
 /** Buttons that choose one of a few values. */
@@ -62,7 +61,7 @@ function Choices<T extends string>({
   );
 }
 
-/** How long each agent's limit lasts, and which tasks used it. */
+/** How long each agent's limit lasts, what use would cost, and which tasks it went on. */
 export function UsageDialog({
   selected,
   tasks,
@@ -78,13 +77,12 @@ export function UsageDialog({
   onClose: () => void;
 }) {
   const visibility = useAgentVisibility();
-  const [view, setView] = useState<View>("timeline");
-  const [metric, setMetric] = useState<UsageMetric>("cost");
-  const [workRange, setWorkRange] = useState<UsageRange>("30d");
+  const [view, setView] = useState<View>("limits");
+  const [chosenRange, setChosenRange] = useState<UsageRange>("30d");
   const [revision, setRevision] = useState(0);
   const [now, setNow] = useState(Date.now);
   // Long enough to cover the current cycle of a weekly or monthly limit.
-  const range = view === "timeline" ? "30d" : workRange;
+  const range = view === "limits" ? "30d" : chosenRange;
   const { report, loading, error } = useUsageReport(range, revision);
   // Hours, for the five-hour limits.
   const { report: hours } = useUsageReport("24h", revision);
@@ -105,15 +103,14 @@ export function UsageDialog({
         <>
           <Choices label="View" options={views} value={view} onChange={setView} />
           <span className={styles.headerSpace} />
-          {view === "work" && (
+          {view !== "limits" && (
             <Choices
               label="Time range"
               options={ranges}
-              value={workRange}
-              onChange={setWorkRange}
+              value={chosenRange}
+              onChange={setChosenRange}
             />
           )}
-          <Choices label="Measure" options={metrics} value={metric} onChange={setMetric} />
           <button
             type="button"
             className={appStyles.iconButton}
@@ -142,26 +139,28 @@ export function UsageDialog({
             session logs, so that usage is missing.
           </p>
         )}
-        {view === "timeline" ? (
-          <UsageTimeline
+        {view === "limits" ? (
+          <UsageLimits
             selected={selected}
             report={report?.range === "30d" ? report : null}
             hours={hours}
             limitReports={limitReports}
-            metric={metric}
             now={now}
           />
         ) : (
           report && (
             // The last report stays while another loads, so nothing jumps.
             <div className={styles.report} aria-busy={report.range !== range}>
-              <UsageWork
-                report={report}
-                tasks={tasks}
-                projects={projects}
-                metric={metric}
-                onOpenTask={onOpenTask}
-              />
+              {view === "value" ? (
+                <UsageValue report={report} />
+              ) : (
+                <UsageWork
+                  report={report}
+                  tasks={tasks}
+                  projects={projects}
+                  onOpenTask={onOpenTask}
+                />
+              )}
             </div>
           )
         )}
@@ -170,14 +169,22 @@ export function UsageDialog({
             Reading session logs…
           </p>
         )}
-        {report && <UsageNote report={report} timeline={view === "timeline"} />}
+        {report && <UsageNote report={report} limits={view === "limits"} />}
       </div>
     </Modal>
   );
 }
 
 /** Where the figures come from and what they leave out. */
-function UsageNote({ report, timeline }: { report: UsageReport; timeline: boolean }) {
+function UsageNote({ report, limits }: { report: UsageReport; limits: boolean }) {
+  if (limits)
+    return (
+      <p className={styles.note}>
+        Lines end at what each agent reports is left. Their shape and each model&rsquo;s share come
+        from estimated cost in the Claude Code, Codex, and OpenCode session logs on this device, and
+        forecasts assume the average pace so far.
+      </p>
+    );
   const { unpricedTokens } = sumUsage(report.usage);
   const updated = new Date(report.prices.updatedAt).toLocaleDateString([], {
     month: "short",
@@ -186,14 +193,14 @@ function UsageNote({ report, timeline }: { report: UsageReport; timeline: boolea
   });
   return (
     <p className={styles.note}>
-      {timeline &&
-        "Lines end at what each agent reports is left. Their shape comes from hourly and daily use in the logs on this device, and forecasts assume the average pace so far. "}
-      Usage comes from the Claude Code, Codex, and OpenCode session logs on this device. Costs are
-      estimates at public API prices from{" "}
+      Usage comes from the Claude Code, Codex, and OpenCode session logs on this device.{" "}
+      {report.range === "1y" &&
+        "Bottleneck saves the totals, so they stay after an agent deletes its logs. Usage from logs deleted before it could save them is missing. "}
+      Costs are estimates at public API prices from{" "}
       {report.prices.source === "models.dev" ? "models.dev" : "Bottleneck's built-in list"} (
       {updated}), not a bill.
       {unpricedTokens > 0 &&
-        ` In the past ${report.range === "24h" ? "24 hours" : `${parseInt(report.range)} days`}, ${formatTokens(unpricedTokens)} tokens had no known price and are left out of the cost.`}
+        ` In the past ${rangeNames[report.range]}, ${formatTokens(unpricedTokens)} tokens had no known price and are left out of the cost.`}
     </p>
   );
 }

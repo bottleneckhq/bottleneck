@@ -56,6 +56,15 @@ test("renders stored assignments and a stable default label for unresolved draft
   expect(html).toContain("Default</span>");
 });
 
+test("tags a task with its epic's name", () => {
+  const epicId = uuidv7();
+  const epicTitles = new Map([[epicId, "Launch plan"]]);
+  const html = render([{ ...task, epicId }], { epicTitles });
+  expect(html).toContain('title="Epic: Launch plan"');
+  expect(html).toContain(">Launch plan</span>");
+  expect(render([task], { epicTitles })).not.toContain("Epic:");
+});
+
 test("shows a provider's logo with an accessible name, and text where there is no logo", () => {
   const logo = render([task]);
   expect(logo).toContain('role="img" aria-label="Codex" title="Codex"');
