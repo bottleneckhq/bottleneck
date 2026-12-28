@@ -115,6 +115,6 @@ unchanged.
 ## Not included yet
 
 Tabs within a pane, a navbar page, annotating a page into a task (the Chrome
-extension's [page review](../../chrome-extension/README.md) does this outside the
+extension's page review does this outside the
 app), agent control through the debugger, device emulation, downloads beyond
 Electron's default save dialog, and a search engine in the address bar.

@@ -31,19 +31,9 @@ test.runIf(process.platform === "darwin")(
       registration.pair();
       expect(registration.connected()).toBe(true);
 
-      const manifest = JSON.parse(
-        readFileSync(
-          new URL("../../../../chrome-extension/manifest.json", import.meta.url),
-          "utf8",
-        ),
-      );
-      const extensionId = createHash("sha256")
-        .update(Buffer.from(manifest.key, "base64"))
-        .digest("hex")
-        .slice(0, 32)
-        .replace(/[0-9a-f]/g, (n) => String.fromCharCode(97 + Number.parseInt(n, 16)));
       const pairing = readBrowserReviewPairing(join(userData, "browser-review.json"));
-      expect(pairing?.origin).toBe(`chrome-extension://${extensionId}/`);
+      // This ID comes from the `key` in the extension's manifest.
+      expect(pairing?.origin).toBe("chrome-extension://iknlfkiggldjoaibklgkanipflgkkile/");
       const launcher = join(userData, "browser-review", "native-host");
       expect(lstatSync(launcher).mode & 0o777).toBe(0o700);
       expect(readFileSync(launcher, "utf8")).toContain(

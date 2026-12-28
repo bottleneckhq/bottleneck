@@ -63,7 +63,6 @@ The scope below includes goals that are not implemented yet.
 |---|---|
 | `app/` | Electron desktop app |
 | `cli/` | [Terminal board and agent hooks](cli/README.md), written in Go |
-| `chrome-extension/` | [Chrome page-review prototype](chrome-extension/README.md) |
 | `docs/` | Architecture and mod documentation |
 | `brand/` | [Logos and icons](brand/README.md) |
 
