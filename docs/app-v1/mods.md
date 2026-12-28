@@ -64,7 +64,7 @@ terminals and asks before discarding unsaved edits. Open tabs return on the next
 launch with their split layout, sizes, and selections. A missing task or disabled mod leaves a selectable
 pane available for a new selection.
 
-In a task workspace opened from the board, Cmd/Ctrl+S and **Save draft** save the
+In a task workspace, Cmd/Ctrl+S and **Save draft** save the
 task and return to the board. **Done** and Cmd/Ctrl+Shift+Enter return to the board
 once the task is marked done, including when its worktree finishes with nothing
 to merge. Deleting the assigned task also returns to the board. With that pane
@@ -74,7 +74,8 @@ cleared, replaced, or closed independently. Bottleneck checks for unsaved edits
 before closing the workspace or deleting its assigned task.
 
 Each task workspace saves its own split layout, sizes, and selections. Opening the
-task from the board restores them after leaving the workspace and across launches.
+task from the board or global task search restores them after leaving the workspace
+and across launches.
 If an older layout has no assigned task pane, the task opens in the first blank
 pane or in a new pane on the left.
 
@@ -98,7 +99,7 @@ disabled in Settings → Mods, which removes it from the pane picker.
 Code Diff ships enabled and can be disabled in Settings → Mods. Clicking the
 added and deleted line counts in Task Detail opens a Code Diff pane immediately
 to its right. In Workspace, repeated clicks focus an already adjacent diff for
-that task. In a task workspace opened from the board, Code Diff always shows that
+that task. In a task workspace, Code Diff always shows that
 task, including when chosen from a pane's menu or restored later. In a
 workspace tab there is no task, so it asks for a project and shows the
 uncommitted changes in that project's folder.

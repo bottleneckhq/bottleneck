@@ -419,11 +419,14 @@ export function App() {
     setEpicPageId(epicId);
     setView("board");
   }
-  function openBoardTask(taskId: string) {
+  function openTaskWorkspace(taskId: string) {
+    if (dirty && !window.confirm("Discard unsaved changes?")) return;
     const id = `workspace:${taskId}`;
     setTaskWorkspaces((current) =>
       current.some((item) => item.id === id) ? current : [...current, { id, taskId }],
     );
+    setSelectedId(null);
+    setProjectPageId(null);
     setView(id);
   }
   function selectTask(id: string) {
@@ -651,7 +654,7 @@ export function App() {
                 showWarmCacheIndicators={boardVisible && board.showWarmCacheIndicators}
                 selectedId={selectedId}
                 busy={board.busy || movingCards}
-                onSelect={openBoardTask}
+                onSelect={openTaskWorkspace}
                 onMove={moveTasks}
                 onCreate={() => setModal("task")}
               />
@@ -852,7 +855,7 @@ export function App() {
             onClose={() => setModal(null)}
             onSelect={(id) => {
               setModal(null);
-              selectTask(id);
+              openTaskWorkspace(id);
             }}
           />
         )}

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { Board } from "./board/Board";
 import { JournalPane } from "./board/JournalPane";
+import { SearchDialog } from "./board/SearchDialog";
 import type { AgentCatalog } from "./board/agent-catalog";
 import type * as CatalogModule from "./board/agent-catalog";
 import type * as TabsModule from "./workspace/use-workspace-tabs";
@@ -381,6 +382,29 @@ const publishedToasts = () =>
   mocks.setState.mock.calls.flatMap(([update]) =>
     typeof update === "function" ? ((update({ toasts: [] })?.toasts ?? []) as Toast[]) : [],
   );
+
+it("opens a search result in the same task workspace as its board card", () => {
+  const task = card("found");
+  mocks.board.tasks = [task];
+  mocks.modal = "search";
+  const search = find(App(), SearchDialog)?.props as ReactModule.ComponentProps<
+    typeof SearchDialog
+  >;
+  mocks.setState.mockClear();
+  search.onSelect(task.id);
+  const [registerWorkspace, view] = shown();
+  expect(view).toBe("workspace:found");
+  const workspaces = registerWorkspace([]);
+  expect(workspaces).toEqual([{ id: view, taskId: task.id }]);
+  expect(registerWorkspace(workspaces)).toBe(workspaces);
+
+  const board = find(App(), Board)?.props as ReactModule.ComponentProps<typeof Board>;
+  mocks.setState.mockClear();
+  board.onSelect(task.id);
+  const [registerFromBoard, boardView] = shown();
+  expect(boardView).toBe(view);
+  expect(registerFromBoard(workspaces)).toBe(workspaces);
+});
 
 it("waits for each card move and reports individual failures after moving the rest", async () => {
   mocks.board.updateTask

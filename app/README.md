@@ -53,8 +53,8 @@ project. An empty group has its own trash icon, which deletes the group.
 Searching lists matching projects and groups, plus the projects in those groups.
 
 Press **⌘K** on any page to search task titles and prompts in a centered dialog.
-Use **↑** and **↓** to highlight a match and **Enter** to open it. Search covers
-only the filtered project or group when the project filter is set.
+Use **↑** and **↓** to highlight a match and **Enter** to open its task workspace.
+Search covers only the filtered project or group when the project filter is set.
 
 The journal is experimental and off by default. Turn on **Settings → Experimental →
 Enable journal**, then press **⌘J** on any page to add a thought or to-do without making a
@@ -394,9 +394,15 @@ The Claude, Codex, Grok, Antigravity, and OpenCode marks are from
 [MIT License](https://github.com/lobehub/lobe-icons/blob/master/LICENSE), copyright
 LobeHub. The marks are trademarks of their respective owners.
 
-## Board task workspaces
+## Task workspaces
 
-Select a board task to open its workspace. Use the pane menu to split it and choose a mod for the new pane. Each task remembers its layout: click the same board task to return to it, even after pressing Esc, marking the task done, or restarting Bottleneck. Task workspaces stay out of the navbar. Press Esc to return to the board. Terminals in the workspace keep running until you mark the task done, close their pane, or quit Bottleneck. Closing the last pane also closes it, and resets the layout to the task details alone.
+Select a task from the board or global task search to open its workspace. Use the
+pane menu, **⌘D**, or **⌘⇧D** to split it. Each task remembers its layout when
+reopened, even after pressing Esc, marking the task done, or restarting
+Bottleneck. Task workspaces stay out of the navbar. Press Esc to return to the
+board. Terminals in the workspace keep running until you mark the task done,
+close their pane, or quit Bottleneck. Closing the last pane also closes it, and
+resets the layout to the task details alone.
 
 ### Running an OpenCode task
 
