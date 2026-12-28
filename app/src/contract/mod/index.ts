@@ -144,6 +144,7 @@ export const modMessageSchema = z.discriminatedUnion("type", [
     // With Cmd/Ctrl, "1" through "9" jump to a page and "," opens settings.
     // "j" is Cmd/Ctrl+J, which adds a note to the journal. Pressed again, it opens the journal.
     // "t" is Cmd/Ctrl+T, which opens a new workspace.
+    // "u" is Cmd/Ctrl+U, which shows usage details.
     // "d" and "D" are Cmd/Ctrl+D and Cmd/Ctrl+Shift+D, which split a Workspace pane.
     // "a", "m", and "e" cycle the default agent, model, and effort; uppercase is with Shift,
     // which cycles backward.
@@ -155,6 +156,7 @@ export const modMessageSchema = z.discriminatedUnion("type", [
       "j",
       "k",
       "t",
+      "u",
       "?",
       "a",
       "A",

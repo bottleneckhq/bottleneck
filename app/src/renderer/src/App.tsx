@@ -236,6 +236,9 @@ export function App() {
         } else if (key === "t" && !event.shiftKey) {
           event.preventDefault();
           if (!event.repeat) openNewWorkspace();
+        } else if (key === "u" && !event.shiftKey) {
+          event.preventDefault();
+          setModal("usage");
         } else if (key === "p") {
           event.preventDefault();
           if (!board.busy) setModal("project");

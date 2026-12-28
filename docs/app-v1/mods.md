@@ -623,7 +623,7 @@ posts them to the shell:
 
 - Cmd+Shift+`[` and `]` for the previous and next navbar page, and Cmd+1–9 to jump to
   a page (9 is the last).
-- Cmd+N, P, K, T, `,`, and J (ignored unless the experimental journal is on).
+- Cmd+N, P, K, T, U, `,`, and J (ignored unless the experimental journal is on).
 - In a Workspace pane, Cmd+`[` and `]` to move between panes, and Cmd+D and
   Cmd+Shift+D to split. The shell's `context` message tells the SDK when the frame is
   `embedded` there.

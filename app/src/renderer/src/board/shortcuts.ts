@@ -130,6 +130,7 @@ export const shortcutSections: ShortcutSection[] = [
       { keys: ["⌘", "N"], description: "Create a new task" },
       { keys: ["⌘", "P"], description: "Create a new project" },
       { keys: ["⌘", "T"], description: "Open a new workspace" },
+      { keys: ["⌘", "U"], description: "Show usage details" },
       { keys: ["⌘", "1"], description: "Show the board" },
       { keys: ["⌘", "2–8"], description: "Show that workspace, counting from the board" },
       { keys: ["⌘", "9"], description: "Show the last workspace" },

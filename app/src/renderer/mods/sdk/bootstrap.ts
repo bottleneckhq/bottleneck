@@ -66,7 +66,7 @@ function shellShortcut(event: KeyboardEvent): string | undefined {
     const digit = /^Digit([1-9])$/.exec(event.code)?.[1];
     if (digit && !event.shiftKey) return digit;
     if (key === "d" && embedded) return event.shiftKey ? "D" : "d";
-    return !event.shiftKey && ["n", "p", "j", "k", "t", ","].includes(key) ? key : undefined;
+    return !event.shiftKey && ["n", "p", "j", "k", "t", "u", ","].includes(key) ? key : undefined;
   }
   if (isEditable(event)) return undefined;
   if (key === "?") return key;

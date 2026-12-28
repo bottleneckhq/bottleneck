@@ -198,8 +198,8 @@ test("leaves keys that are not shell shortcuts to the mod", () => {
   expect(postMessage).not.toHaveBeenCalled();
 });
 
-test("forwards Cmd/Ctrl+J, K, and T, with J and T only once per press", () => {
-  for (const key of ["j", "k", "t"]) {
+test("forwards Cmd/Ctrl+J, K, T, and U, with J and T only once per press", () => {
+  for (const key of ["j", "k", "t", "u"]) {
     expect(press({ key }).defaultPrevented).toBe(true);
     expect(postMessage).toHaveBeenLastCalledWith({ type: "shortcut", key, command: true }, "*");
     expect(modMessageSchema.safeParse(postMessage.mock.lastCall![0]).success).toBe(true);

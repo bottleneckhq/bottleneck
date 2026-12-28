@@ -41,7 +41,7 @@ disabled there.
 With the page focused, Cmd/Ctrl+R reloads it, Cmd/Ctrl+Shift+R reloads without
 the cache, Cmd/Ctrl+Alt+I opens its developer tools, and Cmd/Ctrl+L focuses the
 address bar. The shell's own Cmd/Ctrl shortcuts still work: `[`, `]`, 1–9, `,`, B, J, K,
-N, P, T, D, and Shift+D. Editing keys such as copy, paste, undo, and find stay with the
+N, P, T, U, D, and Shift+D. Editing keys such as copy, paste, undo, and find stay with the
 page. Cmd/Ctrl+J opens a journal note only when the experimental journal is on, and
 closing the note returns the keyboard to the page. While the journal is off, the shell
 still takes the key from the page and does nothing.

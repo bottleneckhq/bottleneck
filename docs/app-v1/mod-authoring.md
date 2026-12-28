@@ -606,7 +606,7 @@ send it to mods.
   and agent messages are untrusted text.
 - **Keyboard shortcuts.** Bottleneck's shortcuts always win, and your page never
   sees these keys, so choose others for your own:
-  - Everywhere, including text fields: Cmd+`n`, `p`, `j`, `k`, `t`, and `,`,
+  - Everywhere, including text fields: Cmd+`n`, `p`, `j`, `k`, `t`, `u`, and `,`,
     Cmd+1–9, and Cmd+Shift+`[` and `]`.
   - In a Workspace pane: Cmd+`[` and `]`, Cmd+D, and Cmd+Shift+D.
   - Outside text fields: `a`, `m`, and `e`, with or without Shift, and `?`. Use a real

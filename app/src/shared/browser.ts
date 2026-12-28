@@ -128,6 +128,6 @@ export function forwardedShortcut(input: {
   if (!shift && /^Digit[1-9]$/.test(code)) return shortcut;
   const lower = key.toLowerCase();
   if (lower === "d") return shortcut;
-  if (!shift && [",", "b", "j", "k", "n", "p", "t", "l"].includes(lower)) return shortcut;
+  if (!shift && [",", "b", "j", "k", "n", "p", "t", "u", "l"].includes(lower)) return shortcut;
   return null;
 }

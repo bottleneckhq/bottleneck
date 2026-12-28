@@ -244,6 +244,21 @@ it("opens the journal note with Cmd/Ctrl+J from any page, but not over a dialog"
   expect(mocks.setState).not.toHaveBeenCalledWith("journal");
 });
 
+it("shows usage details with Cmd/Ctrl+U from any page, but not over a dialog", async () => {
+  const event = await press({ key: "u", metaKey: true });
+  expect(event.preventDefault).toHaveBeenCalledOnce();
+  mocks.view = "first";
+  await press({ key: "u", ctrlKey: true, target: new Element() as unknown as HTMLElement });
+  expect(mocks.setState.mock.calls.filter(([value]) => value === "usage")).toHaveLength(2);
+
+  mocks.setState.mockClear();
+  await press({ key: "u" });
+  await press({ key: "U", metaKey: true, shiftKey: true });
+  dialog = {};
+  await press({ key: "u", metaKey: true });
+  expect(mocks.setState).not.toHaveBeenCalledWith("usage");
+});
+
 /** What App set besides null, which it sets on every render here. */
 const shown = () => mocks.setState.mock.calls.flat().filter((value) => value !== null);
 
