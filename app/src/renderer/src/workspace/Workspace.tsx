@@ -10,7 +10,7 @@ import {
 } from "react";
 
 import type { FileSelection } from "../../../shared/files";
-import type { ModTheme } from "../../../contract/mod/index";
+import { paneDataSchema, type ModTheme } from "../../../contract/mod/index";
 import { codeDiffMod } from "../../mods/code-diff/manifest";
 import { api } from "../api";
 import { BrowserPane } from "../browser/BrowserPane";
@@ -29,7 +29,6 @@ import {
   browserContent,
   closePane,
   dragRatio,
-  layoutForStorage,
   modTaskId,
   movePane,
   openAdjacentMod,
@@ -39,6 +38,7 @@ import {
   resizeSplit,
   rightPane,
   setPaneContent,
+  setPaneData,
   showTask,
   splitPane,
   type Layout,
@@ -206,8 +206,7 @@ export function Workspace({
     return () => window.removeEventListener("focus", leaveFrame);
   }, []);
 
-  function save(next: Layout) {
-    const value = layoutForStorage(next);
+  function save(value: Layout) {
     const write = pendingSave.current.then(async () => {
       await api.call("settings.update", { ...setting, value });
     });
@@ -221,6 +220,7 @@ export function Workspace({
         if (pendingSave.current === settled) setSaveError(errorMessage(reason));
       },
     );
+    return write;
   }
 
   function showLayout(edit: (current: Layout) => Layout) {
@@ -307,6 +307,14 @@ export function Workspace({
       throw new Error("Enable the destination mod in Settings → Mods first.");
     const newId = window.crypto.randomUUID();
     changeLayout((current) => openAdjacentMod(current, paneId, modId, data, newId));
+  }
+
+  async function savePaneData(paneId: string, data: string) {
+    const parsed = paneDataSchema.safeParse(data);
+    if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? "Invalid pane data.");
+    showLayout((current) => setPaneData(current, paneId, parsed.data));
+    // Save even when nothing changed, so a retry after a failed write reaches the database.
+    if (currentLayout.current) await save(currentLayout.current);
   }
 
   function close(paneId: string) {
@@ -492,6 +500,7 @@ export function Workspace({
                     onOpenTask={onOpenTask}
                     paneData={paneData}
                     onOpenPane={(modId, data) => openModPane(paneId, modId, data)}
+                    onSavePane={(data) => savePaneData(paneId, data)}
                     onFocus={() => {
                       lastPane.current = paneId;
                       setFramePane(paneId);

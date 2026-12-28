@@ -2,6 +2,7 @@ import "./style.css";
 
 import { GENERAL_PROJECT_ID } from "#schema";
 
+import { readChoice, type PaneChoice } from "./choice";
 import { layoutGraph } from "./graph";
 import { pageSize, readHistory, type Commit, type HistoryView } from "./history";
 import { keepListed, maxSelected, noSelection, select } from "./selection";
@@ -71,6 +72,8 @@ let catalogLoaded = false;
 let active: AbortController | null = null;
 let diffRequest = 0;
 let selection = noSelection;
+/** The project and view this pane last showed. */
+let saved: PaneChoice = {};
 
 function controls() {
   project.disabled = !catalogLoaded;
@@ -239,6 +242,7 @@ async function loadProjects() {
       ...available.map(({ name, id }) => new Option(name, id)),
     );
     project.value =
+      available.find(({ id }) => id === saved.projectId)?.id ??
       available.find(({ id }) => id === taskProject)?.id ??
       (available.length === 1 ? available[0]!.id : "");
     catalogLoaded = true;
@@ -302,6 +306,8 @@ function cancelLoad() {
 }
 
 function changeHistory() {
+  // The shell reports a failed save itself.
+  sdk.savePaneData({ projectId: project.value, historyView: historyView.value }).catch(() => {});
   diffRequest++;
   cancelLoad();
   commits = [];
@@ -317,6 +323,12 @@ historyView.addEventListener("change", changeHistory);
 load.addEventListener("click", () => void loadHistory(false));
 older.addEventListener("click", () => void loadHistory(true));
 controls();
+sdk.onPaneData((data) => {
+  // Saved data arrives before the first load. Later reports only repeat this pane's own choices.
+  if (catalogLoaded || catalogLoading) return;
+  saved = readChoice(data);
+  if (saved.historyView) historyView.value = saved.historyView;
+});
 sdk.onVisibilityChange((visible) => {
   if (visible) {
     void loadProjects().then(() => loadHistory(false));

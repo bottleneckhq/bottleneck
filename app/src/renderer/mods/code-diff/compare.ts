@@ -46,6 +46,33 @@ export function pinnedCommits(
   return null;
 }
 
+/** The project and comparison this pane last showed without a task, or null. */
+export function savedChoice(
+  data: PaneData,
+): { projectId: string; compare: DiffComparison | null } | null {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return null;
+  const { kind, projectId, compare } = data;
+  if (kind !== "project" || typeof projectId !== "string") return null;
+  return { projectId, compare: readComparison(compare) };
+}
+
+function readComparison(value: PaneData | undefined): DiffComparison | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const { kind, branch, commit } = value;
+  switch (kind) {
+    case "changes":
+      return typeof branch === "string" ? { kind, branch } : { kind };
+    case "uncommitted":
+    case "staged":
+    case "unstaged":
+      return { kind };
+    case "commit":
+      return typeof commit === "string" ? { kind, commit } : null;
+    default:
+      return null;
+  }
+}
+
 /** The comparisons with something to show. */
 export function availableKinds(options: DiffOptions): ComparisonKind[] {
   return [

@@ -387,7 +387,7 @@ const sdk = window.bottleneckMod;
 | `openTask(taskId)`             | Opens task detail. Rejects if the mod's page is not the active page.                                    |
 | `openPane(modId, data?)`       | From a visible Workspace pane, opens an enabled mod to its right. Reuses the adjacent pane opened by the caller for that mod. |
 | `onPaneData(listener)`         | Reports the current data (initially `null`) and changes. Returns an unsubscribe function.                |
-| `savePaneData(data)`           | Saves an edit to data that Bottleneck keeps for the pane. Only its own journal pane has any, so it rejects in personal mods. |
+| `savePaneData(data)`           | Replaces this Workspace pane's data, which is saved with the workspace. Rejects if the save fails. |
 | `getTaskId()`                  | The task this frame was opened for, else its task workspace's, else `null`. Read it once visible.       |
 | `isVisible()`                  | Whether the page is currently shown.                                                                    |
 | `onVisibilityChange(listener)` | Calls `listener(visible)` immediately and on every change. Returns an unsubscribe function.             |
@@ -404,9 +404,15 @@ succeeded.
 Call `openPane` in response to a user action. The optional payload is a JSON
 value with a maximum serialized length of 16,384 UTF-16 code units. The
 destination validates its own data format and uses its own declared
-permissions. Pane data is held in memory and discarded when the pane is
-closed or its content is replaced. A saved workspace restores its pane layout
-without the data.
+permissions. Pane data is saved with the workspace, and discarded when the pane
+is closed or its content is replaced.
+
+Use `savePaneData` to remember what a pane shows, such as its selected project.
+The same size limit applies. `onPaneData` reports the data before the page first
+becomes visible when the workspace or app reopens, and again after each save.
+Each save replaces the previous data and is recorded in the change log, so save
+when the user makes a choice, not on a timer. Use [storage](#storage) for data
+that all of the mod's panes share.
 
 The page starts hidden. Visibility becomes true after Bottleneck sends the
 first context message. Start loading data in `onVisibilityChange`, as in the

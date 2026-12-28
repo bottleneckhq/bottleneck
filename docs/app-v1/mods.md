@@ -102,7 +102,9 @@ to its right. In Workspace, repeated clicks focus an already adjacent diff for
 that task. In a task workspace, Code Diff always shows that
 task, including when chosen from a pane's menu or restored later. In a
 workspace tab there is no task, so it asks for a project and shows the
-uncommitted changes in that project's folder.
+uncommitted changes in that project's folder. The pane keeps its project and
+comparison when its workspace or the app reopens, as does one showing commits
+opened from Git Visualizer.
 
 Files start expanded and can be collapsed individually. The **Collapse all**
 icon to the right of **Refresh** switches to **Expand all** once every file is
@@ -199,7 +201,8 @@ bundled mod.
 Enable **Git Visualizer** in Settings → Mods, then open it from the Workspace
 pane picker. History loads when you choose a project or when the pane preselects
 one. A task workspace preselects its task's project when available. If there is
-only one project in the picker, the pane selects it automatically.
+only one project in the picker, the pane selects it automatically. After you choose
+a project or history view, the pane reopens with that choice.
 Use the history view menu to switch between **Current branch**, **Local branches**,
 and **All branches**. Current branch follows the project's checked-out `HEAD`,
 including when it points directly to a commit. Local branches shows commits reachable
@@ -404,7 +407,7 @@ Available SDK methods:
 | `openTask(taskId)`             | Open core task detail from the active mod page                      |
 | `openPane(modId, data?)`       | Open or update an adjacent Workspace mod pane with JSON data       |
 | `onPaneData(listener)`         | Report the current pane data and later changes                     |
-| `savePaneData(data)`           | Save an edit to data the shell keeps for the pane; only the journal |
+| `savePaneData(data)`           | Replace the pane's data, saved with its workspace                   |
 | `getTaskId()`                  | Task the frame was opened for, else its task workspace's, or `null` |
 | `terminal`                     | Open and control this frame's local shell sessions                  |
 | `isVisible()`                  | Current page visibility                                             |
@@ -424,8 +427,13 @@ An active Workspace pane can call `openPane` to open an enabled mod by manifest
 ID. The shell opens it immediately to the right, or updates one already opened
 there by the same pane. Both bundled and personal mods can use it. The
 destination receives JSON from the shell through `onPaneData`. The shell keeps
-the pane layout when saving the workspace and keeps the data in memory for the
-live pane. The destination interprets the data using its own permissions.
+the data with the pane when saving the workspace, so the pane reopens with it.
+The destination interprets the data using its own permissions.
+
+A mod in any Workspace pane can also call `savePaneData` to replace its own data,
+such as the project it shows. The shell saves it in the pane's layout and reports
+it through `onPaneData` when the workspace or app reopens. Each pane has its own
+data. Closing the pane or choosing other content for it discards the data.
 
 ### Terminal access
 

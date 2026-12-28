@@ -32,10 +32,21 @@ const iconSchema = z
   )
   // Unpaired surrogates cannot be encoded in the image URL.
   .refine((svg) => !/\p{Cs}/u.test(svg), "Icon contains invalid characters");
-const maxPaneDataLength = 16_384;
+/** Serialized JSON for a Workspace pane's mod, saved with the workspace's layout. */
+export const paneDataSchema = z
+  .string()
+  .max(16_384, "Pane data is too large")
+  .refine((data) => {
+    try {
+      JSON.parse(data);
+      return true;
+    } catch {
+      return false;
+    }
+  }, "Pane data must be JSON");
 export const openPaneRequestSchema = z.object({
   modId: modIdSchema,
-  data: z.string().max(maxPaneDataLength),
+  data: paneDataSchema,
 });
 
 /** Mods ship browser bundles, never executable main-process code. */
@@ -110,7 +121,7 @@ export const modMessageSchema = z.discriminatedUnion("type", [
     id: z.number().int().nonnegative(),
     request: z.unknown(),
   }),
-  // JSON for the shell to save from a pane whose data it keeps, such as the journal's.
+  // JSON for the shell to save: a Workspace pane's data, or an edit to the journal.
   z.object({
     type: z.literal("savePane"),
     id: z.number().int().nonnegative(),

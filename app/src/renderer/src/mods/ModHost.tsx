@@ -173,7 +173,6 @@ export function ModHost({
           if (!request.success)
             throw new Error(request.error.issues[0]?.message ?? "Invalid pane request.");
           const { modId, data } = request.data;
-          JSON.parse(data);
           onOpenPane(modId, data);
           result = { ok: true, data: null };
         } else if (message.type === "savePane") {

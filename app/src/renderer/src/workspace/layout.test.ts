@@ -6,7 +6,6 @@ import {
   closePane,
   dragRatio,
   dropEdge,
-  layoutForStorage,
   modTaskId,
   movePane,
   openAdjacentMod,
@@ -15,6 +14,7 @@ import {
   readLayout,
   resizeSplit,
   setPaneContent,
+  setPaneData,
   showTask,
   splitPane,
 } from "./layout";
@@ -77,7 +77,7 @@ test("a mod opens on its own task, else its workspace's, so a picked mod needs n
   expect(modTaskId(task, task.id)).toBeUndefined();
 });
 
-test("a mod can update its adjacent pane without replacing other panes or saving payloads", () => {
+test("a mod can update its adjacent pane without replacing other panes, and its data is saved", () => {
   const source = setPaneContent(blankPane("source"), "source", custom);
   const manual = splitPane(source, "source", "row", "manual", terminal);
   const opened = openAdjacentMod(manual, "source", terminal.id, '"first"', "receiver");
@@ -87,12 +87,26 @@ test("a mod can update its adjacent pane without replacing other panes or saving
     ["receiver", '"second"'],
     ["manual", undefined],
   ]);
-  const restored = readLayout(layoutForStorage(updated))!;
-  expect(positionPanes(restored)[1]).toMatchObject({ paneId: "receiver", openedFrom: "source" });
-  expect(positionPanes(restored)[1]?.paneData).toBeUndefined();
+  const restored = readLayout(JSON.parse(JSON.stringify(updated)))!;
+  expect(positionPanes(restored)[1]).toMatchObject({
+    paneId: "receiver",
+    openedFrom: "source",
+    paneData: '"second"',
+  });
   expect(
     positionPanes(openAdjacentMod(restored, "source", terminal.id, '"third"', "unused"))[1],
   ).toMatchObject({ paneId: "receiver", paneData: '"third"' });
+});
+
+test("a mod's saved pane data lasts until the pane shows something else", () => {
+  const pane = setPaneContent(blankPane("a"), "a", custom);
+  const saved = setPaneData(pane, "a", '{"projectId":"p"}');
+  expect(readLayout(JSON.parse(JSON.stringify(saved)))).toEqual({
+    ...pane,
+    paneData: '{"projectId":"p"}',
+  });
+  expect(setPaneData(saved, "a", '{"projectId":"p"}')).toBe(saved);
+  expect(setPaneContent(saved, "a", terminal)).toEqual({ paneId: "a", content: terminal });
 });
 
 test("a task workspace always restores with its task's details", () => {
@@ -249,5 +263,5 @@ test("restores Files with the selected task link or project file", () => {
     selection: { kind: "entry", path: "src/index.ts" },
   } as const;
   const layout = splitPane({ paneId: "left", content: link }, "left", "row", "right", file);
-  expect(readLayout(layoutForStorage(layout))).toEqual(layout);
+  expect(readLayout(JSON.parse(JSON.stringify(layout)))).toEqual(layout);
 });
