@@ -15,6 +15,7 @@ import type { TerminalRequest } from "../contract/mod/terminal.js";
 export const INVOKE_CHANNEL = "bottleneck:invoke";
 /** Desktop-only native folder selection; no arbitrary filesystem access. */
 export const PICK_FOLDER_CHANNEL = "bottleneck:pick-folder";
+export const PICK_FOLDERS_CHANNEL = "bottleneck:pick-folders";
 /** Desktop-only read of a project's device-local paths; the public API never returns paths. */
 export const PROJECT_PATHS_CHANNEL = "bottleneck:project-paths";
 /** Desktop-only estimate for resuming the task's local Claude session. */
@@ -192,6 +193,8 @@ export interface CreateBranchRequest {
 export interface BottleneckBridge {
   invoke(request: ApiRequest): Promise<InvokeResult>;
   pickFolder(): Promise<string | null>;
+  /** Lets the user select several folders. Empty when they cancel. */
+  pickFolders(): Promise<string[]>;
   projectPaths(projectId: string): Promise<ProjectPaths | null>;
   resumeEstimate(taskId: string, provider: ResumeProvider): Promise<ResumeEstimate | null>;
   compactContext(taskId: string): Promise<void>;
