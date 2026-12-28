@@ -17,11 +17,13 @@ import { Board } from "./board/Board";
 import { Composer } from "./board/Composer";
 import { JournalDialog } from "./board/JournalDialog";
 import { JournalPane } from "./board/JournalPane";
+import type { TaskFilePreview } from "./board/links";
 import { MergeDialog } from "./board/MergeDialog";
 import { ProjectDetail } from "./board/ProjectDetail";
 import { TaskDetail } from "./board/TaskDetail";
 import { TaskIdMenu } from "./board/TaskIdMenu";
 import { TaskReferenceNavigation } from "./board/TaskReferences";
+import { BrowserPane } from "./browser/BrowserPane";
 import { fileSelectionKey, FilesPane } from "./files/FilesPane";
 import { CodeDiffHost } from "./mods/CodeDiffHost";
 import { focusFrame } from "./mods/ModHost";
@@ -88,6 +90,13 @@ export function App() {
   const detailDiff = useRef<HTMLElement>(null);
   const detailFiles = useRef<HTMLElement>(null);
   const [detailFile, setDetailFile] = useState<{ taskId: string; selection: FileSelection }>();
+  const detailBrowserPane = useRef<HTMLElement>(null);
+  const detailBrowserFocused = useRef(false);
+  const [detailBrowser, setDetailBrowser] = useState<{
+    taskId: string;
+    url: string;
+    key: string;
+  }>();
   const [filesDirty, setFilesDirty] = useState(false);
   const [projectPageId, setProjectPageId] = useState<string | null>(null);
   const [epicPageId, setEpicPageId] = useState<string>();
@@ -280,6 +289,11 @@ export function App() {
       if (rebuilding || modal || dialogOpen() || board.loading) return;
       if (document.activeElement?.closest("[data-agent-pane]")) setAgentOpen(false);
       else if (detailFiles.current?.contains(document.activeElement)) closeDetailFiles();
+      else if (
+        detailBrowserPane.current &&
+        (detailBrowserFocused.current || detailBrowserPane.current.contains(document.activeElement))
+      )
+        setDetailBrowser(undefined);
       else if (detailDiff.current?.contains(document.activeElement)) setDiffTaskId(null);
       else if (selectedId) closeDetail();
       else if (projectPage) setProjectPageId(null);
@@ -287,6 +301,14 @@ export function App() {
       else if (inWorkspace) workspace.current?.closeFocusedPane();
     }),
   );
+
+  useEffect(() => {
+    const leaveBrowser = () => {
+      detailBrowserFocused.current = false;
+    };
+    window.addEventListener("focus", leaveBrowser);
+    return () => window.removeEventListener("focus", leaveBrowser);
+  }, []);
 
   // More tabs can be open than fit, so scroll to the one shown.
   useEffect(() => {
@@ -343,6 +365,13 @@ export function App() {
     }
     if (filesDirty && !window.confirm("Discard unsaved file changes?")) return;
     setDetailFile({ taskId, selection });
+  }
+  function openDetailPreview(taskId: string, preview: TaskFilePreview) {
+    if (preview.kind === "files") selectDetailFile(taskId, preview.selection);
+    else {
+      detailBrowserFocused.current = false;
+      setDetailBrowser({ taskId, url: preview.url, key: window.crypto.randomUUID() });
+    }
   }
   function closeDetail() {
     if (!dirty || window.confirm("Discard unsaved changes?")) setSelectedId(null);
@@ -742,7 +771,7 @@ export function App() {
                   if (!taskFileDirty || window.confirm("Discard unsaved file changes?"))
                     setSelectedId(null);
                 }}
-                onOpenFile={(href) => selectDetailFile(selected.id, { kind: "link", href })}
+                onOpenFile={(preview) => openDetailPreview(selected.id, preview)}
                 onOpenProject={() => openProjectPage(selected.projectId, selected.epicId)}
                 onDirtyChange={setDirty}
                 onOpenDiff={
@@ -782,6 +811,35 @@ export function App() {
                 />
               </section>
             )}
+            {detailBrowser &&
+              (detailBrowser.taskId === selected?.id ||
+                (agentOpen && detailBrowser.taskId === conversation.task?.id)) && (
+                <section
+                  ref={detailBrowserPane}
+                  className={styles.detailDiff}
+                  aria-label="Browser pane"
+                >
+                  <button
+                    type="button"
+                    className={`${styles.iconButton} ${styles.closeDetailDiff}`}
+                    aria-label="Close Browser pane"
+                    title="Close Browser pane"
+                    onClick={() => setDetailBrowser(undefined)}
+                  >
+                    <CloseIcon />
+                  </button>
+                  <BrowserPane
+                    key={detailBrowser.key}
+                    url={detailBrowser.url}
+                    active
+                    covered={false}
+                    onNavigate={() => {}}
+                    onFocus={() => {
+                      detailBrowserFocused.current = true;
+                    }}
+                  />
+                </section>
+              )}
             {selected && codeDiff && diffTaskId === selected.id && (
               <section ref={detailDiff} className={styles.detailDiff} aria-label="Code Diff pane">
                 <button
@@ -811,7 +869,7 @@ export function App() {
                 conversation={conversation}
                 board={board}
                 onClose={() => setAgentOpen(false)}
-                onOpenFile={(taskId, href) => selectDetailFile(taskId, { kind: "link", href })}
+                onOpenFile={openDetailPreview}
                 hasUnsavedFileChanges={agentFileOpen && filesDirty}
               />
             )}

@@ -173,8 +173,10 @@ agent runs appears as one truncated line (hover for the full command), while
 raw command results are hidden. Timeline timestamps use the same inset and
 type size across event types. Agent responses render
 Markdown, including tables, task lists, and code blocks. Web links open in
-your browser, file links open in their default app, and raw HTML shows as
-text. Before its first run, a draft shows a prompt editor with **Save draft**
+your browser. Local HTML file previews open in the Browser pane, and other text
+file previews open in Files. Other files open in their default app or are shown
+in the file manager. Raw HTML in a message shows as text. Before its first run,
+a draft shows a prompt editor with **Save draft**
 (Cmd/Ctrl+S) and **Queue** (Cmd/Ctrl+Enter), matching New task. **Save draft**
 saves the edits and closes task detail. **Task actions → Mark done** also
 completes a draft. Once a task has started, click its title to rename it, in any

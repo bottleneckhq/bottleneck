@@ -23,6 +23,9 @@ disabled there.
   `file:///Users/me/site/index.html`. Files on a network host are refused. **Open in
   your browser** opens the file in its default app, or shows it in the file manager
   if opening it would run something.
+- Previewable `.html` and `.htm` links in task activity and the Bottleneck agent
+  conversation open in Browser beside the conversation. Relative paths resolve
+  from the task's checkout.
 - Only http, https, and local file pages open. Links that would open a new window open in the
   same pane. Popups that need their opener, as some sign-in flows do, don't work.
 - The address bar follows redirects even when focused. Typing takes precedence

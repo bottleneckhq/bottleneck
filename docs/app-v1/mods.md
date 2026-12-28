@@ -229,10 +229,11 @@ latest page of history for the selected project, just like **Refresh**.
 
 Choose **Files** in a pane menu to browse the task's current worktree or project
 folder. In a workspace tab, choose a project. Selecting a file opens its source.
-Markdown opens in Preview, with **Source** available from the toolbar. Clicking a
-text file link in task activity or the Bottleneck agent conversation opens Files
-beside it. If Files is already open, it switches to that file after confirming
-any unsaved edits.
+Markdown opens in Preview, with **Source** available from the toolbar. Text file
+links in task activity or the Bottleneck agent conversation open a preview beside
+the conversation. HTML opens in [Browser](browser.md) and other text opens in Files.
+If Files is already open, it switches to the linked file after confirming any
+unsaved edits.
 
 **Edit** enables the source editor. **Save** or Cmd/Ctrl+S writes the file. Files
 outside the checkout open read-only from links. The folder tree stays within the

@@ -26,6 +26,7 @@ import {
   titleFromPrompt,
 } from "./task-display";
 import { TaskActivity } from "./TaskActivity";
+import type { TaskFilePreview } from "./links";
 import { taskReferenceLabel } from "./TaskReferences";
 import { StatusBadge } from "./StatusBadge";
 import { CloseIcon, CopyIcon, MoreIcon } from "./icons";
@@ -99,7 +100,7 @@ export function TaskDetail({
   confirmArchiveWorkspace?: (() => boolean) | undefined;
   onOpenProject: () => void;
   onDirtyChange: (dirty: boolean) => void;
-  onOpenFile: (href: string) => void;
+  onOpenFile: (preview: TaskFilePreview) => void;
   onOpenDiff?: (() => void) | undefined;
 }) {
   const [draft, setDraft] = useState(promptDraftFor(task));

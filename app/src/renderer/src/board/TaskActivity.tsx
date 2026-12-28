@@ -6,6 +6,7 @@ import styles from "../App.module.css";
 import { taskActivityRows } from "./activity-events";
 import { AttachmentList, type ImagePreview } from "./Attachments";
 import { commentCount, eventComments } from "./DiffComments";
+import { openTaskFileLink, type TaskFilePreview } from "./links";
 import { TaskActivityTimeline } from "./TaskActivityTimeline";
 import { TaskReferenceText } from "./TaskReferences";
 import { Modal } from "./Modal";
@@ -28,7 +29,7 @@ export function TaskActivity({
   compacting = false,
 }: {
   taskId: string;
-  onOpenFile: (href: string) => void;
+  onOpenFile: (preview: TaskFilePreview) => void;
   runs: readonly Run[] | undefined;
   prompt: string;
   promptCreatedAt: number;
@@ -54,10 +55,9 @@ export function TaskActivity({
   const lastInput = useRef(-Infinity);
   const openFile = useCallback(
     (href: string) =>
-      void window.bottleneck
-        .openFile(taskId, href)
+      void openTaskFileLink(taskId, href)
         .then((preview) => {
-          if (preview && feed.current?.getClientRects().length) onOpenFile(href);
+          if (preview && feed.current?.getClientRects().length) onOpenFile(preview);
         })
         .catch(console.error),
     [taskId, onOpenFile],
