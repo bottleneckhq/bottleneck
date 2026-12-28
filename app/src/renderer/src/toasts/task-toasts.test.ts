@@ -9,9 +9,8 @@ const merged = { phase: "merged", failedCheck: null, error: null } as WorkspaceS
 
 it("reports a merged task in Review as ready to verify", () => {
   expect(taskToast(mergeOutcome(review, review, merged))).toMatchObject({
-    message: "Task 143981 merged · Ready to verify",
+    message: "Merged · Ready to verify",
     description: review.title,
-    taskId: review.id,
   });
 });
 
@@ -25,9 +24,6 @@ it("only reports Done when the merge changed the task to Done", () => {
   });
 });
 
-it("skips no-op moves and omits Open task after archive", () => {
+it("skips no-op moves", () => {
   expect(statusOutcome(review, review)).toBeUndefined();
-  expect(taskToast({ task: review, action: "archived", archived: true })).not.toHaveProperty(
-    "taskId",
-  );
 });

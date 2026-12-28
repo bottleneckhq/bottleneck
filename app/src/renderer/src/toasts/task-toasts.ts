@@ -1,20 +1,17 @@
 import type { WorkspaceState } from "#api";
 import type { Task } from "#schema";
 
-import { taskReferenceLabel } from "../board/TaskReferences";
 import { statusLabels } from "../board/task-display";
 
 export interface ToastNotice {
   message: string;
   description?: string;
-  taskId?: string;
   attention?: boolean;
 }
 
 export interface TaskOutcome {
-  task: Pick<Task, "id" | "title">;
+  task: Pick<Task, "title">;
   action: string;
-  archived?: boolean;
   attention?: boolean;
 }
 
@@ -43,11 +40,10 @@ export function mergeOutcome(previous: Task, saved: Task, workspace: WorkspaceSt
   return { task: saved, action: `merge ended · ${statusLabels[saved.status]}` };
 }
 
-export function taskToast({ task, action, archived, attention }: TaskOutcome): ToastNotice {
+export function taskToast({ task, action, attention }: TaskOutcome): ToastNotice {
   return {
-    message: `${taskReferenceLabel(task.id)} ${action}`,
+    message: action.charAt(0).toUpperCase() + action.slice(1),
     description: task.title,
-    ...(!archived && { taskId: task.id }),
     ...(attention && { attention }),
   };
 }

@@ -105,8 +105,7 @@ restarts; no demo records are inserted into the user's database.
 
 Task moves, queueing and retries, merges, and archiving show a brief notification
 under the title bar. The notification names the result and shows the saved task
-title. Choose **Open task** to get back to a task after its pane closes or when
-the current board filter hides it. A merge can leave the task in Review for
+title. A merge can leave the task in Review for
 verification. A multi-card drop summarizes the confirmed outcomes, and the board
 reports any individual failures. Notifications pause while hovered, focused, or
 behind a dialog.

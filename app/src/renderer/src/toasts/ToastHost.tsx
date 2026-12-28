@@ -11,18 +11,15 @@ function ToastCard({
   toast,
   paused,
   onDismiss,
-  onOpenTask,
 }: {
   toast: Toast;
   paused: boolean;
   onDismiss: (id: string) => void;
-  onOpenTask: (taskId: string) => boolean;
 }) {
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const countdown = useRef({ toast, remaining: duration });
   const waiting = paused || hovered || focused;
-  const { taskId } = toast;
 
   useEffect(() => {
     if (countdown.current.toast !== toast) countdown.current = { toast, remaining: duration };
@@ -50,17 +47,6 @@ function ToastCard({
       <div className={styles.content}>
         <strong>{toast.message}</strong>
         {toast.description && <p title={toast.description}>{toast.description}</p>}
-        {taskId && (
-          <button
-            type="button"
-            className={styles.open}
-            onClick={() => {
-              if (onOpenTask(taskId)) onDismiss(toast.id);
-            }}
-          >
-            Open task
-          </button>
-        )}
       </div>
       <button
         type="button"
@@ -78,12 +64,10 @@ export function ToastHost({
   toasts,
   announcement,
   onDismiss,
-  onOpenTask,
 }: {
   toasts: readonly Toast[];
   announcement: Toast | undefined;
   onDismiss: (id: string) => void;
-  onOpenTask: (taskId: string) => boolean;
 }) {
   const [paused, setPaused] = useState(false);
 
@@ -126,13 +110,7 @@ export function ToastHost({
       {toasts.length > 0 && (
         <ul className={styles.stack} aria-label="Task notifications">
           {toasts.map((toast) => (
-            <ToastCard
-              key={toast.id}
-              toast={toast}
-              paused={paused}
-              onDismiss={onDismiss}
-              onOpenTask={onOpenTask}
-            />
+            <ToastCard key={toast.id} toast={toast} paused={paused} onDismiss={onDismiss} />
           ))}
         </ul>
       )}

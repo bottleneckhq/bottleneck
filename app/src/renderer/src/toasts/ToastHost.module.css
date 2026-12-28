@@ -50,20 +50,12 @@
   color: var(--text-dim);
 }
 
-.open,
 .close {
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text);
   cursor: pointer;
-}
-
-.open {
-  margin: 6px 0 0 -4px;
-  padding: 2px 4px;
-  text-decoration: underline;
-  text-underline-offset: 3px;
 }
 
 .close {
@@ -79,7 +71,6 @@
   height: 14px;
 }
 
-.open:hover,
 .close:hover {
   background: var(--hover);
 }

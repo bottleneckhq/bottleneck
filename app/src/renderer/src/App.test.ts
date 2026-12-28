@@ -8,7 +8,6 @@ import { JournalPane } from "./board/JournalPane";
 import type { AgentCatalog } from "./board/agent-catalog";
 import type * as CatalogModule from "./board/agent-catalog";
 import type * as TabsModule from "./workspace/use-workspace-tabs";
-import { ToastHost } from "./toasts/ToastHost";
 import type { Toast } from "./toasts/use-toasts";
 
 const mocks = vi.hoisted(() => ({
@@ -404,8 +403,8 @@ it("waits for each card move and reports individual failures after moving the re
   expect(mocks.board.setError).toHaveBeenCalledWith("Task a: Could not move");
   expect(publishedToasts()).toEqual([
     expect.objectContaining({
-      taskId: "b",
-      message: expect.stringContaining("moved to Needs input"),
+      message: "Moved to Needs input",
+      description: "Task b",
     }),
   ]);
 });
@@ -431,7 +430,7 @@ it("checks merge and discard rules per card when moving a group to Done", async 
   });
 });
 
-it("reports the returned status for a Working drop and opens the task by ID", async () => {
+it("reports the returned status for a Working drop", async () => {
   const task = card("abc");
   mocks.board.tasks = [task];
   mocks.board.updateTask.mockResolvedValueOnce({ ...task, title: "Saved title", status: "queued" });
@@ -440,18 +439,10 @@ it("reports the returned status for a Working drop and opens the task by ID", as
 
   expect(publishedToasts()).toEqual([
     expect.objectContaining({
-      message: expect.stringMatching(/ queued$/),
+      message: "Queued",
       description: "Saved title",
-      taskId: task.id,
     }),
   ]);
-  const { onOpenTask } = find(App(), ToastHost)?.props as ReactModule.ComponentProps<
-    typeof ToastHost
-  >;
-  expect(onOpenTask(task.id)).toBe(true);
-  expect(mocks.setState).toHaveBeenCalledWith(task.id);
-  expect(onOpenTask("missing")).toBe(false);
-  expect(mocks.board.setError).toHaveBeenCalledWith("This task is unavailable on this device.");
 });
 
 it("publishes one summary for confirmed batch outcomes", async () => {

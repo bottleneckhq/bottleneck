@@ -411,14 +411,13 @@ export function App() {
   function openProjectPage(id: string, epicId?: string) {
     if (projectPage?.id === id && !selectedId && !epicId) {
       closeDetail();
-      return true;
+      return;
     }
-    if (dirty && !window.confirm("Discard unsaved changes?")) return false;
+    if (dirty && !window.confirm("Discard unsaved changes?")) return;
     setSelectedId(null);
     setProjectPageId(id);
     setEpicPageId(epicId);
     setView("board");
-    return true;
   }
   function openBoardTask(taskId: string) {
     const id = `workspace:${taskId}`;
@@ -429,16 +428,17 @@ export function App() {
   }
   function selectTask(id: string) {
     const task = board.tasks.find((item) => item.id === id);
-    if (task?.epic) return openProjectPage(task.projectId, id);
-    if (id !== selectedId && dirty && !window.confirm("Discard unsaved changes?")) return false;
+    if (task?.epic) {
+      openProjectPage(task.projectId, id);
+      return;
+    }
+    if (id !== selectedId && dirty && !window.confirm("Discard unsaved changes?")) return;
     if (journalOpen) closeJournal();
     setSelectedId(id);
-    return true;
   }
   function openTaskReference(id: string) {
-    if (board.tasks.some((task) => task.id === id)) return selectTask(id);
-    board.setError("This task is unavailable on this device.");
-    return false;
+    if (board.tasks.some((task) => task.id === id)) selectTask(id);
+    else board.setError("This task is unavailable on this device.");
   }
   async function moveTasks(tasks: Task[], status: TaskStatus) {
     setMovingCards(true);
@@ -623,12 +623,7 @@ export function App() {
             </button>
           </div>
         </header>
-        <ToastHost
-          toasts={toasts}
-          announcement={announcement}
-          onDismiss={dismiss}
-          onOpenTask={openTaskReference}
-        />
+        <ToastHost toasts={toasts} announcement={announcement} onDismiss={dismiss} />
         {board.error && (
           <div className={styles.errorBanner} role="alert">
             <span>{board.error}</span>

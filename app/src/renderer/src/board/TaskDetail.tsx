@@ -680,7 +680,7 @@ export function TaskDetail({
     setError(null);
     try {
       const archived = await board.archiveTask(task.id);
-      publishToast?.(taskToast({ task: archived, action: "archived", archived: true }));
+      publishToast?.(taskToast({ task: archived, action: "archived" }));
       onClose("archived");
     } catch (reason) {
       setConfirmArchive(false);
