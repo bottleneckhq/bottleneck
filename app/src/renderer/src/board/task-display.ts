@@ -39,6 +39,11 @@ export function compareBoardTasks(a: Task, b: Task): number {
   return b.updatedAt - a.updatedAt || b.createdAt - a.createdAt || b.id.localeCompare(a.id);
 }
 
+/** Epic titles by epic id, for labeling the tasks that belong to them. */
+export function epicTitlesById(tasks: readonly Task[]): Map<string, string> {
+  return new Map(tasks.filter((task) => task.epic).map(({ id, title }) => [id, title]));
+}
+
 /** Tasks whose title or prompt contains the text, most recent activity first. Empty text matches them all. */
 export function searchTasks(tasks: readonly Task[], query: string): Task[] {
   const text = query.trim().toLocaleLowerCase();

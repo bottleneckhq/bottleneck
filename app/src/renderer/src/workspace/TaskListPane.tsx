@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 
 import { TaskCard } from "../board/TaskCard";
-import { compareBoardTasks } from "../board/task-display";
+import { compareBoardTasks, epicTitlesById } from "../board/task-display";
 import type { BoardState } from "../board/use-board";
 import styles from "./Workspace.module.css";
 
@@ -18,6 +18,7 @@ export function TaskListPane({
   onOpenTask: (id: string) => void;
 }) {
   const recent = useMemo(() => [...tasks].sort(compareBoardTasks), [tasks]);
+  const epicTitles = useMemo(() => epicTitlesById(tasks), [tasks]);
   const projectNames = useMemo(
     () => new Map(projects.map(({ id, name }) => [id, name])),
     [projects],
@@ -32,6 +33,7 @@ export function TaskListPane({
               <TaskCard
                 task={task}
                 projectName={projectNames.get(task.projectId) ?? "Project"}
+                epicTitle={task.epicId && epicTitles.get(task.epicId)}
                 selected={false}
                 showStatus
                 running={runningTaskIds.has(task.id)}

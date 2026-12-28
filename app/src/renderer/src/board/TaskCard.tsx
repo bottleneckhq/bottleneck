@@ -26,6 +26,7 @@ const maxCacheAgeMs = 60 * 60 * 1_000;
 export function TaskCard({
   task,
   projectName,
+  epicTitle,
   selected,
   showStatus = false,
   running = false,
@@ -40,6 +41,8 @@ export function TaskCard({
   task: Task;
   /** Omitted on a project's own page, where every card shares the project. */
   projectName?: string | undefined;
+  /** The title of the epic the task belongs to, if any. */
+  epicTitle?: string | undefined;
   selected: boolean;
   /** Show the status on cards displayed outside a status column. */
   showStatus?: boolean;
@@ -122,13 +125,18 @@ export function TaskCard({
         <span className={styles.reasonPill}>{needsInputLabels[reason]}</span>
       )}
       {workspace?.label && <span className={styles.reasonPill}>{workspace.label}</span>}
-      {(showStatus || projectName !== undefined || task.tags.length > 0) && (
+      {(showStatus || projectName !== undefined || epicTitle || task.tags.length > 0) && (
         <span className={styles.taskLabels}>
           {showStatus && <StatusBadge status={task.status} />}
           {projectName !== undefined && (
             <span className={styles.taskProject}>
               <span className={styles.taskProjectName}>{projectName}</span>
               {branchIndicator}
+            </span>
+          )}
+          {epicTitle && (
+            <span className={`${styles.tag} ${styles.epicTag}`} title={`Epic: ${epicTitle}`}>
+              <span className={styles.tagText}>{epicTitle}</span>
             </span>
           )}
           {task.tags.map((tag) => (

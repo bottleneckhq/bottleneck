@@ -60,7 +60,7 @@ import {
 } from "./board/icons";
 import { ProjectFilter, type ProjectFilterHandle } from "./board/ProjectFilter";
 import { StatusCounter } from "./board/StatusCounter";
-import { errorMessage } from "./board/task-display";
+import { epicTitlesById, errorMessage } from "./board/task-display";
 import { useBoard } from "./board/use-board";
 import { useTheme } from "./theme/use-theme";
 import { UsageDialog } from "./usage/UsageDialog";
@@ -168,6 +168,8 @@ export function App() {
       ),
     [board.tasks, filterGroup, filterId],
   );
+
+  const epicTitles = useMemo(() => epicTitlesById(board.tasks), [board.tasks]);
 
   const toggleAgent = () => setAgentOpen((open) => !open);
 
@@ -675,6 +677,7 @@ export function App() {
                 key={filterId}
                 tasks={visible}
                 projects={board.projects}
+                epicTitles={epicTitles}
                 runningTaskIds={board.runningTaskIds}
                 cliTaskIds={board.cliTaskIds}
                 activityPreviews={board.activityPreviews}

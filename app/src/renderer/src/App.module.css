@@ -1048,6 +1048,11 @@ button kbd {
   line-height: 1.5;
 }
 
+.epicTag {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
 .tagText {
   min-width: 0;
   overflow: hidden;
