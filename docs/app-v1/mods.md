@@ -200,9 +200,12 @@ Enable **Git Visualizer** in Settings → Mods, then open it from the Workspace
 pane picker. History loads when you choose a project or when the pane preselects
 one. A task workspace preselects its task's project when available. If there is
 only one project in the picker, the pane selects it automatically.
-History comes from the project's Git folder
-and includes local branches, remote-tracking branches, and tags already
-present on this device.
+Use the history view menu to switch between **Current branch**, **Local branches**,
+and **All branches**. Current branch follows the project's checked-out `HEAD`,
+including when it points directly to a commit. Local branches shows commits reachable
+from any local branch. All branches is the default and also includes remote-tracking
+branches, tags, and other refs already present on this device. Changing the view
+loads its newest page and clears the commit selection.
 
 Each commit gets a row with its parents drawn in the graph. The row includes
 the commit subject, author, date, abbreviated hash, and any ref labels.
@@ -220,10 +223,10 @@ lines can't be expanded. Refreshing or loading older commits keeps the selection
 **Load older commits** extends the graph and **Refresh** rereads the latest
 history. The graph and controls follow the active Bottleneck theme.
 
-The mod uses the existing terminal permission to run a read-only `git log --all`
+The mod uses the existing terminal permission to run a read-only `git log`
 in a short-lived project shell on macOS and Linux. Hiding the pane cancels the
 read and releases its session. Returning to the pane automatically reloads the
-latest page of history for the selected project, just like **Refresh**.
+latest page of history for the selected project and view, just like **Refresh**.
 
 ## Files
 
