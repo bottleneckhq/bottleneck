@@ -65,6 +65,8 @@ export function registerBrowser(
   window: BrowserWindow,
   isTrustedUrl: (url: string) => boolean,
   appVersion: string,
+  /** An agent launched this copy, so it must not take the keyboard from another app. */
+  background: boolean,
 ) {
   const views = new Map<string, WebContentsView>();
   const errors = new Map<string, string>();
@@ -84,6 +86,11 @@ export function registerBrowser(
   const send = (event: BrowserEvent) => {
     if (!window.isDestroyed()) window.webContents.send(BROWSER_EVENT_CHANNEL, event);
   };
+
+  /** On macOS, focusing a page also brings the whole app to the front. */
+  function focus(contents: WebContents) {
+    if (!background || window.isFocused()) contents.focus();
+  }
 
   function state(id: string, contents: WebContents): BrowserState {
     const history = contents.navigationHistory;
@@ -197,7 +204,7 @@ export function registerBrowser(
       event.preventDefault();
       if (input.isAutoRepeat && ["b", "d", "j", "t"].includes(shortcut.key.toLowerCase())) return;
       // The shell can move focus only within its own page, so take the keyboard back for it.
-      window.webContents.focus();
+      focus(window.webContents);
       send({ id, type: "shortcut", shortcut });
     });
     window.contentView.addChildView(view);
@@ -216,7 +223,7 @@ export function registerBrowser(
     if (!window.isDestroyed()) {
       window.contentView.removeChildView(view);
       // Otherwise nothing in the window has the keyboard, and every key only beeps.
-      if (focused) window.webContents.focus();
+      if (focused) focus(window.webContents);
     }
     if (!contents.isDestroyed()) contents.close();
   }
@@ -248,7 +255,7 @@ export function registerBrowser(
     switch (request.action) {
       case "navigate":
         load(id, contents, request.url);
-        contents.focus();
+        focus(contents);
         break;
       case "back":
         if (history.canGoBack()) history.goBack();
@@ -264,7 +271,7 @@ export function registerBrowser(
         contents.stop();
         break;
       case "focus":
-        contents.focus();
+        focus(contents);
         break;
       case "external": {
         const url = contents.getURL();

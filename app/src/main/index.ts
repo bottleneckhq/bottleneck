@@ -26,6 +26,7 @@ import { registerPermissions } from "./permissions.js";
 import { registerBrowser } from "./browser.js";
 import { createMergeConfirmation } from "./merge-confirmation.js";
 import { createTaskNotifier } from "./notifications.js";
+import { isBackgroundLaunch } from "./background-launch.js";
 import { createMainWindow } from "./window.js";
 import { registerAppMenu } from "./app-menu.js";
 import { discoverClaude, modelDiscovery } from "./agents/catalog.js";
@@ -87,6 +88,8 @@ let dispatcher: Dispatcher | undefined;
 let shutdown: Promise<void> | undefined;
 let stopped = false;
 const browserBackground = process.argv.includes("--browser-review-background");
+// Read before start() sets BOTTLENECK_HOOKS for the agents this app runs.
+const backgroundLaunch = isBackgroundLaunch(process.env, app.isPackaged);
 let wantsWindow = !browserBackground;
 let revealWindow: (() => Promise<void>) | undefined;
 let openingWindow: Promise<void> | undefined;
@@ -333,9 +336,10 @@ async function start(): Promise<void> {
       preloadPath: join(here, "../preload/index.cjs"),
       icon,
       isTrustedUrl,
+      background: backgroundLaunch,
     });
     registerPermissions(window, isTrustedUrl);
-    registerBrowser(window, isTrustedUrl, app.getVersion());
+    registerBrowser(window, isTrustedUrl, app.getVersion(), backgroundLaunch);
     registerAppMenu(
       window,
       process.platform === "darwin" ? () => void manageBrowserExtension(window) : undefined,
@@ -348,6 +352,8 @@ async function start(): Promise<void> {
           // electron-vite exits with its original child. Relaunch against the
           // freshly built renderer rather than the departing development server.
           delete process.env["ELECTRON_RENDERER_URL"];
+          // This app set it for its agents. Kept, it would reopen the user's copy in the background.
+          if (!backgroundLaunch) delete process.env["BOTTLENECK_HOOKS"];
           app.relaunch({
             execPath: process.execPath,
             args: [
@@ -485,7 +491,7 @@ if (browserHostIndex !== -1) {
       console.error("Browser review host failed", error);
       app.exit(1);
     });
-} else if (!app.requestSingleInstanceLock()) {
+} else if (!app.requestSingleInstanceLock({ background: backgroundLaunch })) {
   app.quit();
 } else {
   void app
@@ -495,7 +501,7 @@ if (browserHostIndex !== -1) {
       console.error("Bottleneck could not start", error);
       database?.close();
       database = undefined;
-      if (!browserBackground)
+      if (!browserBackground && !backgroundLaunch)
         dialog.showErrorBox("Bottleneck could not start", "Check the app logs for details.");
       app.exit(1);
     });
@@ -514,7 +520,9 @@ function focusMainWindow(): void {
   }, console.error);
 }
 
-app.on("second-instance", (_event, args) => {
+app.on("second-instance", (_event, args, _folder, data) => {
+  // An agent's copy that shares this data folder must not bring the user's window forward.
+  if ((data as { background?: boolean } | null)?.background) return;
   if (!args.includes("--browser-review-background")) focusMainWindow();
 });
 
@@ -538,7 +546,7 @@ app.on("before-quit", (event) => {
     .catch((error: unknown) => {
       console.error("Could not finish stopping Codex", error);
       shutdown = undefined;
-      if (!browserBackground || BrowserWindow.getAllWindows().length) {
+      if (!backgroundLaunch && (!browserBackground || BrowserWindow.getAllWindows().length)) {
         dialog.showErrorBox(
           "Could not finish stopping Codex",
           "Check the app logs, then quit again.",

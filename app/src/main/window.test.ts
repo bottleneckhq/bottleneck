@@ -2,7 +2,7 @@ import type { BrowserWindow } from "electron";
 import { expect, test, vi } from "vitest";
 
 vi.mock("electron", () => ({ BrowserWindow: {}, shell: {} }));
-const { windowButtonPosition, zoomWindow } = await import("./window.js");
+const { showBehind, windowButtonPosition, zoomWindow } = await import("./window.js");
 
 test.each([
   [1, { x: 16, y: 21 }],
@@ -30,4 +30,17 @@ test.each([
     step,
   );
   expect(setZoomLevel).toHaveBeenCalledExactlyOnceWith(expected);
+});
+
+test("shows a background window behind others without focusing it", () => {
+  const calls: string[] = [];
+  const record = (name: string) => () => calls.push(name);
+  showBehind({
+    setOpacity: (value: number) => calls.push(`opacity ${value}`),
+    showInactive: record("showInactive"),
+    blur: record("blur"),
+    show: record("show"),
+    focus: record("focus"),
+  } as unknown as BrowserWindow);
+  expect(calls).toEqual(["opacity 0", "showInactive", "blur", "opacity 1"]);
 });

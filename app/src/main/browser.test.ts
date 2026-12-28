@@ -68,12 +68,13 @@ const image = {
   toDataURL: () => snapshot,
 };
 
-async function openBrowser() {
+async function openBrowser({ background = false, windowFocused = true } = {}) {
   const contentView = { addChildView: vi.fn<(view: PageView) => void>(), removeChildView: vi.fn() };
   const send = vi.fn<(channel: string, event: BrowserEvent) => void>();
   const window = Object.assign(new EventEmitter(), {
     contentView,
     isDestroyed: () => false,
+    isFocused: () => windowFocused,
     webContents: Object.assign(new EventEmitter(), {
       id: 1,
       getZoomFactor: () => 1.5,
@@ -83,7 +84,7 @@ async function openBrowser() {
   });
   const handle = vi.mocked(ipcMain.handle);
   handle.mockClear();
-  registerBrowser(window as unknown as BrowserWindow, (url) => url === appUrl, "0.1.0");
+  registerBrowser(window as unknown as BrowserWindow, (url) => url === appUrl, "0.1.0", background);
   const [channel, handler] = handle.mock.calls[0]!;
   expect(channel).toBe(BROWSER_CHANNEL);
   const sender = {
@@ -318,6 +319,19 @@ test("keeps the keyboard in the page for its own keys and ignored repeats", asyn
   expect(shell.focus).not.toHaveBeenCalled();
   expect(send).not.toHaveBeenCalled();
 });
+
+test.each([
+  [false, false, 1],
+  [true, false, 0],
+  [true, true, 1],
+])(
+  "with a background launch %s and a focused window %s, focuses a page %i times",
+  async (background, windowFocused, times) => {
+    const { contents, request } = await openBrowser({ background, windowFocused });
+    await request({ action: "focus", id });
+    expect(contents.focus).toHaveBeenCalledTimes(times);
+  },
+);
 
 test("returns the keyboard to the shell only when a focused page closes", async () => {
   const unfocused = await openBrowser();

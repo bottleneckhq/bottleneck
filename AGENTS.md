@@ -26,6 +26,12 @@ If you can't ask, for example because you're running as a background or cloud ag
 
 Implementation details that are small, easy to undo, and inside an agreed design don't need sign-off.
 
+## Running the app to test a change
+
+- Give each test copy its own data folder, such as `BOTTLENECK_USER_DATA="$(mktemp -d)" pnpm dev`. Otherwise it uses the owner's data, or exits because their app is already running.
+- Copies you launch open behind the owner's windows and still render, so you can drive and capture them there. Don't bring one to the front: avoid CDP's `Page.bringToFront`, Playwright's `bringToFront()`, `window.show()`, `window.focus()`, and `osascript` `activate`. Don't unset `BOTTLENECK_HOOKS` or `CLAUDECODE` for the launch.
+- Quit the copy when you finish.
+
 ## Before you open a PR
 
 - `pnpm lint`, `pnpm typecheck`, `pnpm test`, and `pnpm build` pass when run from `app/`.

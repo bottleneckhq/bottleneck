@@ -324,6 +324,12 @@ Use a separate data directory for development or manual testing:
 BOTTLENECK_USER_DATA=/absolute/path/to/test-profile pnpm dev
 ```
 
+Coding agents' development copies open behind your other windows and don't take the
+keyboard. The app treats a launch as an agent's when its environment has
+`BOTTLENECK_HOOKS=off`, which Bottleneck sets for the agents it runs, or `CLAUDECODE`,
+which Claude Code sets. Click the copy's window or Dock icon to use it. A packaged
+app always opens in front.
+
 The override's directory is created when necessary. `ELECTRON_RENDERER_URL` is
 used by electron-vite in development; packaged apps ignore it. The production
 HTML restricts scripts to bundled code. Development additionally permits the
