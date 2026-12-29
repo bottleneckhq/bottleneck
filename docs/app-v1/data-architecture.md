@@ -466,6 +466,13 @@ serialized through the same setting API. Closing the dialog flushes pending
 edits; successful creation cancels pending edits before clearing the saved
 prompt, so a delayed autosave cannot restore it.
 
+Edits to a draft that has never started autosave to the task itself through
+`tasks.update`, 1 second after the last change and when its detail closes, its
+workspace is hidden, or the window unloads. Each save writes only the fields
+that differ from the last known task. New images are written only on leaving or
+by an explicit save, because saved prompt images can't be removed. Leaving asks
+first only when a save failed or an image is still being read.
+
 ## Planned boundaries
 
 Mod preferences use syncable settings, but there is no mod-source entity or

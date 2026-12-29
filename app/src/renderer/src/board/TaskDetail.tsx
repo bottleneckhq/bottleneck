@@ -10,6 +10,7 @@ import {
 import {
   useContext,
   useEffect,
+  useEffectEvent,
   useId,
   useRef,
   useState,
@@ -22,7 +23,8 @@ import { resolveColumn } from "../../../shared/board-layout";
 import type { BoardState } from "./use-board";
 import { dialogOpen, hasCommand, isFocusInput } from "./shortcuts";
 import { taskButtons, type TaskButton } from "./task-buttons";
-import { draftFor, type AgentDraft } from "./task-draft";
+import type { AgentDraft } from "./task-draft";
+import { draftTitle, followTask, promptDraftFor, saveTaskEdits } from "./task-edits";
 import { catalogModelLabel, defaultEffort } from "./agent-catalog";
 import { useAgentCatalog } from "./use-agent-catalog";
 import { hiddenModes, visibleModes } from "./agent-visibility";
@@ -83,11 +85,6 @@ import {
 } from "../../../shared/permission-modes";
 import { columnMoveOutcome, statusOutcome, taskToast } from "../toasts/task-toasts";
 import { ToastPublisher } from "../toasts/use-toasts";
-
-const promptDraftFor = (task: Task): ComposerDraft => ({
-  ...draftFor(task),
-  projectId: task.projectId,
-});
 
 export type TaskDetailCloseReason = "dismissed" | "saved" | "done" | "archived";
 
@@ -152,7 +149,14 @@ export function TaskDetail({
   const [finishing, setFinishing] = useState(false);
   const detail = useRef<HTMLElement>(null);
   const actions = useRef<HTMLDivElement>(null);
+  /** The task these edits started from: the last one received or autosaved. */
   const previousTask = useRef(task);
+  const autosaving = useRef(Promise.resolve(true));
+  const [autosaveFailed, setAutosaveFailed] = useState(false);
+  const autosaveError = useRef<string | null>(null);
+  // Refs, since a save queued behind another was given edits from before that one finished.
+  const savedImages = useRef(new Set<string>());
+  const createdEpic = useRef<ComposerEpic | null>(null);
   const [runHistory, setRunHistory] = useState<{ taskId: string; runs: Run[] } | null>(null);
   const runs = runHistory?.taskId === task.id ? runHistory.runs : undefined;
   const hasStarted = runs?.some((run) => run.timing.startedAt !== null);
@@ -236,13 +240,18 @@ export function TaskDetail({
   const pendingMode = !modeMatchesAgent && draftMode?.provider === provider ? draftMode.mode : null;
   const chosenEpic = editedEpic(task, board.epics, draft.projectId, epicChoice);
   const epicDirty = chosenEpic ? chosenEpic.id !== task.epicId : Boolean(task.epicId);
+  const titleDirty = (editableDraft ? draftTitle(task, title, draft.body) : title) !== task.title;
   const editsDirty =
-    title !== task.title ||
+    titleDirty ||
     epicDirty ||
     JSON.stringify(draft) !== JSON.stringify(promptDraftFor(task)) ||
     (editableDraft && (promptImages.length > 0 || images.uploading)) ||
     pendingMode !== null;
   const renameDirty = rename !== null && rename.trim() !== "" && rename.trim() !== task.title;
+  // Drafts save themselves, so leaving one loses only an image still being read or a failed save.
+  const losesEdits = editableDraft
+    ? images.uploading || (autosaveFailed && editsDirty)
+    : editsDirty || renameDirty;
   const contentDirty = title !== task.title || draft.body !== task.body;
   const projectDirty = draft.projectId !== task.projectId;
   const preferencesDirty =
@@ -316,7 +325,8 @@ export function TaskDetail({
     canSaveTaskEdits(task, { title, body: next.body }) &&
     (canEdit || JSON.stringify(next) === JSON.stringify(promptDraftFor(task)));
   const canSaveEdits = savable(draft);
-  const canSaveAndClose = !board.busy && !images.uploading && (!editsDirty || canSaveEdits);
+  const canSaveAndClose =
+    !board.busy && !images.uploading && (editableDraft || !editsDirty || canSaveEdits);
   const canFinish =
     offersFinish && !board.busy && Boolean(workspace) && !merging && !finishing && !editsDirty;
   const catalog = useAgentCatalog(provider).catalog;
@@ -383,9 +393,105 @@ export function TaskDetail({
   }, [task.id, task.updatedAt, active]);
 
   useEffect(() => {
-    onDirtyChange(editsDirty || renameDirty);
+    onDirtyChange(losesEdits);
     return () => onDirtyChange(false);
-  }, [editsDirty, renameDirty, onDirtyChange]);
+  }, [losesEdits, onDirtyChange]);
+
+  /**
+   * Saves a draft's edits. Attached images are saved only on `leaving`, since they can't be
+   * removed after that. Saves run one at a time, each against the result of the last.
+   */
+  function autosave(leaving: boolean): Promise<boolean> {
+    const edits = {
+      title,
+      draft,
+      images: leaving ? promptImages : [],
+      epic: epicDirty ? (chosenEpic ?? null) : undefined,
+      mode: pendingMode,
+    };
+    autosaving.current = autosaving.current.then(async () => {
+      try {
+        await board.autosaveTask(
+          () => {
+            const images = edits.images.filter(({ id }) => !savedImages.current.has(id));
+            const created = createdEpic.current;
+            const epic =
+              edits.epic &&
+              !edits.epic.id &&
+              created?.projectId === edits.epic.projectId &&
+              created.title === edits.epic.title
+                ? created
+                : edits.epic;
+            return saveTaskEdits(
+              api,
+              previousTask.current,
+              { ...edits, images, epic },
+              {
+                imagesSaved() {
+                  for (const { id } of images) savedImages.current.add(id);
+                  setPromptImages((current) =>
+                    current.filter(({ id }) => !savedImages.current.has(id)),
+                  );
+                },
+                epicCreated(epic) {
+                  createdEpic.current = epic;
+                  setEpicChoice(epic);
+                },
+              },
+            );
+          },
+          (saved) => {
+            previousTask.current = saved;
+          },
+        );
+        setAutosaveFailed(false);
+        // Leaves an error from anything else on screen.
+        const failure = autosaveError.current;
+        setError((current) => (current === failure ? null : current));
+        return true;
+      } catch (reason) {
+        autosaveError.current = errorMessage(reason);
+        setAutosaveFailed(true);
+        setError(autosaveError.current);
+        return false;
+      }
+    });
+    return autosaving.current;
+  }
+
+  const autosaveEdits = useEffectEvent(() => void autosave(false));
+  // The edit dialog has its own Save changes button; closing it leaves its edits to this.
+  const autosaves = editableDraft && editsDirty && !editing && !board.busy;
+  useEffect(() => {
+    if (!autosaves) return;
+    const timer = setTimeout(() => autosaveEdits(), 1_000);
+    return () => clearTimeout(timer);
+  }, [autosaves, title, draft, epicChoice, draftMode]);
+
+  const saveOnLeave = useEffectEvent(() => {
+    // After a failed save, the user has already been asked whether to discard the edits.
+    if (!editableDraft || !editsDirty || autosaveFailed) return;
+    void autosave(true).then((saved) => {
+      if (!saved)
+        publishToast?.({
+          message: `Could not save your changes to ${task.title}`,
+          taskId: task.id,
+          attention: true,
+        });
+    });
+  });
+  useEffect(() => {
+    const leave = () => saveOnLeave();
+    window.addEventListener("pagehide", leave);
+    return () => {
+      window.removeEventListener("pagehide", leave);
+      leave();
+    };
+  }, []);
+  // A hidden workspace stays mounted, and its task can be queued from the board.
+  useEffect(() => {
+    if (!active) saveOnLeave();
+  }, [active]);
 
   useEffect(() => {
     if (!finishingWorktree) return;
@@ -401,16 +507,14 @@ export function TaskDetail({
   // Follow external updates until the user has started editing this task.
   useEffect(() => {
     const previous = previousTask.current;
-    if (previous === task) return;
+    // An autosave can finish before the board shows its result.
+    if (previous === task || task.updatedAt < previous.updatedAt) return;
     previousTask.current = task;
     // Separate from the draft, so saving other edits never undoes a rename.
     if (title === previous.title) setTitle(task.title);
-    if (JSON.stringify(draft) === JSON.stringify(promptDraftFor(previous))) {
-      setDraft(promptDraftFor(task));
-    } else if (task.model !== previous.model && draft.model === (previous.model ?? "")) {
-      // A run records its exact model; keeping the old alias here would save it as a switch.
-      setDraft({ ...draft, model: task.model ?? "" });
-    }
+    // This includes the exact model a run records; keeping the old alias would save it as a switch.
+    const next = followTask(draft, previous, task);
+    if (JSON.stringify(next) !== JSON.stringify(draft)) setDraft(next);
   }, [task, draft, title]);
 
   useEffect(() => {
@@ -426,6 +530,7 @@ export function TaskDetail({
   async function save(status?: TaskStatus, next: ComposerDraft = draft): Promise<boolean> {
     if (board.busy || images.uploading || !(status ? canEdit && valid : savable(next)))
       return false;
+    await autosaving.current;
     setError(null);
     const mode = pendingMode;
     try {
@@ -448,6 +553,7 @@ export function TaskDetail({
       });
       setDraft(promptDraftFor(saved));
       setPromptImages([]);
+      setAutosaveFailed(false);
       setTitle(saved.title);
       if (epicDirty && (chosenEpic || !leavesFirst)) await saveEpic();
       setEpicChoice(undefined);
@@ -645,12 +751,17 @@ export function TaskDetail({
     return action !== "finish" || Boolean(workspace);
   }
 
+  async function saveEdits(): Promise<boolean> {
+    if (!editsDirty) return autosaving.current.then(() => true);
+    return editableDraft ? autosave(true) : save();
+  }
+
   /** Merges the task, runs its agent, and so on, and moves it to the button's column. */
   async function press(button: TaskButton) {
     if (!canPress(button)) return;
     setFinishing(true);
     try {
-      if (!editsDirty || (await save())) await moveToColumn(button.to, button.action);
+      if (await saveEdits()) await moveToColumn(button.to, button.action);
     } finally {
       setFinishing(false);
     }
@@ -712,13 +823,12 @@ export function TaskDetail({
   }
 
   function close() {
-    if (!(editsDirty || renameDirty) || window.confirm("Discard unsaved changes?"))
-      onClose("dismissed");
+    if (!losesEdits || window.confirm("Discard unsaved changes?")) onClose("dismissed");
   }
 
   async function saveAndClose() {
     if (!canSaveAndClose) return;
-    if (!editsDirty || (await save())) onClose("saved");
+    if (await saveEdits()) onClose("saved");
   }
 
   useEffect(() => {
@@ -804,6 +914,8 @@ export function TaskDetail({
     if (confirmArchiveWorkspace && !confirmArchiveWorkspace()) return;
     setError(null);
     try {
+      // An archived task can't take the edits that leaving it would save.
+      if (editableDraft) await saveEdits();
       const archived = await board.archiveTask(task.id);
       publishToast?.(taskToast({ task: archived, action: "archived" }));
       onClose("archived");

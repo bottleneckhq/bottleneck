@@ -71,7 +71,8 @@ to merge. Deleting the assigned task also returns to the board. With that pane
 focused, Cmd/Ctrl+W and the pane menu's **Close workspace** action leave the
 workspace. That pane always shows the assigned task. Other panes can still be
 cleared, replaced, or closed independently. Bottleneck checks for unsaved edits
-before closing the workspace or deleting its assigned task.
+before closing the workspace or deleting its assigned task. Draft task edits
+save themselves, so they don't prompt.
 
 Each task workspace saves its own split layout, sizes, and selections. Opening the
 task from the board or global task search restores them after leaving the workspace

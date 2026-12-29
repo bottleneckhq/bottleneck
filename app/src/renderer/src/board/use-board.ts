@@ -307,6 +307,17 @@ export function useBoard(publishToast: PublishToast) {
     updateTask: async (input: z.input<Operations["tasks.update"]["input"]>) =>
       (await mutate(() => api.call("tasks.update", input), acceptTask)).task,
     /**
+     * Saves a task in the background, without disabling the board or waiting for its other changes.
+     * `onSaved` runs before the board shows the saved task.
+     */
+    autosaveTask: async (save: () => Promise<Task>, onSaved: (task: Task) => void) => {
+      const saved = await save();
+      // A refresh already under way may have read the task before this.
+      request.current++;
+      onSaved(saved);
+      if (mounted.current) acceptTask({ task: saved });
+    },
+    /**
      * Starts merging a task's worktree. Landed changes wait in review to be verified. With nothing
      * to merge, the task is done and its state is already `merged`.
      */

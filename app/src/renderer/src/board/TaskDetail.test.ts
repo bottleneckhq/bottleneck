@@ -47,6 +47,7 @@ const board: BoardState = {
   setError: vi.fn(),
   createTask: vi.fn(async () => task),
   updateTask: vi.fn(async () => task),
+  autosaveTask: vi.fn(async () => {}),
   respondTask: vi.fn(async () => task),
   mergeTask: vi.fn(),
   moveTask: vi.fn(async () => ({ task, workspace: null })),

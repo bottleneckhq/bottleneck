@@ -213,8 +213,9 @@ file previews open in Files. Other files open in their default app or are shown
 in the file manager. Raw HTML in a message shows as text. Before its first run,
 a draft shows a prompt editor with **Save draft**
 (Cmd/Ctrl+S) and its column's buttons, such as **Queue** (Cmd/Ctrl+Enter), which
-save your edits first. **Save draft**
-saves the edits and closes task detail. **Task actions → Mark done** also
+save your edits first. Edits to a draft also save on their own as you type and when you
+leave, except that new images wait until you leave so you can still remove them. **Save draft**
+saves at once and closes task detail. **Task actions → Mark done** also
 completes a draft. Once a task has started, click its title to rename it, in any
 status. Enter or clicking elsewhere saves the new title, and Esc cancels. Open
 **Task actions → Edit task** to change the title or prompt of an inactive task. Before its first run, you can also
