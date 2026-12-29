@@ -1,6 +1,7 @@
 import { isLocalFileUrl, maxBrowserUrlLength } from "../../../shared/browser";
 import type { FileSelection } from "../../../shared/files";
 import type { OpenFileWhere } from "../../../shared/ipc";
+import { initialLinkPreferences, type LinkPreferences } from "./preferences";
 
 /**
  * How a link in agent output opens: `web` in the user's browser, `file` through main,
@@ -22,13 +23,18 @@ export type OpenFileLink = (href: string, where?: "source" | OpenFileWhere) => v
 
 export type LinkAction = { label: string; run: () => void | Promise<void> };
 
-/** What a link's context menu offers. A click does the first action. */
+/** What a link's context menu offers, the preferred way first. A click does the first action. */
 export function linkActions(
   href: string,
   {
     openInPane,
     openFile,
-  }: { openInPane?: ((url: string) => void) | undefined; openFile?: OpenFileLink | undefined },
+    preferences = initialLinkPreferences,
+  }: {
+    openInPane?: ((url: string) => void) | undefined;
+    openFile?: OpenFileLink | undefined;
+    preferences?: LinkPreferences;
+  },
 ): LinkAction[] {
   const copy = (label: string, text: string): LinkAction => ({
     label,
@@ -38,34 +44,40 @@ export function linkActions(
   if (kind === "web") {
     // Browser panes save the normalized address, which finds a pane already showing it.
     const url = new URL(href).href;
-    return [
-      {
-        label: "Open in your browser",
-        // Main denies the window and opens the address in the user's browser.
-        run: () => void window.open(url, "_blank", "noreferrer"),
-      },
-      ...(openInPane && url.length <= maxBrowserUrlLength
-        ? [{ label: "Open in split pane", run: () => openInPane(url) }]
-        : []),
-      copy("Copy link", href),
-    ];
+    const browser: LinkAction = {
+      label: "Open in your browser",
+      // Main denies the window and opens the address in the user's browser.
+      run: () => void window.open(url, "_blank", "noreferrer"),
+    };
+    const copyLink = copy("Copy link", href);
+    if (!openInPane || url.length > maxBrowserUrlLength) return [browser, copyLink];
+    const pane: LinkAction = { label: "Open in split pane", run: () => openInPane(url) };
+    return preferences.web === "pane" ? [pane, browser, copyLink] : [browser, pane, copyLink];
   }
   if (kind !== "file") return [];
   const html = /\.html?(?:[?#:]|$)/i.test(href);
+  const copyPath = copy("Copy path", linkPath(href));
+  if (!openFile) return [copyPath];
+  const defaultApp: LinkAction = {
+    label: "Open in default app",
+    run: () => openFile(href, "defaultApp"),
+  };
+  const preferDefaultApp = preferences.file === "defaultApp";
+  const inApp: LinkAction[] = [
+    // Other files can open in Files or, without a preview, in their default app.
+    {
+      label: html ? "Open in split pane" : preferDefaultApp ? "Open in Files" : "Open",
+      run: () => openFile(href),
+    },
+    ...(html ? [{ label: "Open source in Files", run: () => openFile(href, "source") }] : []),
+  ];
   return [
-    ...(openFile
-      ? [
-          // Other files can open in Files or, without a preview, in their default app.
-          { label: html ? "Open in split pane" : "Open", run: () => openFile(href) },
-          ...(html ? [{ label: "Open source in Files", run: () => openFile(href, "source") }] : []),
-          { label: "Open in default app", run: () => openFile(href, "defaultApp") },
-          {
-            label: /Mac/.test(navigator.userAgent) ? "Show in Finder" : "Show in file manager",
-            run: () => openFile(href, "folder"),
-          },
-        ]
-      : []),
-    copy("Copy path", linkPath(href)),
+    ...(preferDefaultApp ? [defaultApp, ...inApp] : [...inApp, defaultApp]),
+    {
+      label: /Mac/.test(navigator.userAgent) ? "Show in Finder" : "Show in file manager",
+      run: () => openFile(href, "folder"),
+    },
+    copyPath,
   ];
 }
 

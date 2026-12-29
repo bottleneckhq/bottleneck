@@ -204,16 +204,7 @@ function renderNode(node: ChildNode, key: string, links: MarkdownLinks): ReactNo
           </MenuLink>
         );
       return kind === "file" && openFile ? (
-        <MenuLink
-          key={key}
-          href={href}
-          title={title}
-          openFile={openFile}
-          onClick={(event) => {
-            event.preventDefault();
-            openFile(href);
-          }}
-        >
+        <MenuLink key={key} href={href} title={title} openFile={openFile}>
           {children}
         </MenuLink>
       ) : (

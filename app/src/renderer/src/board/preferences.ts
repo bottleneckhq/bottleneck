@@ -87,6 +87,20 @@ export function defaultsValue(previous: unknown, next: AgentDefaults) {
   };
 }
 
+export const linksKey = "ui.links";
+const linkPreferencesSchema = z.object({
+  /** Where a click opens a web page. Without panes, it opens in the browser. */
+  web: z.enum(["browser", "pane"]).catch("pane"),
+  /** `app` previews a file in Bottleneck when it can. */
+  file: z.enum(["app", "defaultApp"]).catch("app"),
+});
+export type LinkPreferences = z.output<typeof linkPreferencesSchema>;
+export const initialLinkPreferences: LinkPreferences = { web: "pane", file: "app" };
+
+export function readLinkPreferences(value: unknown): LinkPreferences {
+  return linkPreferencesSchema.safeParse(value).data ?? initialLinkPreferences;
+}
+
 export const agentSearchKey = "search.agent";
 /** A null provider turns agent search off. */
 const agentSearchSchema = z.union([searchAgentSchema, z.object({ provider: z.null() })]);

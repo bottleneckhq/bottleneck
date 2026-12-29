@@ -1015,7 +1015,9 @@ export function App() {
       <ToastPublisher value={publish}>
         <ToastDismiss value={dismiss}>
           <TaskIdMenu onError={board.setError}>
-            <LinkMenu onError={board.setError}>{shell}</LinkMenu>
+            <LinkMenu preferences={board.linkPreferences} onError={board.setError}>
+              {shell}
+            </LinkMenu>
           </TaskIdMenu>
         </ToastDismiss>
       </ToastPublisher>

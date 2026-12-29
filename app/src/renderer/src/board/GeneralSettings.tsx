@@ -10,8 +10,10 @@ import {
   validExecutionLimit,
   type ExecutionLimits,
 } from "../../../shared/execution";
+import { LinkSettings } from "./LinkSettings";
 import { errorMessage } from "./task-display";
 import { TerminalFolderSettings } from "./TerminalFolderSettings";
+import type { BoardState } from "./use-board";
 
 const identity = { scope: "app", projectId: null, key: executionLimitsKey } as const;
 
@@ -28,7 +30,7 @@ const fields: { key: keyof ExecutionLimits; label: string; description: string }
   },
 ];
 
-export function GeneralSettings() {
+export function GeneralSettings({ board }: { board: BoardState }) {
   const [limits, setLimits] = useState<ExecutionLimits>(defaultExecutionLimits);
   /** Text being typed, kept separately so clearing a field doesn't snap it back. */
   const [drafts, setDrafts] = useState<Partial<Record<keyof ExecutionLimits, string>>>({});
@@ -135,6 +137,7 @@ export function GeneralSettings() {
         rate limits.
       </p>
       <TerminalFolderSettings />
+      <LinkSettings board={board} />
     </div>
   );
 }

@@ -124,7 +124,7 @@ export function SettingsDialog({
           tabIndex={0}
         >
           <h3 className={styles.settingsPageTitle}>{settingsPages[pageIndex]?.[1]}</h3>
-          {page === "general" && <GeneralSettings />}
+          {page === "general" && <GeneralSettings board={board} />}
           {page === "board" && <BoardSettings layout={board.layout} onEdit={onEditBoard} />}
           {page === "agents" && <AgentsSettings board={board} />}
           {page === "appearance" && <Appearance theme={theme} />}

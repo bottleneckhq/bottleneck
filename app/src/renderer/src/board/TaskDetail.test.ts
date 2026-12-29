@@ -36,6 +36,8 @@ const board: BoardState = {
   showTerminalIndicators: false,
   showMergeStatus: false,
   journalEnabled: false,
+  linkPreferences: { web: "pane", file: "app" },
+  saveLinkPreferences: vi.fn(async () => {}),
   agentSearch: null,
   searchAgent: null,
   saveAgentSearch: vi.fn(),

@@ -28,11 +28,15 @@ import {
   defaultsKey,
   defaultsValue,
   initialDefaults,
+  initialLinkPreferences,
+  linksKey,
   readAgentSearch,
   readDefaults,
+  readLinkPreferences,
   searchAgent,
   type AgentDefaults,
   type AgentSearchChoice,
+  type LinkPreferences,
 } from "./preferences";
 import {
   projectGroupsSetting,
@@ -62,6 +66,8 @@ const mergeStatusSetting = { scope: "app", projectId: null, key: "ui.showMergeSt
 const journalSetting = { scope: "app", projectId: null, key: "ui.enableJournal" } as const;
 
 const agentSearchSetting = { scope: "app", projectId: null, key: agentSearchKey } as const;
+
+const linksSetting = { scope: "app", projectId: null, key: linksKey } as const;
 
 type SavedBoard = z.output<Operations["board.get"]["output"]>;
 
@@ -98,6 +104,7 @@ export function useBoard(publishToast: PublishToast) {
   const [showMergeStatus, setShowMergeStatus] = useState(false);
   const [journalEnabled, setJournalEnabled] = useState(false);
   const [agentSearch, setAgentSearch] = useState<AgentSearchChoice | null>(null);
+  const [linkPreferences, setLinkPreferences] = useState<LinkPreferences>(initialLinkPreferences);
   const { cardWorkspaces, watch: watchWorkspace } = useWorkspaceCards(tasks, showMergeStatus);
   /** Raw `agent.lastPermissionModes` value; read it with `lastPermissionMode`. */
   const [lastModes, setLastModes] = useState<unknown>(null);
@@ -124,6 +131,7 @@ export function useBoard(publishToast: PublishToast) {
         journalResult,
         groupsResult,
         agentSearchResult,
+        linksResult,
         columnsResult,
       ] = await Promise.all([
         api.call("projects.list", {}),
@@ -139,6 +147,7 @@ export function useBoard(publishToast: PublishToast) {
         api.call("settings.get", journalSetting),
         api.call("settings.get", projectGroupsSetting),
         api.call("settings.get", agentSearchSetting),
+        api.call("settings.get", linksSetting),
         api.call("board.get", {}),
       ]);
       if (!mounted.current || generation !== request.current) return;
@@ -161,6 +170,11 @@ export function useBoard(publishToast: PublishToast) {
       setShowMergeStatus(mergeStatusResult.setting?.value === true);
       setJournalEnabled(journalResult.setting?.value === true);
       setAgentSearch(readAgentSearch(agentSearchResult.setting?.value));
+      // Unchanged preferences keep their identity, so polling doesn't render every link.
+      const links = readLinkPreferences(linksResult.setting?.value);
+      setLinkPreferences((current) =>
+        current.web === links.web && current.file === links.file ? current : links,
+      );
       setError(null);
     } catch (reason) {
       if (mounted.current && generation === request.current) setError(errorMessage(reason));
@@ -304,6 +318,7 @@ export function useBoard(publishToast: PublishToast) {
     showTerminalIndicators,
     showMergeStatus,
     journalEnabled,
+    linkPreferences,
     agentSearch,
     /** The agent the search dialog offers, or null when agent search is off. */
     searchAgent: searchAgent(agentSearch, defaults, visibility),
@@ -400,6 +415,12 @@ export function useBoard(publishToast: PublishToast) {
       await mutate(
         () => api.call("settings.update", { ...agentSearchSetting, value }),
         ({ setting }) => setAgentSearch(readAgentSearch(setting.value)),
+      );
+    },
+    saveLinkPreferences: async (value: LinkPreferences) => {
+      await mutate(
+        () => api.call("settings.update", { ...linksSetting, value }),
+        ({ setting }) => setLinkPreferences(readLinkPreferences(setting.value)),
       );
     },
     saveVisibility: async (next: AgentVisibility) => {

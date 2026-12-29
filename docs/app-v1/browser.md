@@ -27,10 +27,13 @@ disabled there.
   conversation open in Browser beside the conversation. Relative paths resolve
   from the task's checkout.
 - Web links in task activity, the Bottleneck agent conversation, Markdown files, and epic notes
-  open in your default browser. Right-click one, or press Shift+F10 on it, for **Open in your
-  browser**, **Open in split pane**, and **Copy link**. The split opens beside the pane with
+  open in a split pane, or in your default browser if you choose that in **Settings → General**.
+  Cmd/Ctrl+click always uses your browser. Right-click one, or press Shift+F10 on it, for **Open
+  in split pane**, **Open in your browser**, and **Copy link**. The split opens beside the pane with
   the link, or focuses a pane already on that page. Epic pages have no panes, so they leave
-  it out.
+  it out and always use the browser.
+- File links open in a split pane when Bottleneck can preview them, or always in their default
+  app if you choose that in **Settings → General**. The menu lists your choice first.
 - Right-click a file link for **Open**, **Open in default app**, **Show in Finder** (**Show in
   file manager** on other systems), and **Copy path**. For `.html` and `.htm` files, **Open in
   split pane** shows the rendered page and **Open source in Files** shows its text. Files that

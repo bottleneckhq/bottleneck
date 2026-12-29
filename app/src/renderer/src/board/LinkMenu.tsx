@@ -9,7 +9,8 @@ import {
 } from "react";
 
 import styles from "../App.module.css";
-import { linkActions, type LinkAction, type OpenFileLink } from "./links";
+import { linkActions, linkKind, type LinkAction, type OpenFileLink } from "./links";
+import { initialLinkPreferences, type LinkPreferences } from "./preferences";
 import { errorMessage } from "./task-display";
 
 type OpenMenu = {
@@ -21,10 +22,12 @@ type OpenMenu = {
 
 const LinkMenuContext = createContext<((menu: OpenMenu) => void) | null>(null);
 
+const LinkPreferencesContext = createContext(initialLinkPreferences);
+
 /** Opens a web page beside the content that links to it. Absent where there are no panes. */
 export const OpenLinkInPane = createContext<((url: string) => void) | undefined>(undefined);
 
-/** A web or file link with a context menu of the ways it can open. */
+/** A web or file link that opens the way the user prefers, with a context menu of the others. */
 export function MenuLink({
   href,
   openFile,
@@ -35,36 +38,42 @@ export function MenuLink({
 }) {
   const open = useContext(LinkMenuContext);
   const openInPane = useContext(OpenLinkInPane);
+  const preferences = useContext(LinkPreferencesContext);
+  const actions = () => linkActions(href, { openInPane, openFile, preferences });
   return (
     <a
       {...props}
       href={href}
+      onClick={(event) => {
+        // The anchor itself opens web links in the browser, as Cmd/Ctrl+click always does.
+        if (linkKind(href) === "web" && (event.metaKey || event.ctrlKey)) return;
+        event.preventDefault();
+        void actions()[0]?.run();
+      }}
       onContextMenu={(event) => {
         if (!open) return;
         event.preventDefault();
-        const actions = linkActions(href, { openInPane, openFile });
         const point = event.button === 0 ? {} : { point: { x: event.clientX, y: event.clientY } };
-        open({ source: event.currentTarget, actions, ...point });
+        open({ source: event.currentTarget, actions: actions(), ...point });
       }}
       onKeyDown={(event) => {
         if (!open || event.nativeEvent.isComposing) return;
         if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
         event.preventDefault();
-        open({
-          source: event.currentTarget,
-          actions: linkActions(href, { openInPane, openFile }),
-        });
+        open({ source: event.currentTarget, actions: actions() });
       }}
     />
   );
 }
 
-/** Holds the one menu that every link inside it shares. */
+/** Holds the preferences and the one menu that every link inside it shares. */
 export function LinkMenu({
   children,
+  preferences,
   onError,
 }: {
   children: ReactNode;
+  preferences: LinkPreferences;
   onError: (message: string) => void;
 }) {
   const panel = useRef<HTMLDivElement>(null);
@@ -91,7 +100,7 @@ export function LinkMenu({
 
   return (
     <LinkMenuContext value={setMenu}>
-      {children}
+      <LinkPreferencesContext value={preferences}>{children}</LinkPreferencesContext>
       <div
         ref={panel}
         popover="hint"

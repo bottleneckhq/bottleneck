@@ -69,18 +69,23 @@ test("opens code in Files and hands off unavailable previews to the desktop", as
   expect(openFile).toHaveBeenCalledExactlyOnceWith("task", "missing.html");
 });
 
-test("a web link offers the browser first, and a split pane only where there are panes", () => {
+test("a web link offers a split pane first where there are panes, and otherwise the browser", () => {
   const openInPane = vi.fn();
   const labels = (options: Parameters<typeof linkActions>[1]) =>
     linkActions("https://example.com", options).map(({ label }) => label);
   expect(labels({})).toEqual(["Open in your browser", "Copy link"]);
   expect(labels({ openInPane })).toEqual([
-    "Open in your browser",
     "Open in split pane",
+    "Open in your browser",
     "Copy link",
   ]);
-  void linkActions("https://example.com", { openInPane })[1]!.run();
+  void linkActions("https://example.com", { openInPane })[0]!.run();
   expect(openInPane).toHaveBeenCalledExactlyOnceWith("https://example.com/");
+});
+
+test("a web address too long for a Browser pane opens in the browser", () => {
+  const href = `https://example.com/${"a".repeat(9000)}`;
+  expect(linkActions(href, { openInPane: vi.fn() })[0]!.label).toBe("Open in your browser");
 });
 
 test("a file link offers its source only when a click would render it", () => {
@@ -107,6 +112,31 @@ test("a file link offers its source only when a click would render it", () => {
   expect(openFile).toHaveBeenLastCalledWith("report.html#top", "defaultApp");
   void html[3]!.run();
   expect(openFile).toHaveBeenLastCalledWith("report.html#top", "folder");
+});
+
+test("the preferred way to open a link comes first", () => {
+  vi.stubGlobal("navigator", { userAgent: "Macintosh" });
+  const openFile = vi.fn();
+  const openInPane = vi.fn();
+  const preferences = { web: "browser", file: "defaultApp" } as const;
+  const labels = (href: string, options: Parameters<typeof linkActions>[1]) =>
+    linkActions(href, { ...options, preferences }).map(({ label }) => label);
+  expect(labels("https://example.com", { openInPane })).toEqual([
+    "Open in your browser",
+    "Open in split pane",
+    "Copy link",
+  ]);
+  expect(labels("src/main.ts:3", { openFile })).toEqual([
+    "Open in default app",
+    "Open in Files",
+    "Show in Finder",
+    "Copy path",
+  ]);
+  expect(labels("report.html", { openFile }).slice(0, 3)).toEqual([
+    "Open in default app",
+    "Open in split pane",
+    "Open source in Files",
+  ]);
 });
 
 test.each([

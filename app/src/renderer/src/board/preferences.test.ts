@@ -6,6 +6,7 @@ import {
   initialDefaults,
   readAgentSearch,
   readDefaults,
+  readLinkPreferences,
   searchAgent,
   selectDefaultProvider,
 } from "./preferences";
@@ -82,6 +83,14 @@ test("tolerates malformed saved provider choices", () => {
   expect(selectDefaultProvider(defaults, "grok")).toMatchObject({
     model: null,
     effortLevel: null,
+  });
+});
+
+test("link preferences fall back separately when missing or unknown", () => {
+  expect(readLinkPreferences(undefined)).toEqual({ web: "pane", file: "app" });
+  expect(readLinkPreferences({ web: "browser", file: "future" })).toEqual({
+    web: "browser",
+    file: "app",
   });
 });
 
