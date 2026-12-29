@@ -11,6 +11,11 @@ so closing the dialog creates nothing. If the task can't join its epic, it stays
 The choice is kept with the unsent prompt and applies only to the project it was made for.
 Opening New task from an epic's page starts in that epic, unless there is an unsent prompt.
 
+**Edit task**, in a task's actions menu, has the same epic button and `/epic` command. Use it to
+add the task to an epic, move it to another, or choose **No epic** to take it out. The change
+applies when you save, and works in any status. To move a task to another project, choose
+**No epic** first; you can then pick an epic in the new project in the same edit.
+
 You can also create one in a project's **Epics** section, which lists the project's epics.
 Choosing one opens its page. It is also linked from the header of each task in it. The page
 shows the notes and every task, finished ones included. Click the title to rename the epic.
@@ -19,7 +24,7 @@ Under **Add tasks**, draft new tasks in the epic, or
 use **Search existing tasks** to find tasks by title or prompt. Suggestions are
 limited to tasks in that project that have no epic. Removing a task from an epic
 keeps the task. Epic tasks are ordinary tasks: they run, branch, and merge like any other.
-A task must leave its epic before it can move to another project. General has no
+General has no
 epics, and epics cannot be deleted yet.
 
 The epic's page copies a `bottleneck-epic#<uuid>` reference. Paste it into a prompt, reply,

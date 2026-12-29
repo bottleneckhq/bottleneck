@@ -1,5 +1,5 @@
 import type { BottleneckClient } from "#api";
-import { agentProviderSchema, type Project } from "#schema";
+import { agentProviderSchema, type Epic, type Project, type Task } from "#schema";
 
 import { composerDraftKey, readUploads, type Upload } from "../../../shared/prompt-drafts.js";
 import { cleanTags } from "../../../shared/task-tags.js";
@@ -8,7 +8,7 @@ import { initialDefaults, type AgentDefaults } from "./preferences.js";
 
 export type AgentField = keyof AgentDraft;
 
-/** The epic a new task joins. Without an `id`, it is created along with the task. */
+/** The epic a task joins. Without an `id`, it is created when the task is saved. */
 export type ComposerEpic = {
   projectId: string;
   id?: string;
@@ -31,6 +31,27 @@ export interface ComposerDraft extends TaskDraft {
   tags?: string[];
   /** The epic chosen for one project; it does not apply to others. */
   epic?: ComposerEpic;
+}
+
+/**
+ * The epic of a task being edited: the user's choice, or the task's own epic when `choice` is
+ * undefined. An epic belongs to one project, so it doesn't apply once another is picked.
+ */
+export function editedEpic(
+  task: Pick<Task, "epicId" | "projectId">,
+  epics: readonly Epic[],
+  projectId: string,
+  choice: ComposerEpic | null | undefined,
+): ComposerEpic | undefined {
+  const epic =
+    choice === undefined && task.epicId
+      ? {
+          projectId: task.projectId,
+          id: task.epicId,
+          title: epics.find(({ id }) => id === task.epicId)?.title ?? "Epic",
+        }
+      : choice;
+  return epic?.projectId === projectId ? epic : undefined;
 }
 
 /** Unchosen agent fields stay unassigned so defaults resolve when the task is queued. */

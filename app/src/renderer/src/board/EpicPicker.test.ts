@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { uuidv7, type Epic, type Task } from "#schema";
 
+import { editedEpic } from "./composer-draft";
 import { epicOptions } from "./EpicPicker";
 
 const projectId = uuidv7();
@@ -82,4 +83,16 @@ test("can clear the choice and keeps an epic that is not created yet", () => {
   const unsaved = { projectId, title: "Billing" };
   expect(labels("", unsaved)).toEqual(["No epic", "Billing", "Usage views", "Onboarding"]);
   expect(labels("billing", unsaved)).toEqual(["Billing"]);
+});
+
+test("an edited task keeps its epic until another choice or project replaces it", () => {
+  const own = { projectId, epicId: usage.id };
+  const usageChoice = { projectId, id: usage.id, title: "Usage views" };
+  const elsewhere = { projectId: uuidv7(), title: "Elsewhere" };
+  expect(editedEpic(own, epics, projectId, undefined)).toEqual(usageChoice);
+  expect(editedEpic(own, epics, projectId, null)).toBeUndefined();
+  expect(editedEpic(own, epics, elsewhere.projectId, undefined)).toBeUndefined();
+  expect(editedEpic(own, epics, elsewhere.projectId, elsewhere)).toEqual(elsewhere);
+  expect(editedEpic({ projectId }, epics, projectId, undefined)).toBeUndefined();
+  expect(editedEpic({ projectId }, epics, projectId, elsewhere)).toBeUndefined();
 });

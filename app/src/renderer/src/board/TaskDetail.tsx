@@ -1,4 +1,11 @@
-import { agentProviderSchema, type Project, type Run, type Task, type TaskStatus } from "#schema";
+import {
+  agentProviderSchema,
+  GENERAL_PROJECT_ID,
+  type Project,
+  type Run,
+  type Task,
+  type TaskStatus,
+} from "#schema";
 import {
   useContext,
   useEffect,
@@ -38,7 +45,13 @@ import { AgentSummary, TaskReply } from "./TaskReply";
 import { ModelSwitchNotice, ResumeGauge, useResumeEstimate } from "./ResumeGauge";
 import { api } from "../api";
 import { PromptInput } from "./PromptInput";
-import { compactCommand, toggleWorktreeCommand, type PromptCommand } from "./prompt-shortcuts";
+import {
+  compactCommand,
+  epicCommand,
+  toggleWorktreeCommand,
+  type PromptCommand,
+} from "./prompt-shortcuts";
+import { EpicPicker } from "./EpicPicker";
 import {
   saveTaskWorktree,
   useTaskChanges,
@@ -47,7 +60,7 @@ import {
 } from "./use-workspaces";
 import { BranchChanges, ConflictWarning, WorktreeButton, WorktreeStatus } from "./Worktree";
 import { isMerging, mergesWhenDone, discardWarning, discardsWork } from "./workspace-display";
-import type { ComposerDraft } from "./composer-draft";
+import { editedEpic, type ComposerDraft, type ComposerEpic } from "./composer-draft";
 import { AttachmentList, useImageAttachments } from "./Attachments";
 import type { Upload } from "./image-attachments";
 import { hasReplyContent } from "./reply-draft";
@@ -124,6 +137,10 @@ export function TaskDetail({
   const [error, setError] = useState<string | null>(null);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [editing, setEditing] = useState(false);
+  // The epic picked in the edit dialog, or null for none. Undefined keeps the task's own epic.
+  const [epicChoice, setEpicChoice] = useState<ComposerEpic | null>();
+  const epicButton = useRef<HTMLButtonElement>(null);
+  const projectFieldId = useId();
   // The agent, model, and effort being picked in the agent dialog, saved together.
   const [agentDraft, setAgentDraft] = useState<ComposerDraft | null>(null);
   const [actionsOpen, setActionsOpen] = useState(false);
@@ -203,8 +220,11 @@ export function TaskDetail({
   const modeMatchesAgent =
     !draft.provider || !execution.state || draft.provider === execution.state.provider;
   const pendingMode = !modeMatchesAgent && draftMode?.provider === provider ? draftMode.mode : null;
+  const chosenEpic = editedEpic(task, board.epics, draft.projectId, epicChoice);
+  const epicDirty = chosenEpic ? chosenEpic.id !== task.epicId : Boolean(task.epicId);
   const editsDirty =
     title !== task.title ||
+    epicDirty ||
     JSON.stringify(draft) !== JSON.stringify(promptDraftFor(task)) ||
     (editableDraft && (promptImages.length > 0 || images.uploading)) ||
     pendingMode !== null;
@@ -218,13 +238,15 @@ export function TaskDetail({
     draft.effortLevel !== (task.effortLevel ?? "");
   const turnLock = canChangePreferences ? undefined : "Wait for the current turn to finish.";
   const promptRules = {
-    projectLocked: task.epicId
-      ? "This task belongs to an epic in this project."
-      : agentLocked
-        ? hasStarted === undefined
-          ? "Checking task history…"
-          : "Project is fixed once work starts."
-        : undefined,
+    // Once another project is picked, an epic chosen there must not lock it.
+    projectLocked:
+      task.epicId && chosenEpic && !projectDirty
+        ? "Remove this task from its epic to change its project."
+        : agentLocked
+          ? hasStarted === undefined
+            ? "Checking task history…"
+            : "Project is fixed once work starts."
+          : undefined,
     agentLocked: agentLocked
       ? hasStarted === undefined
         ? "Checking task history…"
@@ -234,6 +256,9 @@ export function TaskDetail({
     effortLocked: turnLock,
     inheritDefaults: isDraft && !agentLocked,
   };
+  // The header names the picked project, so an epic from the saved one doesn't belong beside it.
+  const shownEpic = projectDirty ? undefined : epic;
+  const epicsShown = draft.projectId !== GENERAL_PROJECT_ID;
   // Outside Git, a project that defaults to worktrees can still turn them off here.
   const worktreeShown = Boolean(
     workspace &&
@@ -272,7 +297,7 @@ export function TaskDetail({
         : [],
   };
   const valid = Boolean(title.trim() || titleFromPrompt(draft.body)) && Boolean(draft.body.trim());
-  // While a turn runs or waits in the queue, only the title can change.
+  // While a turn runs or waits in the queue, only the title and epic can change.
   const savable = (next: ComposerDraft) =>
     canSaveTaskEdits(task, { title, body: next.body }) &&
     (canEdit || JSON.stringify(next) === JSON.stringify(promptDraftFor(task)));
@@ -390,6 +415,9 @@ export function TaskDetail({
     setError(null);
     const mode = pendingMode;
     try {
+      // A task can't change projects while it is in an epic.
+      const leavesFirst = Boolean(task.epicId) && next.projectId !== task.projectId;
+      if (leavesFirst) await board.setTaskEpic({ taskId: task.id, epicId: null });
       const saved = await board.updateTask({
         id: task.id,
         title: title.trim() || titleFromPrompt(next.body),
@@ -401,26 +429,40 @@ export function TaskDetail({
           effortLevel: next.effortLevel.trim() || null,
         }),
         ...(editableDraft && promptImages.length > 0 && { attachments: promptImages }),
-        // Queue only after the mode is saved, so the run starts in it.
-        ...(status && !mode && { status }),
+        // Queue only after the epic and mode are saved, so a failure leaves the task a draft.
+        ...(status && !mode && !epicDirty && { status }),
       });
       setDraft(promptDraftFor(saved));
       setPromptImages([]);
       setTitle(saved.title);
+      if (epicDirty && (chosenEpic || !leavesFirst)) await saveEpic();
+      setEpicChoice(undefined);
       setEditing(false);
       setAgentDraft(null);
       let result = saved;
       if (mode) {
         if (!(await execution.change("mode", mode))) return false;
         setDraftMode(null);
-        if (status) result = await board.updateTask({ id: task.id, status });
       }
+      if (status && (mode || epicDirty)) result = await board.updateTask({ id: task.id, status });
       if (status) notifyStatus(result);
       return true;
     } catch (reason) {
       setError(errorMessage(reason));
       return false;
     }
+  }
+
+  /** Runs after the task's project is saved, since its epic must be in the same one. */
+  async function saveEpic() {
+    let epicId = chosenEpic?.id ?? null;
+    if (chosenEpic && !epicId) {
+      const { projectId, title } = chosenEpic;
+      epicId = (await board.createEpic({ projectId, title, body: "" })).id;
+      // Epics can't be deleted, so trying again must reuse this one.
+      setEpicChoice({ projectId, id: epicId, title });
+    }
+    await board.setTaskEpic({ taskId: task.id, epicId });
   }
 
   function replyExtras() {
@@ -817,17 +859,17 @@ export function TaskDetail({
                   project?.name ??
                   "Project"}
               </span>
-              {!epic && <span aria-hidden="true">→</span>}
+              {!shownEpic && <span aria-hidden="true">→</span>}
             </button>
-            {epic && (
+            {shownEpic && (
               <>
                 <span aria-hidden="true">/</span>
                 <button
                   className={styles.detailProject}
-                  onClick={() => onOpenEpic(epic.id)}
-                  title={`Open epic: ${epic.title}`}
+                  onClick={() => onOpenEpic(shownEpic.id)}
+                  title={`Open epic: ${shownEpic.title}`}
                 >
-                  <span>{epic.title}</span>
+                  <span>{shownEpic.title}</span>
                   <span aria-hidden="true">→</span>
                 </button>
               </>
@@ -1185,28 +1227,44 @@ export function TaskDetail({
                 disabled={board.busy}
               />
             </label>
-            <label>
-              Project
-              <select
-                value={draft.projectId}
-                onChange={(event) => setDraft({ ...draft, projectId: event.target.value })}
-                disabled={board.busy || !canEdit || Boolean(promptRules.projectLocked)}
-              >
-                {!board.projects.some((item) => item.id === draft.projectId) && (
-                  <option value={draft.projectId} disabled>
-                    Unavailable project
-                  </option>
+            <div className={styles.composerProject}>
+              <div className={styles.composerProjectHeader}>
+                <label htmlFor={projectFieldId}>Project</label>
+              </div>
+              <div className={styles.composerProjectRow}>
+                <select
+                  id={projectFieldId}
+                  value={draft.projectId}
+                  onChange={(event) => setDraft({ ...draft, projectId: event.target.value })}
+                  disabled={board.busy || !canEdit || Boolean(promptRules.projectLocked)}
+                >
+                  {!board.projects.some((item) => item.id === draft.projectId) && (
+                    <option value={draft.projectId} disabled>
+                      Unavailable project
+                    </option>
+                  )}
+                  {board.projects.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name}
+                    </option>
+                  ))}
+                </select>
+                {epicsShown && (
+                  <EpicPicker
+                    epics={board.epics}
+                    tasks={board.tasks}
+                    projectId={draft.projectId}
+                    value={chosenEpic}
+                    disabled={board.busy}
+                    buttonRef={epicButton}
+                    onChange={setEpicChoice}
+                  />
                 )}
-                {board.projects.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                  </option>
-                ))}
-              </select>
+              </div>
               {promptRules.projectLocked && (
                 <span className={styles.help}>{promptRules.projectLocked}</span>
               )}
-            </label>
+            </div>
             <PromptInput
               rows={10}
               required={draft.body !== task.body}
@@ -1215,11 +1273,15 @@ export function TaskDetail({
               disabled={board.busy || !canEdit}
               projects={board.projects}
               defaults={board.defaults}
-              rules={promptRules}
+              rules={{
+                ...promptRules,
+                commands: epicsShown ? [epicCommand(() => epicButton.current?.click())] : [],
+              }}
             />
             {!canEdit && (
               <p className={styles.help}>
-                Only the title can change until the current turn finishes.
+                Only the title{epicsShown && " and epic"} can change until the current turn
+                finishes.
               </p>
             )}
             {error && (

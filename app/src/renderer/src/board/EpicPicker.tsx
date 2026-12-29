@@ -66,7 +66,7 @@ export function epicOptions(
 }
 
 /**
- * Chooses the epic a new task joins, or names a new one. The dropdown is a popover, so the dialog
+ * Chooses the epic a task joins, or names a new one. The dropdown is a popover, so the dialog
  * can't clip it, and closing it returns focus to whatever opened it.
  */
 export function EpicPicker({
