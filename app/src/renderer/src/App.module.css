@@ -3471,6 +3471,18 @@ button kbd {
   gap: 8px;
 }
 
+.epicBranch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.epicBranch code {
+  overflow-wrap: anywhere;
+}
+
 .epicTaskPicker {
   position: relative;
   min-width: 0;

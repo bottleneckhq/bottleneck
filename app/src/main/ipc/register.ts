@@ -11,6 +11,7 @@ import {
   SWITCH_OPTIONS_CHANNEL,
   COMPACT_CONTEXT_CHANNEL,
   CREATE_BRANCH_CHANNEL,
+  SET_EPIC_BRANCH_CHANNEL,
   ADD_NOTE_CHANNEL,
   FEEDBACK_CHANNEL,
   INVOKE_CHANNEL,
@@ -60,6 +61,11 @@ const createBranchRequest = z.object({
   directory: z.string().min(1).optional(),
 });
 
+const setEpicBranchRequest = z.object({
+  id: uuidV7Schema,
+  branch: z.string().trim().min(1).max(200).nullable(),
+});
+
 const searchTasksRequest = z.object({
   agent: searchAgentSchema,
   query: z.string().trim().min(1).max(500),
@@ -79,7 +85,7 @@ export function registerIpc(
   isTrustedUrl: (url: string) => boolean,
   projects: Pick<ProjectsService, "localPaths" | "lastRepoPath">,
   tasks: Pick<TasksService, "get">,
-  workspaces: Pick<Workspaces, "folder" | "worktreeDirectories" | "createBranch">,
+  workspaces: Pick<Workspaces, "folder" | "worktreeDirectories" | "createBranch" | "setEpicBranch">,
   merges: Pick<MergeConfirmation, "answer" | "cancel">,
   resumeEstimate: (taskId: string, provider: ResumeProvider) => Promise<ResumeEstimate | null>,
   switchOptions: (request: SwitchOptionsRequest) => Promise<SwitchOptions | null>,
@@ -157,6 +163,12 @@ export function registerIpc(
       throw new Error("Creating branches is only available in Bottleneck's window");
     const { id, branch, from, directory } = createBranchRequest.parse(request);
     return workspaces.createBranch(id, branch, from, directory);
+  });
+  ipcMain.handle(SET_EPIC_BRANCH_CHANNEL, async (event, request: unknown) => {
+    if (!trusted(event))
+      throw new Error("Changing an epic's branch is only available in Bottleneck's window");
+    const { id, branch } = setEpicBranchRequest.parse(request);
+    return workspaces.setEpicBranch(id, branch);
   });
   function filesBase(scope: FilesScope): string | null {
     if ("projectId" in scope) return projects.localPaths(scope.projectId)?.repoPath ?? null;

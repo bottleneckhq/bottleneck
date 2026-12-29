@@ -196,6 +196,9 @@ func ShowEpic(w io.Writer, s *store.Store, id string) error {
 		}
 	}
 	fmt.Fprintf(w, "%s\nEpic id %s · %s\n%d of %d done\n", clean(epic.Title), epic.ID, clean(epic.Project), done, len(tasks))
+	if epic.Branch != "" {
+		fmt.Fprintf(w, "Tasks merge into %s\n", clean(epic.Branch))
+	}
 	if epic.Body != "" {
 		fmt.Fprintf(w, "\n## Plan and goal\n\n%s\n", cleanLines(epic.Body))
 	}

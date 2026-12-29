@@ -1183,6 +1183,45 @@ export function switchBranch(folder: string, branch: string): Promise<void> {
   });
 }
 
+/** Creates a branch at a commit. Call it while holding the repository's lock. */
+async function addBranch(folder: string, branch: string, commit: string): Promise<void> {
+  await assertBranchName(folder, branch);
+  await git(folder, [...internal, "branch", "--no-track", "--", branch, commit]);
+}
+
+async function assertBranchName(folder: string, branch: string): Promise<void> {
+  // Check the literal ref so branch-name shortcuts such as @{-1} can't select another name.
+  const { code } = await tryGit(folder, ["check-ref-format", branchRef(branch)]);
+  if (code !== 0) throw new Error(`“${branch}” is not a valid Git branch name.`);
+}
+
+/** Deletes a branch Bottleneck just created, only while it is still unused. */
+async function dropBranch(folder: string, branch: string, commit: string): Promise<void> {
+  if (!(await checkedOutAt(folder, branch)))
+    await git(folder, [...internal, "update-ref", "--no-deref", "-d", branchRef(branch), commit]);
+}
+
+/** Creates a local branch unless there is one. Returns how to undo that, or null if there was. */
+export function ensureBranch(
+  folder: string,
+  branch: string,
+  commit: string,
+): Promise<(() => Promise<void>) | null> {
+  return locked(folder, async () => {
+    if (await branchCommit(folder, branch)) return null;
+    await addBranch(folder, branch, commit);
+    return () => locked(folder, () => dropBranch(folder, branch, commit));
+  });
+}
+
+/** Renames a local branch, including in any folder that has it checked out. */
+export function renameBranch(folder: string, from: string, to: string): Promise<void> {
+  return locked(folder, async () => {
+    await assertBranchName(folder, to);
+    await git(folder, [...internal, "branch", "-m", "--", from, to]);
+  });
+}
+
 /** Creates a local branch and saves its association with a task before releasing the repo lock. */
 export function createTargetBranch(
   folder: string,
@@ -1194,23 +1233,11 @@ export function createTargetBranch(
   return locked(folder, async () => {
     if ((await branchCommit(folder, from)) !== commit)
       throw new Error(`The target branch ${from} changed. Try again.`);
-    // Check the literal ref so branch-name shortcuts such as @{-1} can't select another name.
-    const { code } = await tryGit(folder, ["check-ref-format", branchRef(branch)]);
-    if (code !== 0) throw new Error(`“${branch}” is not a valid Git branch name.`);
-    await git(folder, [...internal, "branch", "--no-track", "--", branch, commit]);
+    await addBranch(folder, branch, commit);
     try {
       saveTarget();
     } catch (error) {
-      // Only roll back the ref we created, and only while it is still unused.
-      if (!(await checkedOutAt(folder, branch)))
-        await git(folder, [
-          ...internal,
-          "update-ref",
-          "--no-deref",
-          "-d",
-          branchRef(branch),
-          commit,
-        ]);
+      await dropBranch(folder, branch, commit);
       throw error;
     }
   });

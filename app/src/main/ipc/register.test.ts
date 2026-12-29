@@ -24,6 +24,7 @@ import {
   READ_JOURNAL_CHANNEL,
   SAVE_JOURNAL_CHANNEL,
   SEARCH_TASKS_CHANNEL,
+  SET_EPIC_BRANCH_CHANNEL,
   type SearchTasksRequest,
 } from "../../shared/ipc.js";
 import { uuidv7, type Task } from "#schema";
@@ -52,6 +53,7 @@ const estimateResume = vi.fn(async (_taskId: string) => null);
 const switchOptions = vi.fn(async () => null);
 const compactContext = vi.fn(async (_taskId: string) => {});
 const createBranch = vi.fn();
+const setEpicBranch = vi.fn();
 const searchTasks = vi.fn(async (_request: SearchTasksRequest) => [taskId]);
 const event = {
   sender: { id: 7 },
@@ -82,6 +84,7 @@ beforeEach(() => {
       folder: (id) => (id === taskId ? worktree : null),
       worktreeDirectories: async () => [],
       createBranch,
+      setEpicBranch,
     },
     merges,
     estimateResume,
@@ -123,6 +126,7 @@ test("opens a native folder dialog attached to the app window and returns the se
     SWITCH_OPTIONS_CHANNEL,
     COMPACT_CONTEXT_CHANNEL,
     CREATE_BRANCH_CHANNEL,
+    SET_EPIC_BRANCH_CHANNEL,
     FILES_LIST_CHANNEL,
     FILES_READ_CHANNEL,
     FILES_SAVE_CHANNEL,
@@ -166,6 +170,24 @@ test("creates merge targets only for a valid request from the app's top-level pa
   createBranch.mockResolvedValue(changes);
   await expect(create(event, request)).resolves.toEqual(changes);
   expect(createBranch).toHaveBeenCalledWith(id, request.branch, request.from, request.directory);
+});
+
+test("changes an epic's branch only for a valid request from the app window", async () => {
+  const id = uuidv7();
+  const set = handler(SET_EPIC_BRANCH_CHANNEL);
+  await expect(
+    set({ ...event, senderFrame: null }, { id, branch: "epic/checkout" }),
+  ).rejects.toThrow("only available");
+  await expect(set(event, { id: "bad-id", branch: "epic/checkout" })).rejects.toThrow();
+  await expect(set(event, { id, branch: " " })).rejects.toThrow();
+  expect(setEpicBranch).not.toHaveBeenCalled();
+
+  await set(event, { id, branch: " epic/checkout " });
+  await set(event, { id, branch: null });
+  expect(setEpicBranch.mock.calls).toEqual([
+    [id, "epic/checkout"],
+    [id, null],
+  ]);
 });
 
 test("reads resume estimates only for a valid task ID from the app window", async () => {

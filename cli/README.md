@@ -316,7 +316,7 @@ Run it after changing how tasks, runs, or events are stored in either one.
 ## Epics
 
 An epic is a collection of tasks. The board labels its tasks, which work like any
-other task. `bottleneck epics <id>` shows an epic's notes, progress, and every task in it.
+other task. `bottleneck epics <id>` shows an epic's notes, progress, branch, and every task in it.
 It accepts a UUID or the `bottleneck-epic#<uuid>` reference copied from the epic's page.
 Edit an epic in the Bottleneck desktop app.
 Upgrade the app and CLI together when using a shared database with epics.

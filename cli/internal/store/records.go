@@ -50,6 +50,7 @@ type Task struct {
 // Epic is a titled collection of tasks in one project. The desktop app edits them.
 type Epic struct {
 	ID, Project, Title, Body string
+	Branch                   string // The branch its tasks start from and merge into. Empty without one.
 }
 
 type Run struct {
@@ -207,8 +208,8 @@ func (c *Conn) Task(id string) (*Task, error) {
 // Epic returns nil when the epic doesn't exist.
 func (c *Conn) Epic(id string) (*Epic, error) {
 	var e Epic
-	err := c.q.QueryRow(`SELECT e.id, p.name, e.title, e.body FROM epics e JOIN projects p ON p.id = e.project_id
-		WHERE e.deleted_at IS NULL AND e.id = ?`, id).Scan(&e.ID, &e.Project, &e.Title, &e.Body)
+	err := c.q.QueryRow(`SELECT e.id, p.name, e.title, e.body, COALESCE(json_extract(e.extra, '$.branch'), '') FROM epics e JOIN projects p ON p.id = e.project_id
+		WHERE e.deleted_at IS NULL AND e.id = ?`, id).Scan(&e.ID, &e.Project, &e.Title, &e.Body, &e.Branch)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

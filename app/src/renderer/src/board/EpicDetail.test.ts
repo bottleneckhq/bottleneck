@@ -41,7 +41,7 @@ const tasks = [
   task("In another epic", { epicId: uuidv7() }),
 ];
 
-function render(shown: Task[]) {
+function render(shown: Task[], shownEpic = epic) {
   const board: Partial<BoardState> = {
     projects: [project],
     tasks: shown,
@@ -53,7 +53,7 @@ function render(shown: Task[]) {
   };
   return renderToStaticMarkup(
     createElement(EpicDetail, {
-      epic,
+      epic: shownEpic,
       board: board as BoardState,
       onClose: vi.fn(),
       onOpenProject: vi.fn(),
@@ -73,6 +73,16 @@ test("shows the epic's progress and all its tasks, newest activity first", () =>
   expect(html).not.toContain("Unrelated");
   expect(html).not.toContain("In another epic");
   expect(render([])).toContain("0 of 0 done");
+});
+
+test("offers to set a branch, or to rename the one the epic has", () => {
+  const without = render(tasks);
+  expect(without).toContain("Set branch</button>");
+  expect(without).not.toContain("Stop using");
+  const html = render(tasks, { ...epic, branch: "epic/launch" });
+  expect(html).toContain("<code>epic/launch</code>");
+  expect(html).toContain("Rename</button>");
+  expect(html).toContain("Stop using</button>");
 });
 
 test("offers the epic's own reference to copy", () => {

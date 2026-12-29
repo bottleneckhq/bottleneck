@@ -6,6 +6,7 @@ import type {
   SaveFilesRequest,
 } from "./files.js";
 import type { ApiRequest, TaskChanges } from "#api";
+import type { Epic } from "#schema";
 import type { SearchAgent } from "./agent-search.js";
 import type { SwitchOptions, SwitchOptionsRequest } from "./agent-switch.js";
 import type { BrowserEvent, BrowserRequest } from "./browser.js";
@@ -28,6 +29,8 @@ export const SWITCH_OPTIONS_CHANNEL = "bottleneck:switch-options";
 export const COMPACT_CONTEXT_CHANNEL = "bottleneck:compact-context";
 /** Desktop-only creation of a local merge target for a worktree task. */
 export const CREATE_BRANCH_CHANNEL = "bottleneck:create-branch";
+/** Desktop-only choice of the branch an epic's tasks share, which can create or rename it. */
+export const SET_EPIC_BRANCH_CHANNEL = "bottleneck:set-epic-branch";
 /** Desktop-only routing of a file link from a task’s output. */
 export const OPEN_FILE_CHANNEL = "bottleneck:open-file";
 /** Outside the app: the file's default app, or its folder in the file manager. */
@@ -199,6 +202,12 @@ export interface CreateBranchRequest {
   directory?: string;
 }
 
+export interface SetEpicBranchRequest {
+  id: string;
+  /** Null leaves the branch in Git but stops using it for the epic. */
+  branch: string | null;
+}
+
 export interface SearchTasksRequest {
   agent: SearchAgent;
   query: string;
@@ -218,6 +227,8 @@ export interface BottleneckBridge {
   switchOptions(request: SwitchOptionsRequest): Promise<SwitchOptions | null>;
   compactContext(taskId: string): Promise<void>;
   createBranch(request: CreateBranchRequest): Promise<TaskChanges>;
+  /** Renames the epic's branch if it has one. Otherwise uses the named branch, or creates it. */
+  setEpicBranch(request: SetEpicBranchRequest): Promise<Epic>;
   /**
    * True when the shell should open the link in Files. With `where`, main always opens the
    * file outside the app and returns false.

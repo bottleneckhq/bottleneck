@@ -3,7 +3,14 @@ import { rmdir } from "node:fs/promises";
 import { basename, dirname, join, normalize, relative, sep } from "node:path";
 
 import type { TaskBranchConflicts, TaskBranches, TaskChanges, WorkspaceState } from "#api";
-import { artifactSchema, GENERAL_PROJECT_ID, uuidv7, type Artifact, type Task } from "#schema";
+import {
+  artifactSchema,
+  GENERAL_PROJECT_ID,
+  uuidv7,
+  type Artifact,
+  type Epic,
+  type Task,
+} from "#schema";
 
 import type { TurnOutcome } from "../../shared/board-layout.js";
 import {
@@ -18,6 +25,7 @@ import type { LocalEdits, MergeAnswer, MergeDirectory } from "../../shared/ipc.j
 import { inside } from "../agents/boundary.js";
 import { transaction, type Database } from "../db/connection.js";
 import { ApiError } from "../ipc/router.js";
+import { createEpicsRepository } from "../repositories/epics.js";
 import { createEventsRepository } from "../repositories/events.js";
 import { createProjectsRepository } from "../repositories/projects.js";
 import { taskArchived } from "../repositories/task-archive.js";
@@ -38,6 +46,7 @@ import {
   copyIgnored,
   createTargetBranch,
   editsInTheWay,
+  ensureBranch,
   hasChanges,
   hasRepository,
   hasUncommitted,
@@ -56,6 +65,7 @@ import {
   previewMove,
   readCheckout,
   removeWorktree,
+  renameBranch,
   runCommand,
   shareHistory,
   sharedGitDir,
@@ -237,6 +247,7 @@ export function createWorkspaces({
 }) {
   const events = createEventsRepository(db);
   const projects = createProjectsRepository(db);
+  const epics = createEpicsRepository(db);
   const operations = new Map<string, Operation>();
   const errors = new Map<string, string>();
   /** Checks that failed during a merge, until the user sends them to the agent or dismisses them. */
@@ -244,6 +255,8 @@ export function createWorkspaces({
     string,
     { command: string; output: string; target: string; directory?: string }
   >();
+  /** Tasks whose error says they couldn't move to their epic's branch, until their target changes. */
+  const keptTargets = new Set<string>();
   /** Worked out before each turn of a task with extra directories, and kept until it is saved. */
   const extraFolders = new Map<string, ExtraFolders>();
   /** Commit messages the user wrote for merges that have not landed, to suggest again. */
@@ -257,6 +270,10 @@ export function createWorkspaces({
   const previews = new Map<string, { commits: string; conflicts: string[] | null }>();
   /** A project folder is switching branches, so no agent may start until it ends. */
   let switching: Promise<unknown> | null = null;
+  /** An epic's branch is being created or renamed, so no merge or target change may start either. */
+  let placingBranch = false;
+  /** Tasks being moved to their epic's branch, which can wait for a setup or merge to end. */
+  const following = new Set<Promise<unknown>>();
   let stopping = false;
 
   function log(entity: string, id: string, timestamp: number) {
@@ -424,7 +441,8 @@ export function createWorkspaces({
     if (task.projectId === GENERAL_PROJECT_ID) return false;
     const key = taskWorktreeKey(task.id);
     const choice = settings.get({ scope: "project", projectId: task.projectId, key })?.value;
-    return typeof choice === "boolean" ? choice : config(task.projectId).enabled;
+    if (typeof choice === "boolean") return choice;
+    return epicBranch(task) !== null || config(task.projectId).enabled;
   }
   const nextTargetKey = (task: Task, directory?: string) => ({
     scope: "project" as const,
@@ -435,6 +453,13 @@ export function createWorkspaces({
     const branch = settings.get(nextTargetKey(task, directory))?.value;
     return typeof branch === "string" && branch ? branch : null;
   }
+  /** The branch that all of the task's epic shares, if it has one. */
+  function epicBranch(task: Task): string | null {
+    return (task.epicId && epics.get(task.epicId)?.branch) || null;
+  }
+  /** What the task's next worktree starts from: its own selection, or else its epic's branch. */
+  const chosenTarget = (task: Task, directory?: string) =>
+    nextTarget(task, directory) ?? epicBranch(task);
 
   /** Fixed once work starts: tasks that began in the project folder stay there. */
   function usesWorktree(task: Task): boolean {
@@ -622,10 +647,14 @@ export function createWorkspaces({
     const folder = source ?? projectFolder(task.projectId);
     const checkout = await readCheckout(folder, source === null ? undefined : basename(source));
     let { branch: baseBranch, commit: baseCommit } = checkout;
-    // Prefer an explicit selection. Otherwise replies continue from the last merge target.
+    // Prefer an explicit selection, then the epic's branch. Otherwise replies continue from the
+    // last merge target.
     const merged = latest(task.id, source);
     const selected = nextTarget(task, source === null ? undefined : basename(source));
-    const targetBranch = selected ?? merged?.artifact.baseBranch;
+    const shared = selected ? null : epicBranch(task);
+    // It can be missing here: the directory was added since, or the branch was deleted in Git.
+    if (shared) await ensureBranch(folder, shared, baseCommit);
+    const targetBranch = selected ?? shared ?? merged?.artifact.baseBranch;
     const target = targetBranch && (await branchCommit(folder, targetBranch));
     if (selected && !target) throw new Error(`There is no local branch named ${selected}.`);
     if (target && targetBranch) [baseBranch, baseCommit] = [targetBranch, target];
@@ -869,6 +898,7 @@ export function createWorkspaces({
     if (conflicts.length > 0) return conflicts;
     errors.delete(taskId);
     failedChecks.delete(taskId);
+    keptTargets.delete(taskId);
     const previous =
       eventData(artifact, "workspace.committed", "workspace.moved")["commit"] ??
       workspace.baseCommit;
@@ -1334,7 +1364,7 @@ export function createWorkspaces({
       return {
         directory,
         branch: branchName,
-        targetBranch: (merged ? nextTarget(task, directory ?? undefined) : null) ?? baseBranch,
+        targetBranch: (merged ? chosenTarget(task, directory ?? undefined) : null) ?? baseBranch,
         merged,
         unmerged: !merged && hasSavedChanges(workspace),
       };
@@ -1348,7 +1378,7 @@ export function createWorkspaces({
       branch: project?.artifact.branchName ?? null,
       targetBranch:
         directories.find(({ directory }) => directory === null)?.targetBranch ??
-        (worktree ? nextTarget(task) : null),
+        (worktree ? chosenTarget(task) : null),
       phase:
         active === "preparing" || active === "merging" || active === "checking"
           ? active
@@ -1462,7 +1492,7 @@ export function createWorkspaces({
     const workspace = worktree || directory !== undefined ? find(taskId, directory) : null;
     if (!workspace) {
       if (worktree) {
-        const branch = nextTarget(task);
+        const branch = chosenTarget(task);
         if (branch) return { branch };
       }
       const found = await projectSource(task.projectId);
@@ -1470,7 +1500,7 @@ export function createWorkspaces({
       return worktree ? { branch: found.branch } : found;
     }
     const { branchName, baseBranch, mergedCommit } = workspace.artifact;
-    if (mergedCommit !== null) return { branch: nextTarget(task, directory) ?? baseBranch };
+    if (mergedCommit !== null) return { branch: chosenTarget(task, directory) ?? baseBranch };
     if (!workspace.ready) return { branch: baseBranch };
     const folder = repository(workspace);
     const active = hasActiveRun(taskId);
@@ -1612,17 +1642,25 @@ export function createWorkspaces({
     return { taskId, branch, conflicts };
   }
 
-  function retargetableWorkspace(task: Task, directory?: string): Workspace | null {
+  function retargetableWorkspace(
+    task: Task,
+    directory?: string,
+    duringTurn = false,
+  ): Workspace | null {
     if (!usesWorktree(task))
       throw new ApiError("invalid_input", "This task does not use Git worktrees.");
-    if (hasActiveRun(task.id))
-      throw new ApiError("invalid_input", "Wait for the agent to finish, then try again.");
-    if (operations.has(task.id))
+    if (!duringTurn) assertNoTurn(task.id);
+    if (operations.has(task.id) || placingBranch)
       throw new ApiError("invalid_input", "This task's worktree is busy. Try again shortly.");
     const workspace = find(task.id, directory);
     if (workspace && !workspace.ready)
       throw new ApiError("invalid_input", "This task's worktree is still being prepared.");
     return workspace;
+  }
+
+  function assertNoTurn(taskId: string) {
+    if (hasActiveRun(taskId))
+      throw new ApiError("invalid_input", "Wait for the agent to finish, then try again.");
   }
 
   function saveNextTarget(task: Task, branch: string, directory?: string) {
@@ -1640,7 +1678,8 @@ export function createWorkspaces({
   }
 
   function clearRetargetedCheck(taskId: string) {
-    if (failedChecks.delete(taskId)) errors.delete(taskId);
+    const kept = keptTargets.delete(taskId);
+    if (failedChecks.delete(taskId) || kept) errors.delete(taskId);
   }
 
   function saveRetarget(
@@ -1679,7 +1718,7 @@ export function createWorkspaces({
         const open = workspace?.artifact.mergedCommit === null ? workspace : null;
         const target =
           open?.artifact.baseBranch ??
-          nextTarget(task, directory) ??
+          chosenTarget(task, directory) ??
           workspace?.artifact.baseBranch ??
           (await checkedOutBranch(folder));
         if (target !== from)
@@ -1717,9 +1756,11 @@ export function createWorkspaces({
     branch: string,
     resolveConflicts: boolean,
     directory?: string,
+    /** Allows it while an agent works, as long as none of the worktree's files have to change. */
+    duringTurn = false,
   ) {
     function ready(): Workspace {
-      const workspace = retargetableWorkspace(tasks.get(taskId), directory);
+      const workspace = retargetableWorkspace(tasks.get(taskId), directory, duringTurn);
       if (workspace?.artifact.mergedCommit !== null)
         throw new ApiError("invalid_input", "The task's worktree changed. Try again.");
       return workspace;
@@ -1756,6 +1797,7 @@ export function createWorkspaces({
 
     // The branch lacks commits the task got from its old target, so only the task's own changes
     // go. Merging would otherwise add those commits to the new branch too.
+    assertNoTurn(taskId);
     if (!existsSync(path))
       throw new ApiError(
         "invalid_input",
@@ -1868,6 +1910,252 @@ export function createWorkspaces({
     }
   }
 
+  /**
+   * Sets the branch that an epic's tasks start from and merge into. An epic without one uses the
+   * named branch, or creates it. An epic with one has it renamed in Git, along with everything
+   * here that names it. Null stops using it, which leaves the branch and open worktrees alone.
+   */
+  async function setEpicBranch(epicId: string, branch: string | null): Promise<Epic> {
+    if (stopping) throw new Error("Bottleneck is closing.");
+    if (switching)
+      throw new ApiError("invalid_input", "Another branch is being changed. Try again shortly.");
+    const { branch: previous = null } = liveEpic(epicId);
+    if (branch === previous) return liveEpic(epicId);
+    if (branch === null) return saveEpicBranch(epicId, null);
+    if (branch.startsWith(taskBranchPrefix))
+      throw new ApiError(
+        "invalid_input",
+        `The ${taskBranchPrefix} prefix is reserved for task branches.`,
+      );
+    placingBranch = true;
+    const work = placeEpicBranch(epicId, previous, branch);
+    switching = work.catch(() => {});
+    try {
+      await work;
+    } finally {
+      switching = null;
+      placingBranch = false;
+      onChange();
+    }
+    const epic = liveEpic(epicId);
+    // Renaming keeps every relation as it was, including tasks the user pointed elsewhere.
+    if (previous === null)
+      for (const task of tasks.list({ projectId: epic.projectId }))
+        if (task.epicId === epicId) followEpic(task.id);
+    return epic;
+  }
+
+  function liveEpic(id: string): Epic {
+    const epic = epics.get(id);
+    if (!epic) throw new ApiError("not_found", "Epic not found");
+    return epic;
+  }
+  function saveEpicBranch(id: string, branch: string | null): Epic {
+    const epic = liveEpic(id);
+    epic.updatedAt = Math.max(now(), epic.updatedAt + 1);
+    if (branch === null) delete epic.branch;
+    else epic.branch = branch;
+    return epics.save(epic);
+  }
+
+  /** Creates or renames an epic's branch in each of its project's repositories, or in none. */
+  async function placeEpicBranch(epicId: string, previous: string | null, branch: string) {
+    const { projectId } = liveEpic(epicId);
+    if (!(await checkoutTop(projectFolder(projectId))))
+      throw new ApiError(
+        "invalid_input",
+        "This project's folder is not a Git repository, so its epics can't have a branch.",
+      );
+    /** One folder in each repository, by the Git data that identifies it. */
+    const repositories = await projectRepositories(projectId);
+    const renamed = [epicId];
+    if (previous !== null)
+      for (const other of epics.list()) {
+        if (other.id === epicId || other.branch !== previous) continue;
+        // A project whose folder is gone can't be sharing the branch.
+        const found = await projectRepositories(other.projectId).catch(
+          () => new Map<string, string>(),
+        );
+        if (![...found.keys()].some((key) => repositories.has(key))) continue;
+        renamed.push(other.id);
+        for (const [key, folder] of found) repositories.set(key, folder);
+      }
+
+    // Setups, merges, and moves already under way hold on to the branch they started with.
+    for (const task of previous === null ? [] : tasks.list()) {
+      const kind = operations.get(task.id)?.kind;
+      if (!kind || kind === "saving" || kind === "cleaning") continue;
+      if (
+        (task.epicId && renamed.includes(task.epicId)) ||
+        unlanded(task.id).some(({ artifact }) => artifact.baseBranch === previous)
+      )
+        throw new ApiError(
+          "invalid_input",
+          `“${task.title}” is setting up or merging its worktree. Wait for it to finish, then try again.`,
+        );
+    }
+
+    const steps: { folder: string; exists: boolean; commit: string | null }[] = [];
+    for (const folder of repositories.values()) {
+      const current = previous === null ? null : await branchCommit(folder, previous);
+      const exists = (await branchCommit(folder, branch)) !== null;
+      if (current && exists)
+        throw new ApiError(
+          "invalid_input",
+          `${basename(folder)} already has a branch named ${branch}. Choose another name.`,
+        );
+      const commit =
+        current || exists ? null : (await readCheckout(folder, basename(folder))).commit;
+      steps.push({ folder, exists, commit });
+    }
+    const undo: (() => Promise<void>)[] = [];
+    try {
+      for (const { folder, exists, commit } of steps) {
+        if (exists) continue;
+        if (commit !== null) {
+          const drop = await ensureBranch(folder, branch, commit);
+          if (drop) undo.push(drop);
+        } else {
+          await renameBranch(folder, previous!, branch);
+          undo.push(() => renameBranch(folder, branch, previous!));
+        }
+      }
+      const relations =
+        previous === null ? [] : await branchRelations(previous, branch, repositories);
+      transaction(db, () => {
+        for (const id of renamed) saveEpicBranch(id, branch);
+        for (const update of relations) update();
+      });
+    } catch (error) {
+      for (const revert of undo.reverse()) await revert().catch(report);
+      throw error;
+    }
+  }
+
+  async function projectRepositories(projectId: string): Promise<Map<string, string>> {
+    const found = new Map<string, string>();
+    for (const folder of [projectFolder(projectId), ...(await survey(projectId, [])).sources])
+      found.set(await sharedGitDir(folder), folder);
+    return found;
+  }
+
+  /** Updates for every worktree and saved selection that names a renamed branch, to run at once. */
+  async function branchRelations(
+    previous: string,
+    branch: string,
+    repositories: ReadonlyMap<string, string>,
+  ): Promise<(() => void)[]> {
+    const isRenamed = async (folder: string | undefined) =>
+      folder !== undefined &&
+      (await checkoutTop(folder).catch(() => null)) !== null &&
+      repositories.has(await sharedGitDir(folder));
+    const updates: (() => void)[] = [];
+    // Merged worktrees too, because a reply continues from where the last merge went.
+    const rows = db
+      .prepare(`${worktreeRows} AND json_extract(a.data, '$.baseBranch') = ?`)
+      .all(deviceId, previous);
+    const reread = db.prepare("SELECT * FROM artifacts WHERE id = ? AND deleted_at IS NULL");
+    for (const row of rows) {
+      const { artifact, source, projectId } = workspaceFrom(row);
+      if (!(await isRenamed(source ?? projects.getLocal(projectId, deviceId)?.repoPath))) continue;
+      updates.push(() => {
+        const saved = reread.get(artifact.id);
+        if (!saved) return;
+        saveArtifact({ ...artifactFrom(saved), baseBranch: branch });
+        if (artifact.mergedCommit === null)
+          record(
+            artifact.taskId,
+            "workspace.target_renamed",
+            `Renamed the branch to merge into${artifact.directory === undefined ? "" : ` in ${artifact.directory}`} from ${previous} to ${branch}`,
+          );
+      });
+    }
+    const selections = db
+      .prepare(
+        `SELECT project_id, key FROM settings WHERE scope = 'project' AND deleted_at IS NULL
+         AND key LIKE 'tasks.%.worktreeTarget%' AND value = ?`,
+      )
+      .all(JSON.stringify(previous));
+    for (const row of selections) {
+      const [projectId, key] = [String(row["project_id"]), String(row["key"])];
+      const local = projects.getLocal(projectId, deviceId);
+      const directory = key.split(".worktreeTarget.")[1];
+      const folder =
+        directory === undefined
+          ? local?.repoPath
+          : local?.extraDirectoryPaths.find((path) => basename(path) === directory);
+      if (await isRenamed(folder))
+        updates.push(() => settings.update({ scope: "project", projectId, key, value: branch }));
+    }
+    return updates;
+  }
+
+  /**
+   * Points a task that joined an epic, or whose epic got a branch, at that branch. Its open
+   * worktrees move once any setup or merge ends. One that can't move keeps its target, and says so.
+   */
+  function followEpic(taskId: string): void {
+    const task = tasks.get(taskId);
+    if (epicBranch(task) === null) return;
+    // Selections from before would otherwise win over the epic's branch.
+    const chosen = nextTargetKey(task).key;
+    const selections = db
+      .prepare(
+        `SELECT key FROM settings WHERE scope = 'project' AND project_id = ? AND deleted_at IS NULL
+         AND value != 'null' AND (key = ? OR substr(key, 1, ?) = ?)`,
+      )
+      .all(task.projectId, chosen, chosen.length + 1, `${chosen}.`);
+    transaction(db, () => {
+      for (const { key } of selections)
+        settings.update({
+          scope: "project",
+          projectId: task.projectId,
+          key: String(key),
+          value: null,
+        });
+    });
+    if (unlanded(taskId).length === 0 && !operations.has(taskId)) return;
+    const work = moveToEpicBranch(taskId)
+      .catch(report)
+      .finally(() => {
+        following.delete(work);
+        onChange();
+      });
+    following.add(work);
+  }
+
+  async function moveToEpicBranch(taskId: string): Promise<void> {
+    const idle = async () => {
+      while (!stopping) {
+        const current = operations.get(taskId)?.done ?? switching;
+        if (!current) return;
+        await current;
+      }
+    };
+    await idle();
+    for (const workspace of unlanded(taskId)) {
+      const { directory, baseBranch } = workspace.artifact;
+      await idle();
+      if (stopping) return;
+      // Read again, because the epic or its branch can have changed during the wait.
+      const branch = epicBranch(tasks.get(taskId));
+      if (branch === null || branch === baseBranch) continue;
+      try {
+        const folder = originalFolder(workspace);
+        // Its repository can lack the branch, as when a worktree is made.
+        if (!(await branchCommit(folder, branch)))
+          await ensureBranch(folder, branch, (await readCheckout(folder)).commit);
+        await retarget(taskId, branch, false, directory, true);
+      } catch (error) {
+        if (stopping) return;
+        const message = `This task still merges${directory === undefined ? "" : ` ${directory}`} into ${baseBranch} instead of its epic’s branch, ${branch}. ${messageOf(error)}`;
+        errors.set(taskId, message);
+        keptTargets.add(taskId);
+        record(taskId, "workspace.target_kept", message);
+      }
+    }
+  }
+
   /** What to call the task's merge: the user's own words, then its agent's, then its prompt's. */
   function suggestedMessage(task: Task): string {
     const edited = editedMessages.get(task.id);
@@ -1922,7 +2210,7 @@ export function createWorkspaces({
       throw new ApiError("invalid_input", "This task has no finished changes to merge.");
     if (hasActiveRun(taskId) || pendingReplies(db, taskId).length > 0)
       throw new ApiError("invalid_input", "Wait for the agent to finish before merging.");
-    if (operations.has(taskId))
+    if (operations.has(taskId) || placingBranch)
       throw new ApiError("invalid_input", "This task's worktree is busy. Try again shortly.");
     const parts = open.map((workspace): MergePart => {
       const { id, directory, baseBranch } = workspace.artifact;
@@ -2025,9 +2313,11 @@ export function createWorkspaces({
     branchConflicts,
     setBranch,
     createBranch,
+    setEpicBranch,
+    followEpic,
     /** Whether a worktree operation is running, so no agent may start. */
     busy: (taskId: string) => operations.has(taskId) || switching !== null,
-    isIdle: () => operations.size === 0 && switching === null,
+    isIdle: () => operations.size === 0 && switching === null && following.size === 0,
     /** The names of the extra directories that have their own worktree in this task. */
     directories: (taskId: string): string[] =>
       worktrees(taskId).flatMap(({ artifact: { directory } }) => directory ?? []),
@@ -2227,6 +2517,7 @@ export function createWorkspaces({
       for (const operation of operations.values()) operation.controller.abort();
       await Promise.all([...operations.values()].map((operation) => operation.done));
       await switching;
+      await Promise.all(following);
     },
   };
 }

@@ -63,6 +63,7 @@ const board: BoardState = {
   archiveTask: vi.fn(async () => task),
   createEpic: vi.fn(),
   updateEpic: vi.fn(),
+  setEpicBranch: vi.fn(),
   addEpicTask: vi.fn(async () => task),
   setTaskEpic: vi.fn(async () => task),
   createProject: vi.fn(async () => project),

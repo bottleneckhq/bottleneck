@@ -34,6 +34,8 @@ export const epicSchema = syncableObject({
   projectId: uuidV7Schema,
   title: z.string().min(1),
   body: z.string(),
+  /** The local Git branch its tasks start from and merge into. Absent, they use their own. */
+  branch: z.exactOptional(z.string().min(1)),
 });
 
 export type Epic = z.infer<typeof epicSchema>;

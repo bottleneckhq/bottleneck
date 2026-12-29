@@ -368,6 +368,14 @@ export function useBoard(publishToast: PublishToast) {
       (await mutate(() => api.call("epics.create", input), acceptEpic)).epic,
     updateEpic: async (input: z.input<Operations["epics.update"]["input"]>) =>
       (await mutate(() => api.call("epics.update", input), acceptEpic)).epic,
+    /** Sets, renames, or with null stops using the branch an epic's tasks share. */
+    setEpicBranch: async (id: string, branch: string | null) =>
+      (
+        await mutate(
+          async () => ({ epic: await window.bottleneck.setEpicBranch({ id, branch }) }),
+          acceptEpic,
+        )
+      ).epic,
     addEpicTask: async (input: z.input<Operations["epics.addTask"]["input"]>) =>
       (await mutate(() => api.call("epics.addTask", input), acceptTask)).task,
     /** Moves a task into an epic, or out of its epic when `epicId` is null. */

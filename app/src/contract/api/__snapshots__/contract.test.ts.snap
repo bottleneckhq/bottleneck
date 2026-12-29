@@ -3078,6 +3078,10 @@ exports[`operation contracts are stable 1`] = `
               "body": {
                 "type": "string",
               },
+              "branch": {
+                "minLength": 1,
+                "type": "string",
+              },
               "createdAt": {
                 "maximum": 9007199254740991,
                 "minimum": 0,
@@ -3161,6 +3165,10 @@ exports[`operation contracts are stable 1`] = `
               "additionalProperties": {},
               "properties": {
                 "body": {
+                  "type": "string",
+                },
+                "branch": {
+                  "minLength": 1,
                   "type": "string",
                 },
                 "createdAt": {
@@ -3478,6 +3486,10 @@ exports[`operation contracts are stable 1`] = `
             "additionalProperties": {},
             "properties": {
               "body": {
+                "type": "string",
+              },
+              "branch": {
+                "minLength": 1,
                 "type": "string",
               },
               "createdAt": {

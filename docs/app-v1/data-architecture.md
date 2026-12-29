@@ -33,7 +33,7 @@ ID was typed in a terminal during that turn, and is never sent again as a reply.
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Projects              | Syncable identity/name/default branch; project IDs are required on tasks; General has a fixed ID                                                                                     |
 | Tasks                 | Syncable intent (`title`, `body`), status/reason, assigned provider/model/effort preferences, and a list of `tags`                                                                   |
-| Epics                 | Syncable title and notes (`body`) for a collection of tasks in one project; each task names its epic in `epicId`                                                                     |
+| Epics                 | Syncable title and notes (`body`) for a collection of tasks in one project; each task names its epic in `epicId`. An optional `branch` in `extra` names the Git branch they share    |
 | Runs                  | Syncable attempts with provider, model preference, effort budget shape, session ID, timing, usage, and exit reason                                                                   |
 | Events                | Syncable timeline: task changes, user/agent messages, commands, errors, and run markers                                                                                              |
 | Artifacts             | Contract and SQL table for branch/worktree/diff/attachment metadata; image attachments and [task worktrees](worktrees.md) implemented                                                |

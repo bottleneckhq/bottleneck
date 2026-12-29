@@ -31,6 +31,7 @@ started in the folder.
 
 1. **Prepare.** When a queued task gets a slot, Bottleneck creates
    `bottleneck/<title>-<id>` from the branch the project folder has checked out,
+   or from [its epic's branch](epics.md#a-branch-for-the-epic) if it has one,
    copies the listed ignored files, and runs the setup command. The task holds
    its slot and stays Queued. Uncommitted changes in the project folder are not
    included, and activity says so. If setup fails, the worktree is removed and
@@ -231,7 +232,7 @@ task branches, and any uncommitted or unmerged work. This also applies to the
 existing `tasks.delete` operation.
 
 A reply to a merged task creates a new worktree in the same folder from the
-selected target, which defaults to the previous merge target. Merging again
+selected target, which defaults to its epic's branch, or else the previous merge target. Merging again
 adds another commit.
 Bottleneck has no undo for a merge; use `git revert` to drop one.
 

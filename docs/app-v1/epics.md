@@ -24,7 +24,8 @@ Write `- [ ]` items in the notes to get checkboxes; checking one on the page sav
 Under **Add tasks**, draft new tasks in the epic, or
 use **Search existing tasks** to find tasks by title or prompt, best match first. Suggestions are
 limited to tasks in that project that have no epic. Removing a task from an epic
-keeps the task. Epic tasks are ordinary tasks: they run, branch, and merge like any other.
+keeps the task. Epic tasks are ordinary tasks: they run and merge like any other, unless the
+epic has [a branch](#a-branch-for-the-epic).
 General has no
 epics, and epics cannot be deleted yet.
 
@@ -32,10 +33,41 @@ The epic's page copies a `bottleneck-epic#<uuid>` reference. Paste it into a pro
 or epic's notes to link to the epic, or pass it to `bottleneck epics` to read the epic and
 its tasks from the terminal. Right-click an epic in a project's list to copy the ID alone.
 
+## A branch for the epic
+
+**Set branch** on the epic's page gives its tasks one branch to start from and merge into,
+instead of the branch the project folder has checked out. Type the name of a local branch to
+use it, or a new name to create one from the branch the project folder has checked out.
+Nothing is checked out or pushed. Each of the project's
+[extra directories](worktrees.md#extra-directories) in Git gets the branch too.
+
+- Tasks in the epic use worktrees, even if the project's default is off. One with **Use
+  worktree** turned off, or that already started in the project folder, stays there.
+- Tasks already in the epic, and ones added later, move to the branch, including while their
+  agent works. A task that is being set up or merged moves afterwards.
+- Moving never starts an agent turn. If a task's changes conflict with the branch, or its
+  files would have to change while its agent works, it keeps its target. Task detail and its
+  activity say why, and you can [pick the branch](worktrees.md#moving-to-another-branch) there.
+- You can still pick another target for one task in task detail. That selection lasts for its
+  next worktree, as usual; later ones start from the epic's branch again.
+- If the branch was deleted in Git, the next task creates it again.
+
+**Rename** renames the branch in Git, in every folder that has it checked out. Open tasks,
+merged tasks that may continue, saved selections, and other epics that use the branch follow.
+Tasks you pointed elsewhere stay there. The rename changes nothing if the name is taken in any
+of the directories, or while a task that uses the branch is being set up or merged. If you
+already renamed the branch yourself, entering its new name here updates the rest.
+A branch on a remote is not renamed.
+
+**Stop using** keeps the branch in Git. Open worktrees still merge into it, and tasks that
+start later use the project's branch. Taking a task out of the epic does the same for that task.
+Bottleneck does not merge the epic's branch into another one; use Git when the epic is finished.
+
 ## Storage
 
 Epics have their own `epics` table and `Epic` type. An epic has a project, a title, and its
-notes in `body`. It has no status, agent, runs, or timeline. Its tasks carry `epicId` in
+notes in `body`. An optional `branch`, kept in `extra`, names its Git branch. The app sets it
+over desktop-only IPC, so mods can read it but not create or rename branches. It has no status, agent, runs, or timeline. Its tasks carry `epicId` in
 `extra`. Up to migration 8, an epic was a task record marked with `epic`. Migration 9 moves
 those to the table with the same IDs, and drops their timeline events. Upgrade the desktop
 app and CLI together. The CLI labels epic tasks and reads epics, and leaves editing them to the app.

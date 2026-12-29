@@ -103,18 +103,22 @@ export function Composer({
     permissionModes(permissionProvider),
     [permissionMode],
   );
+  const epicsShown = draft.projectId !== "" && draft.projectId !== GENERAL_PROJECT_ID;
+  const epic = epicsShown && draft.epic?.projectId === draft.projectId ? draft.epic : undefined;
+  /** The epic's tasks use worktrees from its branch, whatever the project's default. */
+  const epicBranch = epic?.id && board.epics.find(({ id }) => id === epic.id)?.branch;
   const worktreeDefault = useWorktreeDefault(draft.projectId);
   const worktreeChoice =
     draft.worktree?.projectId === draft.projectId ? draft.worktree.enabled : undefined;
-  const worktreeEnabled = worktreeChoice ?? worktreeDefault?.enabled ?? false;
+  const worktreeEnabled =
+    worktreeChoice ?? (Boolean(epicBranch) || (worktreeDefault?.enabled ?? false));
   const worktreeCommand = toggleWorktreeCommand(worktreeEnabled);
   // Outside Git, a project that defaults to worktrees can still turn them off for one task.
   const worktreeShown =
     worktreeDefault !== null && (worktreeDefault.git || worktreeDefault.enabled || worktreeEnabled);
   const worktreeToggles = worktreeShown && (worktreeDefault.git || worktreeEnabled);
-  const epicsShown = draft.projectId !== "" && draft.projectId !== GENERAL_PROJECT_ID;
-  const epic = epicsShown && draft.epic?.projectId === draft.projectId ? draft.epic : undefined;
-  const branch = useProjectBranch(draft.projectId);
+  const projectBranch = useProjectBranch(draft.projectId);
+  const branch = (worktreeEnabled && epicBranch) || projectBranch;
   function chooseMode(mode: string) {
     // A mode belongs to the agent shown, but choosing one leaves the agent unassigned.
     changeDraft({
@@ -420,7 +424,7 @@ export function Composer({
                 className={styles.composerBranch}
                 title={
                   worktreeEnabled
-                    ? `The worktree branches from ${branch} and merges back into it.`
+                    ? `The worktree branches from ${branch}${branch === epicBranch ? ", the epic's branch," : ""} and merges back into it.`
                     : `This task works on ${branch} in the project folder.`
                 }
               >

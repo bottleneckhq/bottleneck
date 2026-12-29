@@ -102,7 +102,12 @@ export function createHandlers({
           "epics.create": epics.create,
           "epics.update": epics.update,
           "epics.addTask": epics.addTask,
-          "epics.setTask": epics.setTask,
+          "epics.setTask": (input: Parameters<EpicsService["setTask"]>[0]) => {
+            const { epicId } = tasks.get(input.taskId);
+            const result = epics.setTask(input);
+            if (input.epicId && input.epicId !== epicId) workspaces?.followEpic(input.taskId);
+            return result;
+          },
         }
       : {}),
     ...(conversations

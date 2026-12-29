@@ -39,7 +39,7 @@ const layout = {
     done: id,
   },
 };
-const epic = { ...record, projectId: id, title: "Epic", body: "Goal" };
+const epic = { ...record, projectId: id, title: "Epic", body: "Goal", branch: "epic/goal" };
 const run = {
   ...record,
   taskId: id,

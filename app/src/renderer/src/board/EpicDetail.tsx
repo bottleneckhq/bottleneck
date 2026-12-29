@@ -5,6 +5,7 @@ import styles from "../App.module.css";
 import { CopyReferenceButton } from "./CopyReferenceButton";
 import { emptyEpicFields, EpicFields } from "./EpicFields";
 import { EpicTaskPicker } from "./EpicTaskPicker";
+import { EpicBranch } from "./EpicBranch";
 import { CloseIcon } from "./icons";
 import { Markdown } from "./Markdown";
 import { StatusCounts } from "./StatusCounts";
@@ -35,6 +36,7 @@ export function EpicDetail({
   // Each is null while it isn't being edited.
   const [title, setTitle] = useState<string | null>(null);
   const [notes, setNotes] = useState<string | null>(null);
+  const [branch, setBranch] = useState<string | null>(null);
   const [draft, setDraft] = useState(emptyEpicFields);
   const [error, setError] = useState("");
   const members = useMemo(
@@ -49,6 +51,7 @@ export function EpicDetail({
   const dirty =
     (title !== null && title.trim() !== "" && title.trim() !== epic.title) ||
     (notes !== null && notes !== epic.body) ||
+    (branch !== null && branch.trim() !== (epic.branch ?? "")) ||
     Boolean(draft.title || draft.body);
   useEffect(() => {
     onDirtyChange(dirty);
@@ -163,6 +166,18 @@ export function EpicDetail({
               </form>
             )}
           </section>
+
+          <EpicBranch
+            saved={epic.branch}
+            value={branch}
+            busy={board.busy}
+            onChange={setBranch}
+            onSave={(next) =>
+              board.setEpicBranch(epic.id, next).then(() => {
+                setBranch(null);
+              })
+            }
+          />
 
           <section className={styles.projectRecent} aria-label="Tasks">
             <div className={styles.projectSectionHeading}>

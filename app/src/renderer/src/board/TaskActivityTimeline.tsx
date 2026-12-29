@@ -374,6 +374,7 @@ function eventStyle(kind: string): string | undefined {
     kind === "agent.error" ||
     kind === "run.start_failed" ||
     kind === "workspace.merge_failed" ||
+    kind === "workspace.target_kept" ||
     kind === "workspace.save_failed"
   )
     return detail.failure;

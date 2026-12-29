@@ -131,6 +131,9 @@ and stay input-only. General cannot be edited.
 record, not a task: `tasks.list` never returns one, and `tasks.*` operations reject its ID.
 `epics.create` and `epics.update` return the epic. `epics.addTask` and `epics.setTask` return
 the task, whose `epicId` names its epic. A task's epic must be in the same project.
+An epic's optional `branch` is the local Git branch its tasks start from and merge into. It is
+read-only here: only the app's own window can set or rename it. `epics.setTask` moves the
+task's open worktrees to that branch in the background, when they can move without conflicts.
 
 `settings.get` and `settings.update` identify a setting by `scope`, `projectId`,
 and `key`. App scope requires `projectId: null`; project scope requires a live

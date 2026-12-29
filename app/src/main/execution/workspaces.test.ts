@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { DiffComparison } from "#api";
-import { BOARD_COLUMN_IDS, uuidv7, type BoardLayout, type Task } from "#schema";
+import { BOARD_COLUMN_IDS, uuidv7, type BoardLayout, type Epic, type Task } from "#schema";
 import { afterAll, expect, test as base, vi } from "vitest";
 
 import { resolveColumn, standardLayout } from "../../shared/board-layout.js";
@@ -29,6 +29,7 @@ import { createEventsRepository } from "../repositories/events.js";
 import { createProjectsRepository } from "../repositories/projects.js";
 import { createRunsRepository } from "../repositories/runs.js";
 import { createBoardService } from "../services/board.js";
+import { createEpicsService } from "../services/epics.js";
 import { createSettingsService } from "../services/settings.js";
 import { createTaskRepliesService } from "../services/task-replies.js";
 import { createTasksService } from "../services/tasks.js";
@@ -159,6 +160,7 @@ function start(
     },
   };
   const store = createExecutionStore(db, deviceId, tasks, settings);
+  const epics = createEpicsService(db, deviceId, tasks);
   const workspaces = createWorkspaces({
     db,
     deviceId,
@@ -181,6 +183,7 @@ function start(
     replies,
     workspaces,
     board: createBoardService(db, deviceId, settings, tasks, replies),
+    epics,
     confirmMerge,
     onTasksChanged: dispatcher.tick,
   });
@@ -212,6 +215,18 @@ function start(
       dispatcher.tick();
       return task;
     },
+    epic: (projectId: string, title = "Checkout") =>
+      epics.create({ projectId, title, body: "" }).epic,
+    join: (task: Task, epicId: string | null) =>
+      handlers["epics.setTask"]!({ taskId: task.id, epicId }),
+    /** Queues a new task that is already in an epic. */
+    queueIn(epic: Epic, title = "Fix the login") {
+      const { task } = epics.addTask({ id: epic.id, title, body: "" });
+      tasks.update({ id: task.id, status: "queued" });
+      dispatcher.tick();
+      return task;
+    },
+    target: (task: Task) => workspaces.state(task.id).targetBranch,
     async session(count: number) {
       await wait(() => expect(sessions).toHaveLength(count));
       return sessions[count - 1]!;
@@ -2311,4 +2326,178 @@ test("changing the branch without a worktree switches the project folder safely"
   f.dispatcher.tick();
   await f.session(2);
   await f.finish(next);
+});
+
+test("an epic's tasks start from its branch and merge into it", async () => {
+  const f = setup({ config: { enabled: false } });
+  const epic = f.epic(f.projectId);
+  expect(await f.workspaces.setEpicBranch(epic.id, "epic/checkout")).toMatchObject({
+    branch: "epic/checkout",
+  });
+  expect(git(f.repo, "branch", "--show-current")).toBe("develop");
+
+  // The project's own tasks don't use worktrees, but these must.
+  const first = f.queueIn(epic, "First");
+  expect(f.workspaces.state(first.id)).toMatchObject({
+    worktree: true,
+    targetBranch: "epic/checkout",
+  });
+  writeFileSync(join((await f.session(1)).request.cwd, "first.txt"), "1\n");
+  await f.finish(first);
+  await f.handlers["tasks.merge"]!({ id: first.id });
+  await f.landed(first.id);
+  expect(log(f.repo, "epic/checkout")).toEqual(["First", "Initial"]);
+  expect(log(f.repo)).toEqual(["Initial"]);
+
+  const second = f.queueIn(epic, "Second");
+  const { cwd } = (await f.session(2)).request;
+  expect(existsSync(join(cwd, "first.txt"))).toBe(true);
+  await f.finish(second);
+
+  // Without the branch, tasks follow the project again, and Git keeps it.
+  expect(await f.workspaces.setEpicBranch(epic.id, null)).not.toHaveProperty("branch");
+  const third = f.tasks.create({ projectId: f.projectId, title: "Third", body: "" });
+  await f.join(third, epic.id);
+  expect(f.workspaces.state(third.id)).toMatchObject({ worktree: false, targetBranch: null });
+  expect(f.target(second)).toBe("epic/checkout");
+  expect(log(f.repo, "epic/checkout")).toHaveLength(2);
+});
+
+test("giving an epic a branch moves the tasks already in it, even while an agent works", async () => {
+  const f = setup();
+  git(f.repo, "branch", "release");
+  const epic = f.epic(f.projectId);
+  const saved = f.queueIn(epic, "Saved");
+  writeFileSync(join((await f.session(1)).request.cwd, "saved.txt"), "1\n");
+  await f.finish(saved);
+  const running = f.queueIn(epic, "Running");
+  const { cwd } = (await f.session(2)).request;
+  const waiting = f.tasks.create({ projectId: f.projectId, title: "Waiting", body: "" });
+  await f.join(waiting, epic.id);
+  await f.workspaces.setBranch(waiting.id, "release");
+  const outside = f.queue(f.projectId, "Outside");
+  await f.session(3);
+  await f.finish(outside);
+
+  await f.workspaces.setEpicBranch(epic.id, "epic/checkout");
+  await wait(() => {
+    for (const task of [saved, running, waiting]) expect(f.target(task)).toBe("epic/checkout");
+  });
+  expect(f.target(outside)).toBe("develop");
+
+  await f.join(outside, epic.id);
+  await wait(() => expect(f.target(outside)).toBe("epic/checkout"));
+
+  writeFileSync(join(cwd, "running.txt"), "1\n");
+  f.sessions[1]!.finish();
+  await wait(() => expect(f.tasks.get(running.id).status).toBe("pending_approval"));
+  for (const task of [saved, running]) {
+    await f.handlers["tasks.merge"]!({ id: task.id });
+    await f.landed(task.id);
+  }
+  expect(log(f.repo, "epic/checkout")).toEqual(["Running", "Saved", "Initial"]);
+  expect(log(f.repo)).toEqual(["Initial"]);
+});
+
+test("a task whose changes conflict with its epic's branch keeps its target and says so", async () => {
+  const f = setup();
+  git(f.repo, "switch", "--quiet", "-c", "epic/checkout");
+  writeFileSync(join(f.repo, "a.txt"), "epic\n");
+  git(f.repo, "commit", "--quiet", "-am", "Epic");
+  git(f.repo, "switch", "--quiet", "develop");
+  writeFileSync(join(f.repo, "b.txt"), "develop\n");
+  git(f.repo, "add", ".");
+  git(f.repo, "commit", "--quiet", "-m", "Develop");
+  const epic = f.epic(f.projectId);
+  const task = f.queueIn(epic);
+  writeFileSync(join((await f.session(1)).request.cwd, "a.txt"), "task\n");
+  await f.finish(task);
+
+  // An existing branch is used as it is.
+  await f.workspaces.setEpicBranch(epic.id, "epic/checkout");
+  expect(log(f.repo, "epic/checkout")).toEqual(["Epic", "Initial"]);
+  await wait(() => expect(f.events(task.id, "workspace.target_kept")).toHaveLength(1));
+  expect(f.workspaces.state(task.id)).toMatchObject({
+    targetBranch: "develop",
+    error: expect.stringMatching(
+      /still merges into develop.*conflicts in 1 file: a\.txt/,
+    ) as string,
+  });
+  // The user can still move it, and that settles the problem.
+  await f.workspaces.setBranch(task.id, "epic/checkout", { resolveConflicts: true });
+  expect(f.target(task)).toBe("epic/checkout");
+});
+
+test("renaming an epic's branch carries every task and epic that uses it", async () => {
+  const f = setup();
+  const [epic, sibling] = [f.epic(f.projectId), f.epic(f.projectId, "Sibling")];
+  await f.workspaces.setEpicBranch(epic.id, "epic/old");
+  await f.workspaces.setEpicBranch(sibling.id, "epic/old");
+  const merged = f.queueIn(epic, "Merged");
+  writeFileSync(join((await f.session(1)).request.cwd, "merged.txt"), "1\n");
+  await f.finish(merged);
+  await f.handlers["tasks.merge"]!({ id: merged.id });
+  await f.landed(merged.id);
+  const open = f.queueIn(epic, "Open");
+  writeFileSync(join((await f.session(2)).request.cwd, "open.txt"), "1\n");
+  await f.finish(open);
+  const chosen = f.tasks.create({ projectId: f.projectId, title: "Chosen", body: "" });
+  await f.workspaces.setBranch(chosen.id, "epic/old");
+  const elsewhere = f.queueIn(epic, "Elsewhere");
+  await f.session(3);
+  await f.finish(elsewhere);
+  await f.workspaces.setBranch(elsewhere.id, "develop");
+  git(f.repo, "switch", "--quiet", "epic/old");
+  const tip = git(f.repo, "rev-parse", "HEAD");
+
+  await expect(f.workspaces.setEpicBranch(epic.id, "develop")).rejects.toThrow(
+    /already has a branch named develop/,
+  );
+  await expect(f.workspaces.setEpicBranch(epic.id, "bad..name")).rejects.toThrow(/not a valid/);
+  await expect(f.workspaces.setEpicBranch(epic.id, "bottleneck/x")).rejects.toThrow(/reserved/);
+  expect(git(f.repo, "rev-parse", "epic/old")).toBe(tip);
+
+  await f.workspaces.setEpicBranch(epic.id, "epic/new");
+  expect(git(f.repo, "branch", "--list", "epic/*", "--format=%(refname:short)")).toBe("epic/new");
+  expect(git(f.repo, "branch", "--show-current")).toBe("epic/new");
+  expect(git(f.repo, "rev-parse", "epic/new")).toBe(tip);
+  const { epics } = (await f.handlers["epics.list"]!({})) as { epics: Epic[] };
+  expect(epics.map(({ branch }) => branch)).toEqual(["epic/new", "epic/new"]);
+  for (const task of [merged, open, chosen]) expect(f.target(task)).toBe("epic/new");
+  expect(f.target(elsewhere)).toBe("develop");
+
+  await f.handlers["tasks.merge"]!({ id: open.id });
+  await f.landed(open.id);
+  expect(log(f.repo, "epic/new")).toEqual(["Open", "Merged", "Initial"]);
+});
+
+test("an epic's branch covers extra directories, and one refusal renames none", async () => {
+  const f = setup();
+  const api = addDirectory(f, "api");
+  const epic = f.epic(f.projectId);
+  await f.workspaces.setEpicBranch(epic.id, "epic/old");
+  const task = f.queueIn(epic);
+  const { cwd } = (await f.session(1)).request;
+  writeFileSync(join(cwd, "..", "api", "new.txt"), "1\n");
+  await f.finish(task);
+
+  git(api, "branch", "epic/taken");
+  await expect(f.workspaces.setEpicBranch(epic.id, "epic/taken")).rejects.toThrow(/^api already/);
+  expect(git(f.repo, "branch", "--list", "epic/*", "--format=%(refname:short)")).toBe("epic/old");
+
+  await f.workspaces.setEpicBranch(epic.id, "epic/new");
+  expect(f.workspaces.state(task.id).directories.map((entry) => entry.targetBranch)).toEqual([
+    "epic/new",
+    "epic/new",
+  ]);
+  await f.handlers["tasks.merge"]!({ id: task.id });
+  await f.landed(task.id);
+  expect(log(api, "epic/new")).toEqual(["Fix the login", "Initial"]);
+  expect(log(api)).toEqual(["Initial"]);
+});
+
+test("a folder outside Git can't give an epic a branch", async () => {
+  const f = setup({ repo: false });
+  const epic = f.epic(f.projectId);
+  await expect(f.workspaces.setEpicBranch(epic.id, "epic/x")).rejects.toThrow(/not a Git repo/);
 });

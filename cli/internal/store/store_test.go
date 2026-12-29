@@ -231,8 +231,8 @@ func TestEpicsAreSeparateFromTasks(t *testing.T) {
 		t.Fatal(err)
 	}
 	epic := NewID()
-	if _, err := s.db.Exec(`INSERT INTO epics (id, project_id, title, body, created_at, updated_at, device_id)
-		VALUES (?, ?, 'Epic', 'Goal', 1, 1, ?)`, epic, project.ID, s.DeviceID); err != nil {
+	if _, err := s.db.Exec(`INSERT INTO epics (id, project_id, title, body, created_at, updated_at, device_id, extra)
+		VALUES (?, ?, 'Epic', 'Goal', 1, 1, ?, '{"branch":"epic/checkout"}')`, epic, project.ID, s.DeviceID); err != nil {
 		t.Fatal(err)
 	}
 	child, err := s.CreateTask(project.ID, "Child", "Work", "", "", "")
@@ -246,7 +246,7 @@ func TestEpicsAreSeparateFromTasks(t *testing.T) {
 		t.Fatal(err)
 	}
 	found, err := s.Epic(epic)
-	if err != nil || found == nil || *found != (Epic{epic, project.Name, "Epic", "Goal"}) {
+	if err != nil || found == nil || *found != (Epic{epic, project.Name, "Epic", "Goal", "epic/checkout"}) {
 		t.Fatalf("epic: %v, %v", found, err)
 	}
 	if missing, err := s.Epic(child.ID); err != nil || missing != nil {
