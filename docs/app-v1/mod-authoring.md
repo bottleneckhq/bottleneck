@@ -92,6 +92,12 @@ directory's folder name, or null for the project folder. `branch` and
 `tasks.branches`, `tasks.branchConflicts`, or `tasks.setBranch` to use that
 worktree. Leave it out for the project folder.
 
+Without a task, `projects.directories` lists a project's repositories. Pass a `directory`
+from it to `projects.diff`, `projects.diffFile`, `projects.diffOptions`, or `terminal.open`.
+It is the folder's name, with parent folders such as `work/api` when two extra directories
+have the same one. Leave it out when it is null. Folders outside Git, and ones in a checkout
+already listed, are left out.
+
 `tasks.changes` returns `taskId`, `branch`, `additions`, `deletions`,
 `conflicts`, and `directories`. The first fields describe the project folder, and
 `directories` has `{ directory, branch, additions, deletions, conflicts }` for
@@ -265,7 +271,7 @@ they send clear in the UI.
 
 | SDK method | Result |
 | --- | --- |
-| `terminal.open({ projectId, cols, rows })` | Returns a session ID. `projectId` is optional: use a project UUID from `projects.list`, or omit it to start in the folder from Settings → General (`~/` by default). A folder that is missing on this device returns an error. |
+| `terminal.open({ projectId, directory, cols, rows })` | Returns a session ID. `projectId` is optional: use a project UUID from `projects.list`, or omit it to start in the folder from Settings → General (`~/` by default). `directory` is also optional: with a project, pass a name from `projects.directories` to start in that extra directory. A folder that is missing on this device returns an error. |
 | `terminal.write(id, data)` | Sends up to 65,536 UTF-16 units of input. Include a carriage return for Enter. Queue writes to preserve input order. |
 | `terminal.resize(id, cols, rows)` | Updates the terminal dimensions. Open and resize accept 2–500 columns and 1–300 rows. |
 | `terminal.read(id)` | Returns `{ data, truncated, exitCode }`. Reads consume up to 65,536 UTF-16 units of output. An empty string means no new output. `truncated` indicates earlier unread output was dropped. A numeric `exitCode` ends the session after its last output. |
@@ -458,9 +464,10 @@ starting, asking, or finishing. Other changes, such as a card move, add only 1 m
 | `projects.get`       | `{ id }`                                                                                                | `{ project: Project }`                                                              |
 | `projects.create`    | `{ name, repoPath, defaultBranch?, extraDirectoryPaths? }`                                              | `{ project: Project }`                                                              |
 | `projects.update`    | `{ id, name?, repoPath?, defaultBranch?, extraDirectoryPaths? }`                                        | `{ project: Project }`; General cannot be edited                                    |
-| `projects.diff`      | `{ id, compare? }`                                                                                      | `{ projectId, branch, files, truncated }`: its folder's diff, by default uncommitted |
-| `projects.diffFile`  | `{ id, path, compare? }`                                                                                | `{ projectId, file }`: one file of that diff with every unchanged line              |
-| `projects.diffOptions` | `{ id }`                                                                                                | `{ projectId, branch, branches, commits }` for `compare`                            |
+| `projects.directories` | `{ id }` | `{ projectId, directories }`: its Git repositories on this device as `{ directory, name }`. A null `directory` is the project folder |
+| `projects.diff`      | `{ id, directory?, compare? }`                                                                                      | `{ projectId, branch, files, truncated }`: its folder's diff, by default uncommitted |
+| `projects.diffFile`  | `{ id, path, directory?, compare? }`                                                                                | `{ projectId, file }`: one file of that diff with every unchanged line              |
+| `projects.diffOptions` | `{ id, directory? }`                                                                                                | `{ projectId, branch, branches, commits }` for `compare`                            |
 | `board.get`          | `{}`                                                                                                    | `{ layout, previous, problem }`: the board's columns and rules                      |
 | `epics.list`         | `{ projectId? }`                                                                                        | `{ epics: Epic[] }`, oldest first. `branch`, if set, is read-only                   |
 | `epics.create`       | `{ projectId, title, body }`                                                                            | `{ epic: Epic }`; General cannot have epics                                         |

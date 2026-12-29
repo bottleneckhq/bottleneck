@@ -22,6 +22,7 @@ import { API_VERSION } from "./version.js";
 import { executionStateSchema, questionAnswersSchema } from "./execution.js";
 import {
   projectDiffFileSchema,
+  projectDirectoriesSchema,
   projectDiffOptionsSchema,
   projectDiffSchema,
   taskBranchConflictsSchema,
@@ -39,7 +40,7 @@ const idInput = z.object({
   id: uuidV7Schema,
 });
 
-/** A task, and one of its extra directories with a worktree; without it, the project folder. */
+/** A task or project, and one of its extra directories; without it, the project folder. */
 const directoryInput = idInput.extend({ directory: z.exactOptional(directorySchema) });
 
 /** Leave a field out, or send null, to use the default from settings. */
@@ -316,22 +317,27 @@ export const operations = {
     }),
     z.object({ project: projectSchema }),
   ),
-  // Like `tasks.diff*`, for the project's folder without a task. Uncommitted changes by default.
+  "projects.directories": operation("projects.directories", idInput, projectDirectoriesSchema),
+  // Like `tasks.diff*`, without a task. Uncommitted changes by default. `directory` is a name from
+  // `projects.directories`; without it, they use the project folder.
   "projects.diff": operation(
     "projects.diff",
-    z.object({ id: uuidV7Schema, compare: z.exactOptional(diffComparisonSchema) }),
+    directoryInput.extend({ compare: z.exactOptional(diffComparisonSchema) }),
     projectDiffSchema,
   ),
   "projects.diffFile": operation(
     "projects.diffFile",
-    z.object({
-      id: uuidV7Schema,
+    directoryInput.extend({
       path: z.string().min(1),
       compare: z.exactOptional(diffComparisonSchema),
     }),
     projectDiffFileSchema,
   ),
-  "projects.diffOptions": operation("projects.diffOptions", idInput, projectDiffOptionsSchema),
+  "projects.diffOptions": operation(
+    "projects.diffOptions",
+    directoryInput,
+    projectDiffOptionsSchema,
+  ),
   "epics.list": operation(
     "epics.list",
     z.object({ projectId: z.exactOptional(uuidV7Schema) }),

@@ -416,7 +416,11 @@ export function mountCodeDiff(
 
   let shownComparison = "";
   /** Shows what is being compared, or the mod's name before anything is loaded. */
-  function showComparison(compare: DiffComparison, options: DiffOptions | null, pinned = false) {
+  function showComparison(
+    compare: DiffComparison,
+    options: DiffOptions | null,
+    pinned: { directory: string | null } | null = null,
+  ) {
     // Rebuilding a menu closes it, so leave it alone while a refresh finds nothing new.
     const next = JSON.stringify([compare, options, pinned]);
     if (next === shownComparison) return;
@@ -431,6 +435,7 @@ export function mountCodeDiff(
       heading.textContent = `${compare.commits.length} commits`;
       heading.title = compare.commits.join("\n");
     }
+    if (pinned?.directory) heading.textContent += ` in ${pinned.directory}`;
     comparison.hidden = options === null;
     pair.hidden = options === null || compare.kind !== "branches";
     if (!options) return;

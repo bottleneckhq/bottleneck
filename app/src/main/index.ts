@@ -62,6 +62,7 @@ import { createModRegistry } from "./mods/registry.js";
 import { registerMods } from "./mods/register.js";
 import { createPaneFolders } from "./mods/pane-folders.js";
 import { createModTerminals, terminalFolder } from "./mods/terminal.js";
+import { projectDirectoryPath } from "./project-directories.js";
 import { prepareBotFolder } from "./bot.js";
 import { ensureGeneralProject, moveGeneralFolder, writeGeneralInstructions } from "./general.js";
 import { journalFile } from "./journal.js";
@@ -470,8 +471,10 @@ async function start(): Promise<void> {
         settings,
         deviceId,
         terminals: createModTerminals(
-          (id) =>
-            projects.get(id)?.deletedAt === null ? projects.localPaths(id)?.repoPath : undefined,
+          (id, directory) => {
+            const paths = projects.get(id)?.deletedAt === null ? projects.localPaths(id) : null;
+            return paths ? projectDirectoryPath(paths, directory) : undefined;
+          },
           () =>
             terminalFolder(
               settings.get({ scope: "app", projectId: null, key: terminalFolderKey })?.value,

@@ -73,7 +73,11 @@ unchanged line in its `patch`, which is null over 2 MiB. `file` is null for a pa
 that is not in the diff, so this can't read unchanged or ignored files.
 
 `projects.diff`, `projects.diffFile`, and `projects.diffOptions`
-do the same for a project's folder without a task. They return
+do the same for a project's folder without a task. Their optional `directory` picks one of
+the project's extra directories, by a name from `projects.directories({ id })`. That lists the
+project's Git checkouts on this device as `{ directory, name }`, where a null `directory` is the
+project folder. It leaves out folders outside Git and ones in a checkout already listed, and
+never returns a path. The diff operations return
 `projectId`, show uncommitted changes without `compare`, and reject `turn`.
 For a `commit` comparison, the full ID can name any commit reachable from a
 local ref or HEAD. `projects.diffOptions` still lists the latest commits on

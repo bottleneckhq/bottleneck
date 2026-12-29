@@ -42,16 +42,17 @@ export function emptyMessage(comparison: DiffComparison): string {
 /** The project commits another pane asked to show, or null for this pane's own comparison. */
 export function pinnedCommits(
   data: PaneData,
-): { projectId: string; compare: DiffComparison } | null {
+): { projectId: string; directory: string | null; compare: DiffComparison } | null {
   if (!data || typeof data !== "object" || Array.isArray(data)) return null;
   const { kind, projectId, commit, commits } = data;
   if (typeof projectId !== "string") return null;
+  const directory = typeof data["directory"] === "string" ? data["directory"] : null;
   if (kind === "commit" && typeof commit === "string")
-    return { projectId, compare: { kind, commit } };
+    return { projectId, directory, compare: { kind, commit } };
   if (kind === "commits" && Array.isArray(commits)) {
     const ids = commits.filter((id) => typeof id === "string");
     if (ids.length && ids.length === commits.length)
-      return { projectId, compare: { kind, commits: ids } };
+      return { projectId, directory, compare: { kind, commits: ids } };
   }
   return null;
 }

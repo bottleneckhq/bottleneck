@@ -105,10 +105,14 @@ test("reads one or several commits from pane data and ignores anything else", ()
   const projectId = "project";
   expect(pinnedCommits({ kind: "commit", projectId, commit: "a" })).toEqual({
     projectId,
+    directory: null,
     compare: { kind: "commit", commit: "a" },
   });
-  expect(pinnedCommits({ kind: "commits", projectId, commits: ["a", "b"] })).toEqual({
+  expect(
+    pinnedCommits({ kind: "commits", projectId, directory: "api", commits: ["a", "b"] }),
+  ).toEqual({
     projectId,
+    directory: "api",
     compare: { kind: "commits", commits: ["a", "b"] },
   });
   for (const data of [null, [], { kind: "commits", projectId, commits: [] }])

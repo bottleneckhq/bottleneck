@@ -72,12 +72,17 @@ export function parseHistory(output: string): Commit[] {
 
 export async function readHistory(
   terminal: ModClient["terminal"],
-  projectId: string,
+  { projectId, directory }: { projectId: string; directory: string | null },
   offset: number,
   view: HistoryView,
   signal: AbortSignal,
 ): Promise<Commit[]> {
-  const session = await terminal.open({ projectId, cols: 500, rows: 24 });
+  const session = await terminal.open({
+    projectId,
+    ...(directory !== null && { directory }),
+    cols: 500,
+    rows: 24,
+  });
   try {
     signal.throwIfAborted();
     await terminal.write(session, historyCommand(offset, view));

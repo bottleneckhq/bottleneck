@@ -76,7 +76,7 @@ export function terminalFolder(value: unknown): string {
 }
 
 export function createModTerminals(
-  projectFolder: (projectId: string) => string | undefined,
+  projectFolder: (projectId: string, directory?: string) => string | undefined,
   defaultFolder: () => string,
   paneFolders: PaneFolders,
   spawnShell = startShell,
@@ -123,11 +123,14 @@ export function createModTerminals(
       paneId?: string,
     ): string | TerminalOutput | null {
       if (request.action === "open") {
-        const cwd = request.projectId ? projectFolder(request.projectId) : defaultFolder();
+        const { projectId, directory } = request;
+        if (directory !== undefined && !projectId)
+          throw new Error("Choose a project to open one of its directories.");
+        const cwd = projectId ? projectFolder(projectId, directory) : defaultFolder();
         if (!cwd || !isFolder(cwd))
           throw new Error(
-            request.projectId
-              ? "This project has no available folder on this device."
+            projectId
+              ? `This project has no available folder${directory === undefined ? "" : ` named ${directory}`} on this device.`
               : "The terminal starting folder is not available. Change it in Settings → General.",
           );
         const id = randomUUID();

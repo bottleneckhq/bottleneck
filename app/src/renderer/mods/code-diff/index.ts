@@ -84,16 +84,17 @@ function chooseDirectory(taskId: string, directories: WorkspaceState["directorie
   showDirectories(names, selectedDirectory);
 }
 
-/** A project's folder, for when there is no task. */
-function projectSource(id: string): Source {
+/** A project's folder or one of its extra directories, for when there is no task. */
+function projectSource(id: string, directory: string | null = null): Source {
+  const target = { id, ...(directory !== null && { directory }) };
   const noBranch = "This project's folder is not on a Git branch, so it has no diff.";
   let detached = false;
   return {
     id,
-    directory: null,
+    directory,
     start: { kind: "uncommitted" },
     async options() {
-      const { branch, branches, commits } = await sdk.api.call("projects.diffOptions", { id });
+      const { branch, branches, commits } = await sdk.api.call("projects.diffOptions", target);
       detached = branch === null;
       if (detached && !branches.length) throw new Error(noBranch);
       return { branch, targetBranch: branch, branches, commits, latestTurn: false };
@@ -101,10 +102,10 @@ function projectSource(id: string): Source {
     async diff(compare) {
       if (detached && compare.kind !== "branches")
         throw new Error(`${noBranch} Choose Branches to compare two branches.`);
-      return sdk.api.call("projects.diff", { id, compare });
+      return sdk.api.call("projects.diff", { ...target, compare });
     },
     file: async (path, compare) =>
-      (await sdk.api.call("projects.diffFile", { id, path, compare })).file,
+      (await sdk.api.call("projects.diffFile", { ...target, path, compare })).file,
   };
 }
 
@@ -152,7 +153,7 @@ async function load(reloadFiles = false) {
       if (!projects.some(({ id }) => id === selectedProjectId)) selectedProjectId = "";
       projectSelect.value = selectedProjectId;
     }
-    source = target ? projectSource(target.projectId) : currentSource();
+    source = target ? projectSource(target.projectId, target.directory) : currentSource();
     const next = JSON.stringify([source?.id, source?.directory, target?.compare]);
     if (loaded !== next) {
       loaded = next;
@@ -161,7 +162,7 @@ async function load(reloadFiles = false) {
         (source && !taskId ? savedCompare : null) ??
         source?.start ?? { kind: "changes" };
       options = null;
-      showComparison(compare, options, target !== null);
+      showComparison(compare, options, target);
       clearChanges(source ? "Loading changes…" : "");
     }
     carried = null;

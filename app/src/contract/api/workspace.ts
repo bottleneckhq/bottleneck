@@ -196,6 +196,26 @@ export const projectDiffFileSchema = taskDiffFileSchema
   .extend({ projectId: uuidV7Schema });
 export type ProjectDiffFile = z.infer<typeof projectDiffFileSchema>;
 
+/**
+ * The Git checkouts among a project's folders on this device, the project folder's first. Folders
+ * outside Git, and ones in a checkout already listed, are left out.
+ */
+export const projectDirectoriesSchema = z.object({
+  projectId: uuidV7Schema,
+  directories: z.array(
+    z.object({
+      /**
+       * What to send as `directory`, or null for the project folder. Extra directories with the
+       * same folder name include parent folders, such as `work/api`.
+       */
+      directory: directorySchema.nullable(),
+      /** The folder name to show. */
+      name: z.string().min(1),
+    }),
+  ),
+});
+export type ProjectDirectories = z.infer<typeof projectDirectoriesSchema>;
+
 /** What `projects.diff` can compare in a project's folder now. */
 export const projectDiffOptionsSchema = z.object({
   projectId: uuidV7Schema,

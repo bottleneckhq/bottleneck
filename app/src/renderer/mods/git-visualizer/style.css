@@ -77,7 +77,8 @@ select:focus-visible,
   outline-offset: -2px;
 }
 
-.project {
+.project,
+.directory {
   flex: 1 1 110px;
   min-width: 0;
   max-width: 240px;

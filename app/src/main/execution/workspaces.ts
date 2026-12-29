@@ -25,6 +25,7 @@ import type { LocalEdits, MergeAnswer, MergeDirectory } from "../../shared/ipc.j
 import { inside } from "../agents/boundary.js";
 import { transaction, type Database } from "../db/connection.js";
 import { ApiError } from "../ipc/router.js";
+import { projectDirectories, projectDirectoryPath } from "../project-directories.js";
 import { createEpicsRepository } from "../repositories/epics.js";
 import { createEventsRepository } from "../repositories/events.js";
 import { createProjectsRepository } from "../repositories/projects.js";
@@ -465,8 +466,16 @@ export function createWorkspaces({
   function usesWorktree(task: Task): boolean {
     return hasStarted(task.id) ? hadWorktree(task.id) : requested(task);
   }
-  function projectFolder(projectId: string): string {
-    const folder = projects.getLocal(projectId, deviceId)?.repoPath;
+  /** A project's folder, or the extra directory with this name from `projectDirectories`. */
+  function localFolder(projectId: string, directory?: string): string | undefined {
+    const local = projects.getLocal(projectId, deviceId);
+    const folder = local ? projectDirectoryPath(local, directory) : undefined;
+    if (!folder && directory !== undefined)
+      throw new ApiError("not_found", `This project has no directory named ${directory}.`);
+    return folder;
+  }
+  function projectFolder(projectId: string, directory?: string): string {
+    const folder = localFolder(projectId, directory);
     if (!folder) throw new Error("This project has no repository folder on this device.");
     return folder;
   }
@@ -1458,8 +1467,25 @@ export function createWorkspaces({
     return null;
   }
   /** A folder where a project's branches can be read, or null outside Git. */
-  const projectRepository = (projectId: string) =>
-    firstRepository([projects.getLocal(projectId, deviceId)?.repoPath]);
+  const projectRepository = async (projectId: string, directory?: string) =>
+    firstRepository([localFolder(projectId, directory)]);
+  /** The Git checkouts among a project's folders. Two folders in one checkout count once. */
+  async function projectCheckouts(projectId: string) {
+    const local = projects.getLocal(projectId, deviceId);
+    const found = await Promise.all(
+      (local ? projectDirectories(local) : []).map(async ({ directory, name, path }) => ({
+        directory,
+        name,
+        // One folder that was moved or deleted must not hide the others.
+        top: await checkoutTop(path).catch(() => null),
+      })),
+    );
+    return found
+      .filter(
+        ({ top }, index) => top !== null && found.findIndex((other) => other.top === top) === index,
+      )
+      .map(({ directory, name }) => ({ directory, name }));
+  }
   /**
    * A folder where the branches of a task's repository can be read, or null outside Git. The
    * folder a worktree was made from comes first, because it is still there after a merge.
@@ -1474,8 +1500,8 @@ export function createWorkspaces({
   }
 
   /** Where a project folder's uncommitted changes can be read, and the branch they are on. */
-  async function projectSource(projectId: string): Promise<FoundChanges> {
-    const folder = projects.getLocal(projectId, deviceId)?.repoPath;
+  async function projectSource(projectId: string, directory?: string): Promise<FoundChanges> {
+    const folder = localFolder(projectId, directory);
     const branch = folder ? await checkedOutBranch(folder) : null;
     if (!folder || !branch) return { branch };
     const source = { folder, checkedOut: true, tip: "HEAD", branch, target: null, ignored: [] };
@@ -2307,6 +2333,7 @@ export function createWorkspaces({
     changeSource,
     projectSource,
     projectFolder,
+    projectCheckouts,
     taskRepository,
     projectRepository,
     branches,

@@ -225,12 +225,12 @@ export function createTaskDiffs({
       : resolve(await changeSource(taskId, { directory }), compare);
   }
 
-  async function projectComparison(projectId: string, compare: DiffComparison) {
+  async function projectComparison(projectId: string, compare: DiffComparison, directory?: string) {
     if (compare.kind === "branches")
-      return betweenBranches(await projectRepository(projectId), compare);
+      return betweenBranches(await projectRepository(projectId, directory), compare);
     if (compare.kind !== "commit" && compare.kind !== "commits")
-      return resolve(await projectSource(projectId), compare);
-    const folder = projectFolder(projectId);
+      return resolve(await projectSource(projectId, directory), compare);
+    const folder = projectFolder(projectId, directory);
     if (compare.kind === "commits") {
       const views = await severalCommits(folder, compare.commits);
       return { branch: await checkedOutBranch(folder), views };
@@ -278,8 +278,9 @@ export function createTaskDiffs({
     async projectDiff(
       projectId: string,
       compare: DiffComparison = { kind: "uncommitted" },
+      directory?: string,
     ): Promise<ProjectDiff> {
-      const { branch, views } = await projectComparison(projectId, compare);
+      const { branch, views } = await projectComparison(projectId, compare, directory);
       return { projectId, branch, ...(await diffPatches(views)) };
     },
 
@@ -287,14 +288,18 @@ export function createTaskDiffs({
       projectId: string,
       path: string,
       compare: DiffComparison = { kind: "uncommitted" },
+      directory?: string,
     ): Promise<ProjectDiffFile> {
-      const { views } = await projectComparison(projectId, compare);
+      const { views } = await projectComparison(projectId, compare, directory);
       return { projectId, file: await diffFile(views, path) };
     },
 
-    async projectOptions(projectId: string): Promise<ProjectDiffOptions> {
-      const found = await projectSource(projectId);
-      return { projectId, ...(await choices(found, await projectRepository(projectId))) };
+    async projectOptions(projectId: string, directory?: string): Promise<ProjectDiffOptions> {
+      const found = await projectSource(projectId, directory);
+      return {
+        projectId,
+        ...(await choices(found, await projectRepository(projectId, directory))),
+      };
     },
   };
 }

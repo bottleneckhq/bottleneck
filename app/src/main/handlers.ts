@@ -221,18 +221,32 @@ export function createHandlers({
           }) => diffs.file(id, path, compare, directory),
           "tasks.diffOptions": ({ id, directory }: { id: string; directory?: string }) =>
             diffs.options(id, directory),
-          "projects.diff": ({ id, compare }: { id: string; compare?: DiffComparison }) =>
-            diffs.projectDiff(project(id).id, compare),
+          "projects.directories": async ({ id }: { id: string }) => ({
+            projectId: project(id).id,
+            directories: await workspaces.projectCheckouts(id),
+          }),
+          "projects.diff": ({
+            id,
+            compare,
+            directory,
+          }: {
+            id: string;
+            compare?: DiffComparison;
+            directory?: string;
+          }) => diffs.projectDiff(project(id).id, compare, directory),
           "projects.diffFile": ({
             id,
             path,
             compare,
+            directory,
           }: {
             id: string;
             path: string;
             compare?: DiffComparison;
-          }) => diffs.projectFile(project(id).id, path, compare),
-          "projects.diffOptions": ({ id }: { id: string }) => diffs.projectOptions(project(id).id),
+            directory?: string;
+          }) => diffs.projectFile(project(id).id, path, compare, directory),
+          "projects.diffOptions": ({ id, directory }: { id: string; directory?: string }) =>
+            diffs.projectOptions(project(id).id, directory),
         }
       : {}),
     ...(usageReports ? { "usage.report": usageReports.report } : {}),

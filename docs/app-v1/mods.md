@@ -180,7 +180,7 @@ The choice lasts while the pane is open on that task or project. `tasks.diffOpti
 what a task can compare. `tasks.diff` reads it through its optional `compare`
 input, and `tasks.diffFile` reads one of its files with every unchanged line.
 `projects.diffOptions`, `projects.diff`, and `projects.diffFile` do the same for a
-project's folder. All are read-only. A mod can read only files that are in a diff.
+project's folder, or for the extra directory named in `directory`. All are read-only. A mod can read only files that are in a diff.
 
 ### Find
 
@@ -229,9 +229,16 @@ Enable **Git Visualizer** in Settings → Mods, then open it from the Workspace
 pane picker. History loads when you choose a project or when the pane preselects
 one. A task workspace preselects its task's project when available. If there is
 only one project in the picker, the pane selects it automatically. After you choose
-a project or history view, the pane reopens with that choice.
+a project, repository, or history view, the pane reopens with that choice.
+
+When a project has [extra directories](worktrees.md#extra-directories) in other Git
+repositories, a second menu chooses which repository to show. It starts with the project
+folder, or the first extra directory in Git when the project folder isn't. Clicking a
+commit opens Code Diff on that repository. Folders outside Git aren't listed, and folders
+in the same checkout are listed once.
+
 Use the history view menu to switch between **Current branch**, **Local branches**,
-and **All branches**. Current branch follows the project's checked-out `HEAD`,
+and **All branches**. Current branch follows the repository's checked-out `HEAD`,
 including when it points directly to a commit. Local branches shows commits reachable
 from any local branch. All branches is the default and also includes remote-tracking
 branches, tags, and other refs already present on this device. Changing the view
@@ -257,7 +264,7 @@ history. The graph and controls follow the active Bottleneck theme.
 The mod uses the existing terminal permission to run a read-only `git log`
 in a short-lived project shell on macOS and Linux. Hiding the pane cancels the
 read and releases its session. Returning to the pane automatically reloads the
-latest page of history for the selected project and view, just like **Refresh**.
+latest page of history for the selected repository and view, just like **Refresh**.
 
 ## Files
 
@@ -490,8 +497,9 @@ It draws with xterm's WebGL renderer, so block and box characters join up betwee
 rows. Without WebGL it falls back to xterm's DOM renderer, which leaves small gaps.
 
 Personal mods use the same interface:
-`terminal.open({ projectId, cols, rows })` returns a session ID. `projectId` is
-optional. Omit it to start in the **Terminal starting folder**.
+`terminal.open({ projectId, directory, cols, rows })` returns a session ID. `projectId` is
+optional. Omit it to start in the **Terminal starting folder**. `directory` starts in one of
+the project's extra directories, by its name from `projects.directories`.
 `write(id, data)`, `resize(id, cols, rows)`, `read(id)`, and `close(id)`
 operate on that session. The [authoring guide](mod-authoring.md#terminal-access)
 describes inputs and how to consume output.

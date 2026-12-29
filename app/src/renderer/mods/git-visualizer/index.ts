@@ -28,6 +28,9 @@ function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: strin
 const toolbar = element("div", "toolbar");
 const project = element("select", "project");
 project.setAttribute("aria-label", "Project");
+const directory = element("select", "directory");
+directory.setAttribute("aria-label", "Repository");
+directory.hidden = true;
 const historyView = element("select", "history-view");
 historyView.setAttribute("aria-label", "History view");
 const views: Record<HistoryView, string> = {
@@ -61,7 +64,7 @@ older.type = "button";
 older.title = "Read the next page of the selected history view";
 footer.append(count, older);
 timeline.append(table);
-toolbar.append(project, historyView, load);
+toolbar.append(project, directory, historyView, load);
 const refList = element("div", "ref-list");
 refList.setAttribute("role", "tooltip");
 refList.hidden = true;
@@ -75,8 +78,10 @@ let catalogLoaded = false;
 let active: AbortController | null = null;
 let diffRequest = 0;
 let selection = noSelection;
-/** The project and view this pane last showed. */
+/** The project, repository and view this pane last showed. */
 let saved: PaneChoice = {};
+/** The chosen extra directory of the project, or null for its project folder. */
+let selectedDirectory: string | null = null;
 
 function controls() {
   project.disabled = !catalogLoaded;
@@ -192,6 +197,7 @@ function selectCommit(id: string, event: MouseEvent) {
   void sdk
     .openPane("bottleneck.code-diff", {
       projectId: project.value,
+      ...(selectedDirectory !== null && { directory: selectedDirectory }),
       ...(selected.length === 1
         ? { kind: "commit", commit: selected[0]! }
         : { kind: "commits", commits: selected }),
@@ -291,6 +297,7 @@ async function loadProjects() {
       available.find(({ id }) => id === saved.projectId)?.id ??
       available.find(({ id }) => id === taskProject)?.id ??
       (available.length === 1 ? available[0]!.id : "");
+    if (project.value === saved.projectId) selectedDirectory = saved.directory ?? null;
     catalogLoaded = true;
     showNotice(
       !supported
@@ -307,6 +314,20 @@ async function loadProjects() {
   }
 }
 
+/** Offers the project's repositories, keeping the chosen one while the project has it. */
+async function loadDirectories(projectId: string, signal: AbortSignal) {
+  const { directories } = await sdk.api.call("projects.directories", { id: projectId });
+  if (signal.aborted) return;
+  directory.replaceChildren(
+    ...directories.map((entry) => new Option(entry.name, entry.directory ?? "")),
+  );
+  if (!directories.some((entry) => entry.directory === selectedDirectory))
+    selectedDirectory = directories[0]?.directory ?? null;
+  directory.value = selectedDirectory ?? "";
+  // One repository needs no choice, but say which it is when it isn't the project folder.
+  directory.hidden = directories.length < 2 && selectedDirectory === null;
+}
+
 async function loadHistory(append: boolean) {
   if (!supported || !project.value || !sdk.isVisible() || active) return;
   const request = new AbortController();
@@ -314,9 +335,13 @@ async function loadHistory(append: boolean) {
   controls();
   showNotice(append ? "Loading older commits…" : "Loading Git history…");
   try {
+    if (!append) {
+      await loadDirectories(project.value, request.signal);
+      if (request.signal.aborted) return;
+    }
     const page = await readHistory(
       sdk.terminal,
-      project.value,
+      { projectId: project.value, directory: selectedDirectory },
       append ? commits.length : 0,
       historyView.value as HistoryView,
       request.signal,
@@ -353,7 +378,13 @@ function cancelLoad() {
 
 function changeHistory() {
   // The shell reports a failed save itself.
-  sdk.savePaneData({ projectId: project.value, historyView: historyView.value }).catch(() => {});
+  sdk
+    .savePaneData({
+      projectId: project.value,
+      ...(selectedDirectory !== null && { directory: selectedDirectory }),
+      historyView: historyView.value,
+    })
+    .catch(() => {});
   diffRequest++;
   cancelLoad();
   commits = [];
@@ -365,7 +396,15 @@ function changeHistory() {
   controls();
   void loadHistory(false);
 }
-project.addEventListener("change", changeHistory);
+project.addEventListener("change", () => {
+  selectedDirectory = null;
+  directory.hidden = true;
+  changeHistory();
+});
+directory.addEventListener("change", () => {
+  selectedDirectory = directory.value || null;
+  changeHistory();
+});
 historyView.addEventListener("change", changeHistory);
 load.addEventListener("click", () => void loadHistory(false));
 older.addEventListener("click", () => void loadHistory(true));

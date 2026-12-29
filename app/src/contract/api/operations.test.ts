@@ -209,8 +209,18 @@ const examples = {
   "projects.get": { input: { id }, output: { project } },
   "projects.create": { input: { name: "Bottleneck", repoPath: "/repo" }, output: { project } },
   "projects.update": { input: { id, extraDirectoryPaths: ["/extra"] }, output: { project } },
+  "projects.directories": {
+    input: { id },
+    output: {
+      projectId: id,
+      directories: [
+        { directory: null, name: "web" },
+        { directory: "api", name: "api" },
+      ],
+    },
+  },
   "projects.diff": {
-    input: { id, compare: { kind: "uncommitted" } },
+    input: { id, directory: "api", compare: { kind: "uncommitted" } },
     output: {
       projectId: id,
       branch: "main",

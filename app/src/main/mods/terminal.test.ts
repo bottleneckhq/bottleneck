@@ -32,7 +32,8 @@ function harness() {
   const spawn = vi.fn(() => shell as unknown as IPty);
   const defaultFolder = vi.fn(() => homedir());
   const service = createModTerminals(
-    (id) => (id === "project" ? tmpdir() : undefined),
+    (id, directory) =>
+      id !== "project" ? undefined : { "": tmpdir(), home: homedir() }[directory ?? ""],
     defaultFolder,
     { get: () => undefined, set: () => {} },
     spawn,
@@ -69,6 +70,23 @@ test("resolves the working folder and rejects access from a different mod or fra
   service.request("personal.one", frame, { action: "resize", sessionId, cols: 90, rows: 32 });
   expect(shell.write).toHaveBeenCalledExactlyOnceWith("git status\r");
   expect(shell.resize).toHaveBeenCalledExactlyOnceWith(90, 32);
+});
+
+test("starts in a project's extra directory and rejects one it doesn't have", () => {
+  const { service, frame, open, spawn } = harness();
+  service.request("personal.one", frame, { ...open, directory: "home" });
+  expect(spawn).toHaveBeenLastCalledWith(homedir(), 80, 24);
+  expect(() => service.request("personal.one", frame, { ...open, directory: "other" })).toThrow(
+    "no available folder named other",
+  );
+  expect(() =>
+    service.request("personal.one", frame, {
+      action: "open",
+      directory: "home",
+      cols: 80,
+      rows: 24,
+    }),
+  ).toThrow("Choose a project");
 });
 
 test("starts in the saved folder without a project and reports a missing one", () => {

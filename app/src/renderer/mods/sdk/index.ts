@@ -43,8 +43,16 @@ export interface ModClient {
     onChange(listener: (comments: ReplyComment[] | null) => void): () => void;
   };
   terminal: {
-    /** Starts in the project's folder, or the folder from Settings → General without one. */
-    open(options: { projectId?: string; cols: number; rows: number }): Promise<string>;
+    /**
+     * Starts in the project's folder, or the folder from Settings → General without one. Pass a
+     * `directory` from `projects.directories` to start in one of the project's extra directories.
+     */
+    open(options: {
+      projectId?: string;
+      directory?: string;
+      cols: number;
+      rows: number;
+    }): Promise<string>;
     write(sessionId: string, data: string): Promise<void>;
     resize(sessionId: string, cols: number, rows: number): Promise<void>;
     read(sessionId: string): Promise<TerminalOutput>;

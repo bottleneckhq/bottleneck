@@ -1874,6 +1874,49 @@ test("a project's folder can be compared without a task", async () => {
   expect((await empty.diffs.projectDiff(empty.projectId)).files).toEqual([]);
 });
 
+test("a project's extra directories can be listed and compared by name", async () => {
+  const f = setup({ subfolder: "packages/app" });
+  const id = f.projectId;
+  const api = addDirectory(f, "api");
+  const plain = join(f.parent, "plain");
+  mkdirSync(plain);
+  const extras = [api, plain, join(f.parent, "missing"), join(f.repo, "packages")];
+  f.db
+    .prepare("UPDATE project_device_local SET extra_directory_paths = ?")
+    .run(JSON.stringify(extras));
+  // Folders outside Git or in a checkout already listed are left out.
+  expect(await f.handlers["projects.directories"]!({ id })).toEqual({
+    projectId: id,
+    directories: [
+      { directory: null, name: "app" },
+      { directory: "api", name: "api" },
+    ],
+  });
+
+  const commit = git(api, "rev-parse", "HEAD");
+  const input = { id, directory: "api" };
+  const compare = { kind: "commit", commit } as const;
+  const files = [{ path: "README.md" }];
+  expect(await f.handlers["projects.diffOptions"]!(input)).toMatchObject({
+    branch: "main",
+    branches: ["main"],
+    commits: [{ commit }],
+  });
+  const comparisons: DiffComparison[] = [compare, { kind: "commits", commits: [commit] }];
+  for (const comparison of comparisons)
+    expect(await f.handlers["projects.diff"]!({ ...input, compare: comparison })).toMatchObject({
+      branch: "main",
+      files,
+    });
+  expect(
+    (await f.handlers["projects.diffFile"]!({ ...input, compare, path: "README.md" })).file,
+  ).toMatchObject(files[0]!);
+  await expect(f.diffs.projectDiff(id, compare)).rejects.toThrow("no longer in the project's");
+  await expect(f.diffs.projectDiff(id, compare, "other")).rejects.toMatchObject({
+    code: "not_found",
+  });
+});
+
 test("project commits can be diffed from a local ref or detached HEAD", async () => {
   const f = setup();
   git(f.repo, "switch", "--quiet", "-c", "feature");

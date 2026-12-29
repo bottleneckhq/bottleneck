@@ -4009,6 +4009,10 @@ exports[`operation contracts are stable 1`] = `
               },
             ],
           },
+          "directory": {
+            "minLength": 1,
+            "type": "string",
+          },
           "id": {
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
@@ -4230,6 +4234,10 @@ exports[`operation contracts are stable 1`] = `
               },
             ],
           },
+          "directory": {
+            "minLength": 1,
+            "type": "string",
+          },
           "id": {
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
@@ -4307,6 +4315,10 @@ exports[`operation contracts are stable 1`] = `
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "directory": {
+            "minLength": 1,
+            "type": "string",
+          },
           "id": {
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
@@ -4377,6 +4389,67 @@ exports[`operation contracts are stable 1`] = `
           "branch",
           "branches",
           "commits",
+        ],
+        "type": "object",
+      },
+    },
+    "projects.directories": {
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string",
+          },
+        },
+        "required": [
+          "id",
+        ],
+        "type": "object",
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "directories": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "directory": {
+                  "anyOf": [
+                    {
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                },
+                "name": {
+                  "minLength": 1,
+                  "type": "string",
+                },
+              },
+              "required": [
+                "directory",
+                "name",
+              ],
+              "type": "object",
+            },
+            "type": "array",
+          },
+          "projectId": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string",
+          },
+        },
+        "required": [
+          "projectId",
+          "directories",
         ],
         "type": "object",
       },
