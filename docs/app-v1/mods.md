@@ -65,7 +65,7 @@ launch with their split layout, sizes, and selections. A missing task or disable
 pane available for a new selection.
 
 In a task workspace, Cmd/Ctrl+S and **Save draft** save the
-task and return to the board. **Done** and Cmd/Ctrl+Shift+Enter return to the board
+task and return to the board. **Done**, or Cmd/Ctrl+Shift+Enter when it is the main button, returns to the board
 once the task is marked done, including when its worktree finishes with nothing
 to merge. Deleting the assigned task also returns to the board. With that pane
 focused, Cmd/Ctrl+W and the pane menu's **Close workspace** action leave the

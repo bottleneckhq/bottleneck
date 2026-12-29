@@ -122,6 +122,17 @@ export function addButton(layout: BoardLayout, column: BoardColumn): BoardColumn
   return target ? [...column.buttons, { label: null, to: target.id }] : null;
 }
 
+/** Makes one button the column's main one. The first needs no mark. */
+export const chooseMainButton = (
+  buttons: BoardColumn["buttons"],
+  index: number,
+): BoardColumn["buttons"] =>
+  buttons.map(({ label, to }, position) => ({
+    label,
+    to,
+    ...(position === index && index > 0 && { main: true }),
+  }));
+
 export interface DraftReview {
   errors: LayoutIssue[];
   warnings: LayoutIssue[];

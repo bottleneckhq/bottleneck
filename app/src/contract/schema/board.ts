@@ -41,11 +41,13 @@ export const columnArrivalSchema = z.discriminatedUnion("action", [
 
 export type ColumnArrival = z.infer<typeof columnArrivalSchema>;
 
-/** A button on a column's cards. It moves the card, so `to`'s arrival action does the work. */
+/** A button in task detail. It moves the card, so `to`'s arrival action does the work. */
 export const columnButtonSchema = z.object({
   /** Null names the button after what `to` does, such as Queue, Merge, or Done. */
   label: z.string().trim().min(1).max(20).nullable(),
   to: uuidV7Schema,
+  /** The column's main button, highlighted and pressed with ⌘⇧↵. Without one, it is the first. */
+  main: z.exactOptional(z.boolean()),
 });
 
 export type ColumnButton = z.infer<typeof columnButtonSchema>;
@@ -65,7 +67,7 @@ export const boardColumnSchema = z.looseObject({
   arrival: columnArrivalSchema,
   /** Where a card here goes when its agent finishes; null follows `landing.pending_approval`. */
   whenFinished: uuidV7Schema.nullable(),
-  /** The first is shown on the card, and the rest in its menu. */
+  /** Shown at the bottom of task detail while the card is here. */
   buttons: z.array(columnButtonSchema).max(MAX_COLUMN_BUTTONS),
 });
 

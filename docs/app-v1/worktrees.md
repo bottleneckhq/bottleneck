@@ -50,7 +50,7 @@ started in the folder.
 5. **Verify.** Test the change in the project folder as you normally would. Then
    mark the task done, or reply to have the agent fix it.
 
-⌘⇧↵ and moving a card to a column that finishes tasks, such as Done, follow the same two steps for
+**Merge** or **Done** in task detail (⌘⇧↵ when it is the column's main button) and moving a card to a column that finishes tasks, such as Done, follow the same two steps for
 worktrees with changes to merge. The first merges, and the second marks the task
 done. A clean worktree whose commits are already in the target branch goes
 straight to Done and is cleaned up without a merge dialog, check command,
@@ -194,7 +194,7 @@ results, send the task to Needs input. If the intended resolution is exactly
 what Git left on disk, explicitly stage the file to confirm it.
 
 **Merge** stays available in task detail for a task in Draft or Needs input with
-saved worktree changes, for example after a conflict-resolution turn stops or
+saved worktree changes, even if its column has no button that merges, for example after a conflict-resolution turn stops or
 fails. A successful merge with changes returns the task to Review. If conflicts
 are still unresolved, the merge dialog lists them and offers **Resolve with
 agent** again. While the agent waits for a permission its turn is still running,

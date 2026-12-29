@@ -682,6 +682,9 @@ exports[`operation contracts are stable 1`] = `
                               },
                             ],
                           },
+                          "main": {
+                            "type": "boolean",
+                          },
                           "to": {
                             "format": "uuid",
                             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
@@ -895,6 +898,9 @@ exports[`operation contracts are stable 1`] = `
                                     "type": "null",
                                   },
                                 ],
+                              },
+                              "main": {
+                                "type": "boolean",
                               },
                               "to": {
                                 "format": "uuid",
@@ -1132,6 +1138,9 @@ exports[`operation contracts are stable 1`] = `
                                 "type": "null",
                               },
                             ],
+                          },
+                          "main": {
+                            "type": "boolean",
                           },
                           "to": {
                             "format": "uuid",
@@ -1379,6 +1388,9 @@ exports[`operation contracts are stable 1`] = `
                               },
                             ],
                           },
+                          "main": {
+                            "type": "boolean",
+                          },
                           "to": {
                             "format": "uuid",
                             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
@@ -1592,6 +1604,9 @@ exports[`operation contracts are stable 1`] = `
                                     "type": "null",
                                   },
                                 ],
+                              },
+                              "main": {
+                                "type": "boolean",
                               },
                               "to": {
                                 "format": "uuid",

@@ -2230,7 +2230,9 @@ button kbd {
 .replyFooterActions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px 8px;
   min-width: 0;
   margin-left: auto;
 }
@@ -2448,6 +2450,7 @@ button kbd {
 .detailFooter {
   flex-shrink: 0;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 10px 16px 16px;

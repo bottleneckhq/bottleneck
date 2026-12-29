@@ -179,6 +179,11 @@ test("explains the board, and can't save it unchanged", () => {
   expect(html).toContain("Routes for Review");
   expect(html).toContain("Cards whose agent finished");
   expect(html).toContain("no agent can loop");
+  // Each button says what pressing it does.
+  expect(html).toContain('placeholder="Merge / Done"');
+  expect(html).toMatch(/<input type="radio"[^>]*Button 1 is the main button"[^>]*checked=""/);
+  expect(html).toMatch(/<option[^>]*selected=""[^>]*>Merge or mark done: Done<\/option>/);
+  expect(html).toContain("If there are conflicts, you can have the agent resolve them.");
   expect(html).toMatch(/aria-selected="true"[^>]*>(?:(?!<\/button>).)*Review/);
   expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Save<\/button>/);
   expect(render(standardLayout, true)).toMatch(

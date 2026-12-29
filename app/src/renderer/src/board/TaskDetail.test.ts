@@ -1,9 +1,10 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { uuidv7, type Project, type Task, type TaskStatus } from "#schema";
+import { BOARD_COLUMN_IDS as ids, uuidv7, type Project, type Task, type TaskStatus } from "#schema";
 
 import { standardLayout } from "../../../shared/board-layout";
+import { updateColumn } from "./board-draft";
 import { TaskDetail } from "./TaskDetail";
 import type { BoardState } from "./use-board";
 
@@ -68,7 +69,12 @@ const board: BoardState = {
   saveDefaults: vi.fn(async () => {}),
 };
 
-function render(status: TaskStatus, changes: Partial<Task> = {}, defaults = board.defaults) {
+function render(
+  status: TaskStatus,
+  changes: Partial<Task> = {},
+  defaults = board.defaults,
+  layout = board.layout,
+) {
   return renderToStaticMarkup(
     createElement(TaskDetail, {
       task: {
@@ -78,7 +84,7 @@ function render(status: TaskStatus, changes: Partial<Task> = {}, defaults = boar
         ...changes,
       },
       project,
-      board: { ...board, defaults },
+      board: { ...board, defaults, layout },
       onOpenFile: () => {},
       onClose: vi.fn(),
       onOpenProject: vi.fn(),
@@ -96,7 +102,7 @@ describe("task workspace", () => {
     expect(html).toContain('aria-autocomplete="list"');
     expect(html).toContain('value="A title independent of the prompt"');
     expect(html).toMatch(/<button(?![^>]*disabled)[^>]*>Save draft <kbd>⌘S<\/kbd><\/button>/);
-    expect(html).toMatch(/<button(?![^>]*disabled)[^>]*>Queue <kbd>⌘↵<\/kbd><\/button>/);
+    expect(html).toMatch(/<button(?![^>]*disabled)[^>]*>Queue <kbd>⌘⇧↵<\/kbd><\/button>/);
     expect(html).not.toContain("Done <kbd>");
     expect(html).toContain('aria-label="Task activity"');
     expect(html).not.toContain("<select");
@@ -115,7 +121,7 @@ describe("task workspace", () => {
 
   it("disables Queue when the draft prompt is empty", () => {
     const html = render("draft", { body: "" });
-    expect(html).toMatch(/<button[^>]*disabled[^>]*>Queue <kbd>⌘↵<\/kbd><\/button>/);
+    expect(html).toMatch(/<button[^>]*disabled[^>]*>Queue <kbd>⌘⇧↵<\/kbd><\/button>/);
   });
 
   it.each(["queued", "working"] as const)("shows a feed and Stop for %s", (status) => {
@@ -140,10 +146,35 @@ describe("task workspace", () => {
     expect(review).toMatch(/<button[^>]*>Send<\/button>/);
     const retry = render("needs_input");
     expect(retry).toContain('aria-label="Reply to the agent"');
-    expect(retry).toContain("Retry last attempt");
+    expect(retry).toMatch(
+      /<button[^>]*title="Runs the agent [^>]*>Retry <kbd>⌘⇧↵<\/kbd><\/button>/,
+    );
     expect(retry).toContain("Sign-in needed");
     expect(retry).not.toContain("Starts a new attempt with this prompt.");
     expect(retry).not.toContain("Steer");
+  });
+
+  it("shows the buttons chosen for the task's column instead of its own", () => {
+    const layout = updateColumn(
+      updateColumn(standardLayout, ids.review, {
+        buttons: [
+          { label: "Try again", to: ids.queued },
+          { label: "Ship", to: ids.done, main: true },
+        ],
+      }),
+      ids.drafts,
+      { buttons: [{ label: "Park", to: ids.review }] },
+    );
+    const review = render("pending_approval", {}, board.defaults, layout);
+    expect(review).toMatch(
+      />Try again<\/button><button[^>]*_primary_[^>]*>Ship <kbd>⌘⇧↵<\/kbd><\/button>/,
+    );
+    expect(review).not.toContain("Done <kbd>");
+    const draft = render("draft", {}, board.defaults, layout);
+    expect(draft).toMatch(
+      />Save draft <kbd>⌘S<\/kbd><\/button><button[^>]*>Park <kbd>⌘⇧↵<\/kbd><\/button>/,
+    );
+    expect(draft).not.toContain("Queue <kbd>");
   });
 
   it("keeps the reply field visible on completed tasks so iteration can continue", () => {

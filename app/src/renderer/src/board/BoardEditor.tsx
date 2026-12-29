@@ -9,23 +9,26 @@ import {
   type BoardLayout,
   type Task,
 } from "#schema";
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 
 import app from "../App.module.css";
 import {
   arrangeByWorkflow,
   buttonLabel,
   checkLayout,
+  describeButton,
   findColumn,
   keepsRunningCards,
   landingLabels,
   layoutPresets,
+  mainButton,
   presetLayout,
   type LayoutIssue,
 } from "../../../shared/board-layout";
 import {
   addButton,
   addColumn,
+  chooseMainButton,
   draftFromPreset,
   moveColumn,
   removeColumn,
@@ -49,6 +52,14 @@ const arrivalHelp: Record<BoardColumn["arrival"]["action"], string> = {
     "Merges its work, or marks it done when there is nothing to merge. You approve each merge.",
   stop: "Stops the agent and turns the task back into a draft.",
 };
+
+/** What a button does, in the order the editor offers them. */
+const buttonActions: [BoardColumn["arrival"]["action"], string][] = [
+  ["finish", "Merge or mark done"],
+  ["run", "Run agent"],
+  ["none", "Only move"],
+  ["stop", "Stop agent"],
+];
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const countCards = (count: number) => `${count} ${count === 1 ? "card" : "cards"}`;
@@ -80,6 +91,7 @@ export function BoardEditor({
   const [dropIndex, setDropIndex] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const buttonHelp = useId();
 
   const { layout } = draft;
   const cards = useMemo(() => tasks.filter((task) => !task.conversation), [tasks]);
@@ -145,14 +157,12 @@ export function BoardEditor({
     }
   }
 
-  const options = (exclude?: string) =>
-    layout.columns
-      .filter(({ id }) => id !== exclude)
-      .map(({ id, name }) => (
-        <option key={id} value={id}>
-          {name || "Unnamed"}
-        </option>
-      ));
+  const options = () =>
+    layout.columns.map(({ id, name }) => (
+      <option key={id} value={id}>
+        {name || "Unnamed"}
+      </option>
+    ));
 
   const agentFinishesHere =
     selected.id === layout.landing.working || keepsRunningCards(layout, selected);
@@ -443,25 +453,54 @@ export function BoardEditor({
                     position === index ? { ...item, ...changes } : item,
                   ),
                 });
+              const automatic = { ...button, label: null };
+              const names = new Set([
+                buttonLabel(layout, automatic, true),
+                buttonLabel(layout, automatic),
+              ]);
               return (
                 <div key={index} className={styles.button}>
                   <input
                     aria-label={`Button ${index + 1} label`}
                     value={button.label ?? ""}
                     maxLength={20}
-                    placeholder={buttonLabel(layout, { ...button, label: null })}
+                    placeholder={[...names].join(" / ")}
                     onChange={(event) =>
                       setButton({ label: event.target.value.trimStart() || null })
                     }
                   />
                   <span aria-hidden="true">→</span>
                   <select
-                    aria-label={`Button ${index + 1} moves the task to`}
+                    aria-label={`Button ${index + 1} action`}
+                    aria-describedby={`${buttonHelp}-${index}`}
                     value={button.to}
                     onChange={(event) => setButton({ to: event.target.value })}
                   >
-                    {options(selected.id)}
+                    {buttonActions.flatMap(([action, label]) =>
+                      layout.columns
+                        .filter(
+                          ({ id, arrival }) => id !== selected.id && arrival.action === action,
+                        )
+                        .map(({ id, name }) => (
+                          <option key={id} value={id}>
+                            {label}: {name || "Unnamed"}
+                          </option>
+                        )),
+                    )}
                   </select>
+                  <label
+                    className={styles.check}
+                    title="Highlight this button and press it with ⌘⇧↵"
+                  >
+                    <input
+                      type="radio"
+                      name={`${buttonHelp}-main`}
+                      aria-label={`Button ${index + 1} is the main button`}
+                      checked={button === mainButton(selected)}
+                      onChange={() => edit({ buttons: chooseMainButton(selected.buttons, index) })}
+                    />
+                    Main
+                  </label>
                   <button
                     type="button"
                     className={app.iconButton}
@@ -472,13 +511,14 @@ export function BoardEditor({
                   >
                     <CloseIcon />
                   </button>
+                  <small id={`${buttonHelp}-${index}`}>{describeButton(layout, button)}</small>
                 </div>
               );
             })}
             <small>
               {selected.buttons.length === 0
                 ? "This column has no task detail buttons."
-                : "These buttons appear under Column actions in the Task actions menu."}
+                : "Shown at the bottom of task detail. Each moves the task to a column and does what that column does when a card arrives. The main button is highlighted and pressed with ⌘⇧↵."}
             </small>
             {selected.buttons.length < MAX_COLUMN_BUTTONS && (
               <button

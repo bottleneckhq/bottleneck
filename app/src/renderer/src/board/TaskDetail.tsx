@@ -17,9 +17,10 @@ import {
 } from "react";
 
 import styles from "../App.module.css";
-import { buttonLabel, resolveColumn } from "../../../shared/board-layout";
+import { resolveColumn } from "../../../shared/board-layout";
 import type { BoardState } from "./use-board";
 import { dialogOpen, hasCommand, isFocusInput } from "./shortcuts";
+import { taskButtons, type TaskButton } from "./task-buttons";
 import { draftFor, type AgentDraft } from "./task-draft";
 import { catalogModelLabel, defaultEffort } from "./agent-catalog";
 import { useAgentCatalog } from "./use-agent-catalog";
@@ -189,6 +190,18 @@ export function TaskDetail({
     !merging &&
     workspace?.unmerged === true &&
     ((canComplete && mergeable) || task.status === "done");
+  const buttons = taskButtons(board.layout, task, {
+    canFinish: offersFinish,
+    unmerged: mergeable && workspace?.unmerged === true,
+    answering: Boolean(execution.answering),
+  });
+  // A column without buttons leaves the shortcut to merging or marking the task done.
+  const hasMain = !task.conversation && column.buttons.length > 0;
+  const mainAction = buttons.find(({ main }) => main);
+  const runButton = buttons.find(({ action }) => action === "run");
+  const finishButton = offersFinish ? buttons.find(({ action }) => action === "finish") : undefined;
+  // Saved work can always be merged here, even from a column without a button for it.
+  const offersOwnMerge = offersFinish && !finishButton && mergeable && workspace?.unmerged === true;
   const provider = draft.provider
     ? agentProviderSchema.parse(draft.provider)
     : board.defaults.provider;
@@ -212,8 +225,7 @@ export function TaskDetail({
       : null,
   );
   const resumeDescription = useId();
-  const showRetry = task.status === "needs_input" && !execution.answering;
-  const gaugeByRetry = showRetry && resumeEstimate?.retryResumes;
+  const gaugeByRetry = task.status === "needs_input" && runButton && resumeEstimate?.retryResumes;
   const resumeGauge = resumeEstimate && (
     <ResumeGauge id={resumeDescription} cache={resumeEstimate.cache} />
   );
@@ -616,9 +628,28 @@ export function TaskDetail({
       setResolvingCheck(false);
     }
   }
-  /** The primary way to finish a task: merge its worktree first, then mark it done. */
+  /** Finishes a task whose column has no button for it: merges its worktree, or marks it done. */
   function finish() {
     if (canFinish) void (mergeable ? merge(true) : changeStatus("done"));
+  }
+
+  function canPress({ action }: TaskButton) {
+    if (board.busy || merging || finishing) return false;
+    // A draft's edits are saved first. Elsewhere they have their own Save changes button.
+    if (editableDraft ? !canSaveAndClose : editsDirty) return false;
+    if (action === "run") return (!editableDraft || valid) && !execution.state?.requests.length;
+    return action !== "finish" || Boolean(workspace);
+  }
+
+  /** Moves the task to the button's column, which merges it, runs its agent, and so on. */
+  async function press(button: TaskButton) {
+    if (!canPress(button)) return;
+    setFinishing(true);
+    try {
+      if (!editsDirty || (await save())) await moveToColumn(button.to);
+    } finally {
+      setFinishing(false);
+    }
   }
 
   async function moveToColumn(columnId: string) {
@@ -626,8 +657,11 @@ export function TaskDetail({
     try {
       const moved = await board.moveTask(task, columnId);
       if (!moved) return;
-      if (moved.workspace) setWorkspace(moved.workspace);
-      else {
+      if (moved.workspace) {
+        // A merge that finds nothing to land finishes the task, which closes this.
+        setFinishingWorktree(isMerging(moved.workspace));
+        setWorkspace(moved.workspace);
+      } else {
         const outcome = columnMoveOutcome(board.layout, task, moved.task);
         if (outcome) publishToast?.(taskToast(outcome));
       }
@@ -728,14 +762,18 @@ export function TaskDetail({
       if (!hasCommand(event)) return;
       const key = event.key.toLowerCase();
       if (key === "enter" && event.shiftKey) {
-        if (!offersFinish) return;
+        if (hasMain ? !mainAction : !offersFinish) return;
         event.preventDefault();
         event.stopImmediatePropagation();
-        finish();
+        // Held down, it would go on to press the main button of the task's next column.
+        if (event.repeat) return;
+        if (mainAction) void press(mainAction);
+        else finish();
       } else if (key === "enter") {
         if (editableDraft) {
           event.preventDefault();
-          void save("queued");
+          if (runButton) void press(runButton);
+          else void save("queued");
         } else if (
           reply.trim() ||
           (execution.answering ? execution.answering.chosenAll : replyComments.length > 0)
@@ -745,7 +783,8 @@ export function TaskDetail({
           void sendReply();
         } else if (task.status === "needs_input" && !execution.state?.requests.length) {
           event.preventDefault();
-          if (!board.busy && !editsDirty) void changeStatus("queued", { retry: true });
+          if (runButton) void press(runButton);
+          else if (!board.busy && !editsDirty) void changeStatus("queued", { retry: true });
         }
       } else if (key === "s") {
         event.preventDefault();
@@ -797,14 +836,46 @@ export function TaskDetail({
     />
   );
 
+  const columnButtons = buttons.map((button, index) => (
+    <button
+      key={index}
+      type="button"
+      className={button.main ? styles.primary : undefined}
+      title={button.description}
+      disabled={!canPress(button)}
+      aria-describedby={gaugeByRetry && button === runButton ? resumeDescription : undefined}
+      onClick={() => void press(button)}
+    >
+      {merging && button === finishButton ? "Merging…" : button.label}
+      {button.main && (
+        <>
+          {" "}
+          <kbd>⌘⇧↵</kbd>
+        </>
+      )}
+      {editableDraft && button === runButton && !button.main && (
+        <>
+          {" "}
+          <kbd>⌘↵</kbd>
+        </>
+      )}
+    </button>
+  ));
+
   const taskActions = (
     <>
       {branchChanges}
       {offersMerge && <ConflictWarning changes={changes} />}
-      {offersFinish && (
-        <button type="button" className={styles.primary} disabled={!canFinish} onClick={finish}>
-          {merging ? "Merging…" : mergeable && workspace?.unmerged ? "Merge" : "Done"}{" "}
-          <kbd>⌘⇧↵</kbd>
+      {gaugeByRetry && resumeGauge}
+      {columnButtons}
+      {offersOwnMerge && (
+        <button
+          type="button"
+          className={hasMain ? undefined : styles.primary}
+          disabled={!canFinish}
+          onClick={finish}
+        >
+          {merging ? "Merging…" : "Merge"} {!hasMain && <kbd>⌘⇧↵</kbd>}
         </button>
       )}
       {task.status === "done" && workspace?.unmerged && (
@@ -818,21 +889,6 @@ export function TaskDetail({
         >
           {merging ? "Merging…" : "Merge"}
         </button>
-      )}
-      {showRetry && (
-        <>
-          {gaugeByRetry && resumeGauge}
-          <button
-            type="button"
-            disabled={board.busy || editsDirty}
-            aria-describedby={gaugeByRetry ? resumeDescription : undefined}
-            onClick={() => {
-              void changeStatus("queued", { retry: true });
-            }}
-          >
-            Retry last attempt
-          </button>
-        </>
       )}
       {editsDirty && (
         <button
@@ -900,17 +956,17 @@ export function TaskDetail({
                   >
                     Edit task
                   </button>
-                  {editableDraft && (
+                  {offersFinish && !finishButton && !offersOwnMerge && (
                     <button
                       type="button"
                       role="menuitem"
-                      disabled={board.busy || editsDirty}
+                      disabled={!canFinish}
                       onClick={() => {
                         setActionsOpen(false);
-                        void changeStatus("done");
+                        finish();
                       }}
                     >
-                      Mark done <kbd>⌘⇧↵</kbd>
+                      Mark done {!hasMain && <kbd>⌘⇧↵</kbd>}
                     </button>
                   )}
                   {(mergeable || leavesUnmerged) && (
@@ -944,29 +1000,6 @@ export function TaskDetail({
                   >
                     Archive task
                   </button>
-                  {!task.conversation && canEdit && column.buttons.length > 0 && (
-                    <div
-                      role="group"
-                      aria-label="Column actions"
-                      className={styles.detailMenuGroup}
-                    >
-                      <span aria-hidden="true">Column actions</span>
-                      {column.buttons.map((button, index) => (
-                        <button
-                          key={index}
-                          type="button"
-                          role="menuitem"
-                          disabled={board.busy || editsDirty || merging}
-                          onClick={() => {
-                            setActionsOpen(false);
-                            void moveToColumn(button.to);
-                          }}
-                        >
-                          {buttonLabel(board.layout, button, workspace?.unmerged)}
-                        </button>
-                      ))}
-                    </div>
-                  )}
                   {!task.conversation && (
                     <div role="group" aria-label="Move to" className={styles.detailMenuGroup}>
                       <span aria-hidden="true">Move to</span>
@@ -1196,16 +1229,7 @@ export function TaskDetail({
           >
             Save draft <kbd>⌘S</kbd>
           </button>
-          <button
-            type="button"
-            className={styles.primary}
-            disabled={board.busy || images.uploading || !valid}
-            onClick={() => {
-              void save("queued");
-            }}
-          >
-            Queue <kbd>⌘↵</kbd>
-          </button>
+          {columnButtons}
         </footer>
       )}
       {editableDraft && <TaskPermissionStatus control={execution} />}

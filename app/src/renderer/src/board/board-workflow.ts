@@ -5,6 +5,7 @@ import {
   findColumn,
   keepsRunningCards,
   landingColumnId,
+  mainButton,
 } from "../../../shared/board-layout";
 
 export interface WorkflowRoute {
@@ -31,7 +32,10 @@ export function workflowRoutes(layout: BoardLayout): WorkflowRoute[] {
     }
     if (from === landing.needs_input)
       add(landingColumnId(layout, column, "queued"), "Reply", "manual");
-    for (const button of column.buttons) {
+    // The main button comes first, since the map follows a column's first route.
+    const main = mainButton(column);
+    const buttons = main ? [main, ...column.buttons.filter((button) => button !== main)] : [];
+    for (const button of buttons) {
       const label = buttonLabel(layout, button);
       const withChanges = buttonLabel(layout, button, true);
       add(button.to, label === withChanges ? label : `${label} / ${withChanges}`, "manual");

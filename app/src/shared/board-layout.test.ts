@@ -6,6 +6,7 @@ import {
   arrangeByWorkflow,
   buttonLabel,
   checkLayout,
+  describeButton,
   describeColumn,
   landingColumnId,
   layoutPresets,
@@ -257,6 +258,29 @@ test("names buttons after what they do", () => {
   expect(label(review.id)).toBe("Agent review");
   expect(buttonLabel(layout, { label: "Ship", to: ids.done })).toBe("Ship");
   expect(agentReviewInstructions).not.toBe("");
+});
+
+test("the board's order follows the main button, wherever it is in the list", () => {
+  const layout = edit(ids.review, {
+    buttons: [
+      { label: null, to: ids.done },
+      { label: null, to: ids.drafts, main: true },
+    ],
+  });
+  expect(checkLayout(layout).warnings.map(({ message }) => message)).toContain(
+    "The main button in “Review” moves cards left, to “Drafts”.",
+  );
+});
+
+test("describes what a button does", () => {
+  const layout = presetLayout("agentReview", uuidv7);
+  const review = layout.columns.find(({ name }) => name === "Agent review")!;
+  const describeTo = (to: string) => describeButton(layout, { label: null, to });
+  expect(describeTo(ids.done)).toMatch(/^Merges .* conflicts, .* marks the task done\.$/);
+  expect(describeTo(review.id)).toContain("instructions from “Agent review”");
+  expect(describeTo(ids.queued)).toContain("last attempt again");
+  expect(describeTo(ids.drafts)).toContain("back into a draft");
+  expect(describeTo(ids.review)).toBe("Moves the task to “Review”. No agent starts or stops.");
 });
 
 test("describes what a column does", () => {

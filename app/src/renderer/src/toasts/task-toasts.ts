@@ -37,7 +37,7 @@ export function columnMoveOutcome(
   saved: Task,
 ): TaskOutcome | undefined {
   if (previous.status !== "queued" && saved.status === "queued")
-    return statusOutcome(previous, saved);
+    return statusOutcome(previous, saved, previous.status === "needs_input");
   const column = resolveColumn(layout, saved);
   if (resolveColumn(layout, previous).id === column.id) return;
   return { task: saved, action: `moved to ${column.name}` };

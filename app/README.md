@@ -101,7 +101,7 @@ the defaults: the task is saved unassigned and resolves its defaults at first
 queue entry.
 
 Press ⌘N or click the **New task** icon to compose a task. Drag a card between columns, or
-click a button on it, such as **Queue** or **Done**, to move it. Shift-click task cards to select or deselect them, then drag any
+open it and click a button at the bottom, such as **Queue** or **Done**, to move it. Shift-click task cards to select or deselect them, then drag any
 selected card to move the group to another column. Click an empty spot on the board
 or press Esc while a board card has focus to clear the selection. Changes and activity persist across
 restarts; no demo records are inserted into the user's database.
@@ -127,8 +127,13 @@ to return to the board. Reopen **Edit board** to resume unsaved edits.
   An agent column can have instructions for tasks that have already run, such as
   "Review your changes." You still approve every merge.
 - **When the agent finishes here:** choose the next column.
-- **Task detail buttons:** up to three per column. Find them in Task Detail under
-  **Task actions → Column actions**. Each moves the card to a column and runs its arrival action.
+- **Task detail buttons:** up to three per column, shown at the bottom of Task Detail.
+  Choose one as **Main** to highlight it and press it with Cmd/Ctrl+Shift+Enter; until you do,
+  it is the first. Pick what each does: **Merge or mark done**, **Run agent**,
+  **Only move**, or **Stop agent**. A button moves the card to a column and does what that
+  column does when a card arrives, so a merge button also offers to have the agent resolve
+  conflicts. Without a label, a button is named after what it does, such as **Merge** while
+  the task has unmerged changes and **Done** otherwise.
 
 **Workflow map** shows the board’s routes and actions. Select a column to edit its rules. **Board check** blocks saving when
 cards could get stuck, agents could loop, or a task could finish without you. It only
@@ -137,7 +142,9 @@ column with cards, choose where they go. **Undo last save** loads the previous b
 and presets give you a starting point.
 
 Moving several cards into a column that runs agents asks first. Task Detail has a
-**Move to** menu and keeps its own buttons, whatever the columns are. The
+**Move to** menu for every other column. Buttons that can't act yet, such as **Merge** while
+the agent works, are left out. When a column has no button that finishes tasks, **Mark done**
+is in the **Task actions** menu, and unmerged work still gets a **Merge** button. The
 [CLI](../cli/README.md) board keeps its own five columns.
 
 Right-click a task card or a task in a navbar status count dropdown and choose
@@ -179,8 +186,8 @@ Install and authenticate the Codex or Claude CLI in a terminal first (for
 Codex, use `codex login`). Select the provider in the task or agent defaults,
 then move a card to **Queued** on the board
 or press Cmd/Ctrl+Enter in task detail to save and queue a draft or retry a task
-waiting on input. Cmd/Ctrl+Shift+Enter marks the task done; a
-reviewed worktree task merges first, then a second press marks it done. Cmd/Ctrl+W or Esc
+waiting on input. Cmd/Ctrl+Shift+Enter presses the column's main button. In Review that is
+usually **Merge**, then **Done** on a second press. Cmd/Ctrl+W or Esc
 closes task detail. The dispatcher starts the selected CLI automatically, and
 **Working** reflects a running attempt. Manually moving a card to Working
 requests a queued attempt and respects the same concurrency limits.
@@ -204,7 +211,8 @@ your browser. Local HTML file previews open in the Browser pane, and other text
 file previews open in Files. Other files open in their default app or are shown
 in the file manager. Raw HTML in a message shows as text. Before its first run,
 a draft shows a prompt editor with **Save draft**
-(Cmd/Ctrl+S) and **Queue** (Cmd/Ctrl+Enter), matching New task. **Save draft**
+(Cmd/Ctrl+S) and its column's buttons, such as **Queue** (Cmd/Ctrl+Enter), which
+save your edits first. **Save draft**
 saves the edits and closes task detail. **Task actions → Mark done** also
 completes a draft. Once a task has started, click its title to rename it, in any
 status. Enter or clicking elsewhere saves the new title, and Esc cancels. Open

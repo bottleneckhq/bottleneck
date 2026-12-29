@@ -164,8 +164,12 @@ card goes to the column's `whenFinished`, or to the landing column for
 | `finish` | Starts the merge the user approves, or marks the task done when there is nothing to merge |
 | `stop`   | Stops the agent and returns the task to Draft |
 
-Configured column actions appear in the Task Detail menu and move the card to their
-destination. Arrival actions
+A column's `buttons` are the ones at the bottom of Task Detail. A button stores only a label
+and the column it moves the card to; what it does is that column's arrival action, which
+Edit board shows beside it. `main: true` marks the button that is highlighted and pressed
+with ⌘⇧↵; without it, that is the first. While the main button can't act, the shortcut does
+nothing. `renderer/src/board/task-buttons.ts` leaves out buttons that can't
+act on the task yet. Arrival actions
 run only when the user moves a card, or when an agent finishes successfully and its card
 changes column. A finished agent can start only a column that has instructions. The
 execution store asks for that after it records the end of the run. A column runs an agent

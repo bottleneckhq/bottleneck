@@ -147,6 +147,31 @@ export function buttonLabel(
   return target.name;
 }
 
+/** The button that is highlighted and pressed with ⌘⇧↵: the one the user chose, or the first. */
+export const mainButton = ({ buttons }: Pick<BoardColumn, "buttons">) =>
+  buttons.find(({ main }) => main) ?? buttons[0];
+
+/** What a button does, which is whatever its column does when a card arrives. */
+export function describeButton(
+  layout: BoardLayout,
+  button: BoardColumn["buttons"][number],
+): string {
+  const target = findColumn(layout, button.to);
+  if (!target) return "Its column isn't on the board.";
+  switch (target.arrival.action) {
+    case "finish":
+      return "Merges the task's work after you approve it. If there are conflicts, you can have the agent resolve them. With nothing to merge, it marks the task done.";
+    case "run":
+      return target.arrival.instructions.trim()
+        ? `Runs the agent with the instructions from ${quote(target.name)}. A task that has never run uses its own prompt.`
+        : "Runs the agent on the task's prompt, or runs its last attempt again.";
+    case "stop":
+      return "Stops the agent and turns the task back into a draft.";
+    case "none":
+      return `Moves the task to ${quote(target.name)}. No agent starts or stops.`;
+  }
+}
+
 /** Columns that share one place on the board, top to bottom. */
 export function columnStacks(columns: readonly BoardColumn[]): BoardColumn[][] {
   const stacks: BoardColumn[][] = [];
@@ -323,7 +348,7 @@ export function checkLayout(layout: BoardLayout): LayoutCheck {
     for (const item of columns) {
       // Answering a question sends a card back to work, so it is meant to go left.
       if (item.id === landing.needs_input) continue;
-      const main = item.buttons[0];
+      const main = mainButton(item);
       if (main && before(main.to, item.id))
         warn(
           item.id,
@@ -371,7 +396,7 @@ export function arrangeByWorkflow(layout: BoardLayout): BoardLayout {
       .flatMap((item) => {
         const next: (string | undefined)[] = [];
         const isWaiting = item.id === landing.needs_input;
-        if (!isWaiting) next.push(item.buttons[0]?.to);
+        if (!isWaiting) next.push(mainButton(item)?.to);
         if (item.id === landing.queued) next.push(landing.working);
         if (item.id === landing.working) next.push(landing.needs_input);
         if (item.id === landing.working || keepsRunningCards(layout, item))
