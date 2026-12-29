@@ -10,6 +10,7 @@ import {
 
 import styles from "../App.module.css";
 import { linkActions, linkKind, type LinkAction, type OpenFileLink } from "./links";
+import { handleMenuKeys } from "./menu-focus";
 import { initialLinkPreferences, type LinkPreferences } from "./preferences";
 import { errorMessage } from "./task-display";
 
@@ -106,26 +107,8 @@ export function LinkMenu({
         popover="hint"
         role="menu"
         aria-label="Link actions"
-        className={`${styles.taskIdMenu} ${styles.linkMenu}`}
-        onKeyDown={(event) => {
-          if (event.nativeEvent.isComposing) return;
-          if (event.key === "Escape" || event.key === "Tab") {
-            event.preventDefault();
-            close();
-            return;
-          }
-          const items = [...event.currentTarget.querySelectorAll("button")];
-          const index = items.findIndex((item) => item === document.activeElement);
-          const next = {
-            ArrowDown: (index + 1) % items.length,
-            ArrowUp: (index - 1 + items.length) % items.length,
-            Home: 0,
-            End: items.length - 1,
-          }[event.key];
-          if (next === undefined) return;
-          event.preventDefault();
-          items[next]?.focus({ preventScroll: true });
-        }}
+        className={styles.contextMenu}
+        onKeyDown={(event) => handleMenuKeys(event, close)}
         onBlur={(event) => {
           if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.hidePopover();
         }}

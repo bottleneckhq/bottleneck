@@ -165,9 +165,11 @@ is in the **Task actions** menu, and unmerged work still gets a **Merge** button
 [CLI](../cli/README.md) board keeps its own five columns, and tasks that finish in a terminal
 go to the default columns instead of following rules.
 
-Right-click a task card or a task in a navbar status count dropdown and choose
-**Copy task ID** to copy its full UUID. **Shift+F10** opens the same menu when
-the card or row has keyboard focus.
+Right-click a task or epic, such as a card, a card's epic tag, a task in a navbar status
+count dropdown, or a link in a prompt, reply, or note. **Copy task link** copies its
+`bottleneck-task#<uuid>` reference, which becomes a link when pasted into a prompt, reply,
+or note. **Copy task ID** copies the UUID alone. **Shift+F10** opens the same menu when
+the card, row, or link has keyboard focus.
 
 In a task prompt or reply, type `@` and part of a project name to switch projects,
 or `#` to choose an agent, model, or effort. `#agent`, `#model`, and `#effort`

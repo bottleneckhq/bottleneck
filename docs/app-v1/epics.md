@@ -34,7 +34,8 @@ or epic's notes to link to the epic, or pass it to `bottleneck epics` to read th
 its tasks from the terminal. `bottleneck epics` alone lists them. Bot and other agents put a task in
 an epic with `--epic` on `bottleneck add` or `bottleneck edit`. The CLI can't move existing work to
 an epic's branch, so it refuses a running task, or one with an open worktree, if the epic has one.
-Right-click an epic in a project's list to copy the ID alone.
+You can also right-click an epic in a project's list, its tag on a task card, its name in a task's
+header, or a link to it, and copy the link or the ID alone.
 
 ## A branch for the epic
 

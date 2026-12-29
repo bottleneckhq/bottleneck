@@ -299,7 +299,7 @@ on Working/Queued tasks wait; after a successful turn, waiting messages cause
 another queued turn. Failed work requires an explicit retry.
 
 Task references use `bottleneck-task#<uuid>`, with the task's full UUIDv7. Task
-Detail copies this form. Prompts, replies, and agent messages keep the reference
+Detail and the **Copy task link** context menu item copy this form. Prompts, replies, and agent messages keep the reference
 as text. The shell turns references into links, including inline code references
 and Markdown links with a task reference as the destination. The default link
 label and the tooltip of Task Detail's copy button show the same six-digit number derived

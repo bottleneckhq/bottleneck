@@ -46,6 +46,7 @@ import type { TaskFilePreview } from "./links";
 import { CopyReferenceButton } from "./CopyReferenceButton";
 import { StatusBadge } from "./StatusBadge";
 import { StatusMenu } from "./StatusMenu";
+import { useTaskIdMenuProps } from "./TaskIdMenu";
 import { MoreIcon, OpenInNewIcon } from "./icons";
 import { AgentFields, RefreshModelsButton } from "./TaskFields";
 import { Modal } from "./Modal";
@@ -134,6 +135,7 @@ export function TaskDetail({
 }) {
   const [draft, setDraft] = useState(promptDraftFor(task));
   const execution = useTaskExecution(task.id, active);
+  const epicMenuProps = useTaskIdMenuProps("epic");
   // A mode picked for an unsaved agent; it is applied once that agent is saved.
   const [draftMode, setDraftMode] = useState<{ provider: string; mode: string } | null>(null);
   const [title, setTitle] = useState(task.title);
@@ -1231,6 +1233,7 @@ export function TaskDetail({
               <span aria-hidden="true">/</span>
               <button
                 type="button"
+                {...epicMenuProps(shownEpic.id)}
                 onClick={() => onOpenEpic(shownEpic.id)}
                 title={`Open epic: ${shownEpic.title}`}
               >

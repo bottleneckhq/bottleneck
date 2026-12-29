@@ -7,6 +7,7 @@ import {
   type ReferenceKind,
 } from "../../../shared/task-references";
 import styles from "../App.module.css";
+import { useTaskIdMenuProps } from "./TaskIdMenu";
 import { customLabelAttribute, referenceAttribute } from "./copy-references";
 
 export type OpenReference = (reference: Reference) => void;
@@ -51,6 +52,7 @@ export function ReferenceLink({
   open: OpenReference;
   children?: ReactNode;
 }) {
+  const menuProps = useTaskIdMenuProps(reference.kind);
   const source = formatReference(reference);
   const attributes = {
     [referenceAttribute]: source,
@@ -60,6 +62,7 @@ export function ReferenceLink({
     <button
       {...attributes}
       type="button"
+      {...menuProps(reference.id)}
       className={styles.taskReferenceLink}
       title={`Open ${reference.kind} ${source}`}
       onClick={() => open(reference)}

@@ -8,7 +8,7 @@ import { catalogModelLabel, selectedModel } from "./agent-catalog";
 import { BranchIcon, FireIcon, hasProviderMark, ProviderMark, TerminalIcon } from "./icons";
 import { useResumeEstimate } from "./ResumeGauge";
 import { StatusBadge } from "./StatusBadge";
-import { useTaskIdMenuProps } from "./TaskIdMenu";
+import { useNestedIdMenu, useTaskIdMenuProps } from "./TaskIdMenu";
 import {
   formatAgo,
   needsInputLabels,
@@ -59,6 +59,7 @@ export function TaskCard({
   showTerminalIndicator?: boolean;
 } & ButtonHTMLAttributes<HTMLButtonElement>) {
   const taskIdMenuProps = useTaskIdMenuProps();
+  const openEpicMenu = useNestedIdMenu();
   // A queued task with no model runs on the CLI's default; show it from the
   // catalog, as the task detail does. Drafts still resolve project and app
   // defaults when queued, so they show only an explicit choice.
@@ -143,6 +144,10 @@ export function TaskCard({
             <span
               className={`${styles.tag} ${styles.epicTag}`}
               title={`Epic: ${epicTitle}`}
+              onContextMenu={(event) => {
+                // The keyboard's menu targets the focused card, so this is always the pointer.
+                if (task.epicId) openEpicMenu(event, { kind: "epic", id: task.epicId });
+              }}
               onClick={(event) => {
                 // Clicks with a modifier select cards.
                 if (!onOpenEpic || !task.epicId || event.shiftKey || event.metaKey || event.ctrlKey)
