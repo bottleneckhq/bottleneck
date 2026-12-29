@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 
-import { linkKind, openTaskFileLink } from "./links";
+import { linkActions, linkKind, openTaskFileLink } from "./links";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -67,4 +67,56 @@ test("opens code in Files and hands off unavailable previews to the desktop", as
   });
   await expect(openTaskFileLink("task", "missing.html")).resolves.toBeNull();
   expect(openFile).toHaveBeenCalledExactlyOnceWith("task", "missing.html");
+});
+
+test("a web link offers the browser first, and a split pane only where there are panes", () => {
+  const openInPane = vi.fn();
+  const labels = (options: Parameters<typeof linkActions>[1]) =>
+    linkActions("https://example.com", options).map(({ label }) => label);
+  expect(labels({})).toEqual(["Open in your browser", "Copy link"]);
+  expect(labels({ openInPane })).toEqual([
+    "Open in your browser",
+    "Open in split pane",
+    "Copy link",
+  ]);
+  void linkActions("https://example.com", { openInPane })[1]!.run();
+  expect(openInPane).toHaveBeenCalledExactlyOnceWith("https://example.com/");
+});
+
+test("a file link offers its source only when a click would render it", () => {
+  vi.stubGlobal("navigator", { userAgent: "Macintosh" });
+  const openFile = vi.fn();
+  const openInPane = vi.fn();
+  expect(linkActions("src/main.ts:3", { openFile, openInPane }).map(({ label }) => label)).toEqual([
+    "Open",
+    "Open in default app",
+    "Show in Finder",
+    "Copy path",
+  ]);
+  const html = linkActions("report.html#top", { openFile });
+  expect(html.map(({ label }) => label)).toEqual([
+    "Open in split pane",
+    "Open source in Files",
+    "Open in default app",
+    "Show in Finder",
+    "Copy path",
+  ]);
+  void html[1]!.run();
+  expect(openFile).toHaveBeenCalledExactlyOnceWith("report.html#top", "source");
+  void html[2]!.run();
+  expect(openFile).toHaveBeenLastCalledWith("report.html#top", "defaultApp");
+  void html[3]!.run();
+  expect(openFile).toHaveBeenLastCalledWith("report.html#top", "folder");
+});
+
+test.each([
+  ["docs/My%20plan.md", "docs/My plan.md"],
+  ["file:///Users/me/a%23b.md", "/Users/me/a#b.md"],
+  ["file:///C:/repo/a.md", "C:/repo/a.md"],
+  ["docs/100%.md", "docs/100%.md"],
+])("copies %s as a path", async (href, path) => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  await linkActions(href, {}).at(-1)!.run();
+  expect(writeText).toHaveBeenCalledExactlyOnceWith(path);
 });

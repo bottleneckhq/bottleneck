@@ -3,7 +3,8 @@ import { Fragment, useContext, type CSSProperties, type ReactNode } from "react"
 
 import { parseReference } from "../../../shared/task-references";
 import styles from "../App.module.css";
-import { linkKind } from "./links";
+import { MenuLink } from "./LinkMenu";
+import { linkKind, type OpenFileLink } from "./links";
 import {
   linkReferences,
   ReferenceLink,
@@ -27,14 +28,14 @@ export function Markdown({
 }: {
   text: string;
   /** Opens a file link. Without it, file links stay inert. */
-  onOpenFile?: (href: string) => void;
+  onOpenFile?: OpenFileLink;
 }) {
   const openReference = useContext(ReferenceNavigation);
   return <>{renderChildren(parse(text), "md", { openFile: onOpenFile, openReference })}</>;
 }
 
 type MarkdownLinks = {
-  openFile: ((href: string) => void) | undefined;
+  openFile: OpenFileLink | undefined;
   openReference: OpenReference | undefined;
 };
 
@@ -198,22 +199,23 @@ function renderNode(node: ChildNode, key: string, links: MarkdownLinks): ReactNo
       // Main routes web and file links through their respective handlers.
       if (kind === "web")
         return (
-          <a key={key} href={href} title={title} target="_blank" rel="noreferrer">
+          <MenuLink key={key} href={href} title={title} target="_blank" rel="noreferrer">
             {children}
-          </a>
+          </MenuLink>
         );
       return kind === "file" && openFile ? (
-        <a
+        <MenuLink
           key={key}
           href={href}
           title={title}
+          openFile={openFile}
           onClick={(event) => {
             event.preventDefault();
             openFile(href);
           }}
         >
           {children}
-        </a>
+        </MenuLink>
       ) : (
         <span key={key} className={styles.mdInertLink} title={href}>
           {children}

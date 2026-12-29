@@ -16,6 +16,7 @@ import { api } from "../api";
 import { BrowserPane } from "../browser/BrowserPane";
 import { SearchDialog } from "../board/SearchDialog";
 import { TaskDetail, type TaskDetailCloseReason } from "../board/TaskDetail";
+import { OpenLinkInPane } from "../board/LinkMenu";
 import type { TaskFilePreview } from "../board/links";
 import { adjacentPage, dialogOpen } from "../board/shortcuts";
 import { errorMessage } from "../board/task-display";
@@ -276,6 +277,17 @@ export function Workspace({
     else split(paneId, "row", { kind: "mod", id: codeDiffModId, taskId });
   }
 
+  /** Shows a page beside a pane, or focuses the pane already showing it. */
+  function openBrowserPane(paneId: string, url: string) {
+    const current = currentLayout.current;
+    if (!current) return;
+    const existing = positionPanes(current).find(
+      ({ content }) => content?.kind === "browser" && content.url === url,
+    );
+    if (existing) focus(existing.paneId);
+    else split(paneId, "row", browserContent(url));
+  }
+
   function openFilePreview(paneId: string, taskId: string, preview: TaskFilePreview) {
     const current = currentLayout.current;
     if (!current) return;
@@ -283,11 +295,7 @@ export function Workspace({
     const source = currentPanes.find((pane) => pane.paneId === paneId)?.content;
     if (source?.kind !== "task" || source.id !== taskId) return;
     if (preview.kind === "browser") {
-      const existing = currentPanes.find(
-        ({ content }) => content?.kind === "browser" && content.url === preview.url,
-      );
-      if (existing) focus(existing.paneId);
-      else split(paneId, "row", browserContent(preview.url));
+      openBrowserPane(paneId, preview.url);
       return;
     }
     const { selection } = preview;
@@ -478,144 +486,148 @@ export function Workspace({
                 onClose={() => close(paneId)}
               />
               <div className={styles.panel}>
-                {!content && (
-                  <PanePicker
-                    pages={pages}
-                    onlyPane={panes.length === 1}
-                    onChoose={(next) => choose(paneId, next)}
-                    onPickTask={() => setPickingTask(paneId)}
-                    onClose={() => close(paneId)}
-                  />
-                )}
-                {page && (
-                  <Host
-                    key={`${page.manifest.id}:${pageTaskId ?? ""}`}
-                    page={page}
-                    projectId={modTask?.projectId}
-                    taskId={pageTaskId}
-                    taskStatus={modTask?.status}
-                    sdk={mods.sdk}
-                    active={active}
-                    embedded
-                    paneId={paneId}
-                    theme={theme}
-                    onOpenTask={onOpenTask}
-                    paneData={paneData}
-                    onOpenPane={(modId, data) => openModPane(paneId, modId, data)}
-                    onSavePane={(data) => savePaneData(paneId, data)}
-                    onFocus={() => {
-                      lastPane.current = paneId;
-                      setFramePane(paneId);
-                    }}
-                  />
-                )}
-                {task && (
-                  <WorkspaceTask
-                    key={task.id}
-                    task={task}
-                    active={active}
-                    hasShortcutFocus={() => hasTaskShortcutFocus(paneId)}
-                    board={board}
-                    confirmArchiveWorkspace={
-                      assignedTask
-                        ? () =>
-                            ![...dirtyPanes.current].some((id) => id !== paneId) ||
-                            window.confirm("Discard unsaved changes in the other workspace panes?")
-                        : undefined
-                    }
-                    onClose={(reason) => {
-                      if (initialTaskId && reason === "saved") {
-                        // The save succeeded, but React may not have reported the pane clean yet.
-                        dirtyPanes.current.delete(paneId);
-                        leaveWorkspace();
-                        return;
+                <OpenLinkInPane value={(url) => openBrowserPane(paneId, url)}>
+                  {!content && (
+                    <PanePicker
+                      pages={pages}
+                      onlyPane={panes.length === 1}
+                      onChoose={(next) => choose(paneId, next)}
+                      onPickTask={() => setPickingTask(paneId)}
+                      onClose={() => close(paneId)}
+                    />
+                  )}
+                  {page && (
+                    <Host
+                      key={`${page.manifest.id}:${pageTaskId ?? ""}`}
+                      page={page}
+                      projectId={modTask?.projectId}
+                      taskId={pageTaskId}
+                      taskStatus={modTask?.status}
+                      sdk={mods.sdk}
+                      active={active}
+                      embedded
+                      paneId={paneId}
+                      theme={theme}
+                      onOpenTask={onOpenTask}
+                      paneData={paneData}
+                      onOpenPane={(modId, data) => openModPane(paneId, modId, data)}
+                      onSavePane={(data) => savePaneData(paneId, data)}
+                      onFocus={() => {
+                        lastPane.current = paneId;
+                        setFramePane(paneId);
+                      }}
+                    />
+                  )}
+                  {task && (
+                    <WorkspaceTask
+                      key={task.id}
+                      task={task}
+                      active={active}
+                      hasShortcutFocus={() => hasTaskShortcutFocus(paneId)}
+                      board={board}
+                      confirmArchiveWorkspace={
+                        assignedTask
+                          ? () =>
+                              ![...dirtyPanes.current].some((id) => id !== paneId) ||
+                              window.confirm(
+                                "Discard unsaved changes in the other workspace panes?",
+                              )
+                          : undefined
                       }
-                      if (initialTaskId && reason === "done") {
-                        closeWorkspace();
-                        return;
+                      onClose={(reason) => {
+                        if (initialTaskId && reason === "saved") {
+                          // The save succeeded, but React may not have reported the pane clean yet.
+                          dirtyPanes.current.delete(paneId);
+                          leaveWorkspace();
+                          return;
+                        }
+                        if (initialTaskId && reason === "done") {
+                          closeWorkspace();
+                          return;
+                        }
+                        // The task's disappearance closes its workspace after archiving.
+                        if (assignedTask) return;
+                        changeLayout((current) => {
+                          const shown = positionPanes(current).find(
+                            (pane) => pane.paneId === paneId,
+                          )?.content;
+                          if (shown?.kind !== "task" || shown.id !== task.id) return current;
+                          focusPane.current = paneId;
+                          return setPaneContent(current, paneId, null);
+                        });
+                      }}
+                      onOpenProject={() => onOpenProject(task.projectId)}
+                      onOpenEpic={onOpenEpic}
+                      onOpenFile={(preview) => openFilePreview(paneId, task.id, preview)}
+                      onOpenInTab={
+                        // A tab that shows only this task is already what the button would open.
+                        onOpenTaskInTab && (initialTaskId || panes.length > 1)
+                          ? () => onOpenTaskInTab(task.id)
+                          : undefined
                       }
-                      // The task's disappearance closes its workspace after archiving.
-                      if (assignedTask) return;
-                      changeLayout((current) => {
-                        const shown = positionPanes(current).find(
-                          (pane) => pane.paneId === paneId,
-                        )?.content;
-                        if (shown?.kind !== "task" || shown.id !== task.id) return current;
-                        focusPane.current = paneId;
-                        return setPaneContent(current, paneId, null);
-                      });
-                    }}
-                    onOpenProject={() => onOpenProject(task.projectId)}
-                    onOpenEpic={onOpenEpic}
-                    onOpenFile={(preview) => openFilePreview(paneId, task.id, preview)}
-                    onOpenInTab={
-                      // A tab that shows only this task is already what the button would open.
-                      onOpenTaskInTab && (initialTaskId || panes.length > 1)
-                        ? () => onOpenTaskInTab(task.id)
-                        : undefined
-                    }
-                    onOpenDiff={canOpenDiff ? () => openDiff(paneId, task.id) : undefined}
-                    dirtyPanes={dirtyPanes.current}
-                    paneId={paneId}
-                  />
-                )}
-                {content?.kind === "files" && (
-                  <FilesPane
-                    taskId={content.taskId ?? initialTaskId}
-                    projectId={content.projectId}
-                    projects={board.projects}
-                    selection={content.selection}
-                    onProject={(id) =>
-                      choose(paneId, id ? { kind: "files", projectId: id } : { kind: "files" })
-                    }
-                    onSelect={(selection: FileSelection) => {
-                      if (fileSelectionKey(selection) !== fileSelectionKey(content.selection))
-                        choose(paneId, { ...content, selection });
-                    }}
-                    onDirtyChange={(dirty) => {
-                      if (dirty) dirtyPanes.current.add(paneId);
-                      else dirtyPanes.current.delete(paneId);
-                    }}
-                  />
-                )}
-                {content?.kind === "browser" && (
-                  <BrowserPane
-                    url={content.url}
-                    active={active}
-                    covered={Boolean(preview)}
-                    onNavigate={(url) =>
-                      changeLayout((current) => {
-                        const shown = positionPanes(current).find(
-                          (pane) => pane.paneId === paneId,
-                        )?.content;
-                        const next = browserContent(url);
-                        return shown?.kind === "browser" && shown.url !== next.url
-                          ? setPaneContent(current, paneId, next)
-                          : current;
-                      })
-                    }
-                    onFocus={() => {
-                      lastPane.current = paneId;
-                      setFramePane(paneId);
-                    }}
-                  />
-                )}
-                {content?.kind === "task-list" && (
-                  <TaskListPane
-                    board={board}
-                    terminalTaskIds={terminalTaskIds}
-                    onOpenTask={onOpenTask}
-                  />
-                )}
-                {((content?.kind === "task" && !task) || (content?.kind === "mod" && !page)) && (
-                  <p className={styles.status} role="status">
-                    {content.kind === "task"
-                      ? "This task is unavailable. Choose another task or mod."
-                      : mods.loading
-                        ? "Loading mods…"
-                        : "This mod is unavailable. Enable it in Settings → Mods or choose another."}
-                  </p>
-                )}
+                      onOpenDiff={canOpenDiff ? () => openDiff(paneId, task.id) : undefined}
+                      dirtyPanes={dirtyPanes.current}
+                      paneId={paneId}
+                    />
+                  )}
+                  {content?.kind === "files" && (
+                    <FilesPane
+                      taskId={content.taskId ?? initialTaskId}
+                      projectId={content.projectId}
+                      projects={board.projects}
+                      selection={content.selection}
+                      onProject={(id) =>
+                        choose(paneId, id ? { kind: "files", projectId: id } : { kind: "files" })
+                      }
+                      onSelect={(selection: FileSelection) => {
+                        if (fileSelectionKey(selection) !== fileSelectionKey(content.selection))
+                          choose(paneId, { ...content, selection });
+                      }}
+                      onDirtyChange={(dirty) => {
+                        if (dirty) dirtyPanes.current.add(paneId);
+                        else dirtyPanes.current.delete(paneId);
+                      }}
+                    />
+                  )}
+                  {content?.kind === "browser" && (
+                    <BrowserPane
+                      url={content.url}
+                      active={active}
+                      covered={Boolean(preview)}
+                      onNavigate={(url) =>
+                        changeLayout((current) => {
+                          const shown = positionPanes(current).find(
+                            (pane) => pane.paneId === paneId,
+                          )?.content;
+                          const next = browserContent(url);
+                          return shown?.kind === "browser" && shown.url !== next.url
+                            ? setPaneContent(current, paneId, next)
+                            : current;
+                        })
+                      }
+                      onFocus={() => {
+                        lastPane.current = paneId;
+                        setFramePane(paneId);
+                      }}
+                    />
+                  )}
+                  {content?.kind === "task-list" && (
+                    <TaskListPane
+                      board={board}
+                      terminalTaskIds={terminalTaskIds}
+                      onOpenTask={onOpenTask}
+                    />
+                  )}
+                  {((content?.kind === "task" && !task) || (content?.kind === "mod" && !page)) && (
+                    <p className={styles.status} role="status">
+                      {content.kind === "task"
+                        ? "This task is unavailable. Choose another task or mod."
+                        : mods.loading
+                          ? "Loading mods…"
+                          : "This mod is unavailable. Enable it in Settings → Mods or choose another."}
+                    </p>
+                  )}
+                </OpenLinkInPane>
               </div>
               {preview?.drop?.paneId === paneId && (
                 <div className={styles.dropIndicator} data-edge={preview.drop.edge} aria-hidden />

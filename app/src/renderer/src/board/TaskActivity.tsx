@@ -5,7 +5,7 @@ import { api } from "../api";
 import styles from "../App.module.css";
 import { activityTurns } from "./activity-events";
 import { AttachmentList, type ImagePreview } from "./Attachments";
-import { openTaskFileLink, type TaskFilePreview } from "./links";
+import { openTaskFileLink, type OpenFileLink, type TaskFilePreview } from "./links";
 import { TaskActivityTimeline } from "./TaskActivityTimeline";
 import detail from "./TaskDetail.module.css";
 import { Modal } from "./Modal";
@@ -61,13 +61,22 @@ export function TaskActivity({
   const prependAnchor = useRef<{ height: number; top: number } | null>(null);
   const followOutput = useRef(true);
   const lastInput = useRef(-Infinity);
-  const openFile = useCallback(
-    (href: string) =>
+  const openFile = useCallback<OpenFileLink>(
+    (href, where) => {
+      if (where === "source") {
+        onOpenFile({ kind: "files", selection: { kind: "link", href } });
+        return;
+      }
+      if (where) {
+        void window.bottleneck.openFile(taskId, href, where).catch(console.error);
+        return;
+      }
       void openTaskFileLink(taskId, href)
         .then((preview) => {
           if (preview && feed.current?.getClientRects().length) onOpenFile(preview);
         })
-        .catch(console.error),
+        .catch(console.error);
+    },
     [taskId, onOpenFile],
   );
   // Pagination cursors always use the raw history, including hidden entries.

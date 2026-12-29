@@ -26,6 +26,15 @@ disabled there.
 - Previewable `.html` and `.htm` links in task activity and the Bottleneck agent
   conversation open in Browser beside the conversation. Relative paths resolve
   from the task's checkout.
+- Web links in task activity, the Bottleneck agent conversation, Markdown files, and epic notes
+  open in your default browser. Right-click one, or press Shift+F10 on it, for **Open in your
+  browser**, **Open in split pane**, and **Copy link**. The split opens beside the pane with
+  the link, or focuses a pane already on that page. Epic pages have no panes, so they leave
+  it out.
+- Right-click a file link for **Open**, **Open in default app**, **Show in Finder** (**Show in
+  file manager** on other systems), and **Copy path**. For `.html` and `.htm` files, **Open in
+  split pane** shows the rendered page and **Open source in Files** shows its text. Files that
+  would run something are shown in their folder instead of opened.
 - Only http, https, and local file pages open. Links that would open a new window open in the
   same pane. Popups that need their opener, as some sign-in flows do, don't work.
 - The address bar follows redirects even when focused. Typing takes precedence
@@ -78,9 +87,9 @@ the shell, closes its pages.
 
 Pages get no preload, Node, or Electron access. They run sandboxed with context
 isolation. Their session denies every permission request except writing the
-  clipboard. Navigation and redirects to schemes other than http and https are
-  blocked, except that a local file can link to another. Main loads the bundled mod documentation for its reserved address
-  when the shell opens it. The document has no network or scripting access.
+clipboard. Navigation and redirects to schemes other than http and https are
+blocked, except that a local file can link to another. Main loads the bundled mod documentation for its reserved address
+when the shell opens it. The document has no network or scripting access.
 
 ### Local files
 

@@ -5,6 +5,7 @@ import { api } from "../api";
 import app from "../App.module.css";
 import type { ComposerDraft } from "../board/composer-draft";
 import { CloseIcon } from "../board/icons";
+import { OpenLinkInPane } from "../board/LinkMenu";
 import type { TaskFilePreview } from "../board/links";
 import { ResumeGauge, useResumeEstimate } from "../board/ResumeGauge";
 import { TaskActivity, type ContextUsage } from "../board/TaskActivity";
@@ -201,18 +202,20 @@ export function ConversationPane({
       </header>
       <div className={styles.messages}>
         {task ? (
-          <TaskActivity
-            key={task.id}
-            taskId={task.id}
-            onOpenFile={(preview) => onOpenFile(task.id, preview)}
-            runs={runs}
-            prompt={task.body}
-            promptCreatedAt={task.createdAt}
-            taskUpdatedAt={task.updatedAt}
-            onOriginalImageCount={ignore}
-            onContextUsage={setContextUsage}
-            fold={false}
-          />
+          <OpenLinkInPane value={(url) => onOpenFile(task.id, { kind: "browser", url })}>
+            <TaskActivity
+              key={task.id}
+              taskId={task.id}
+              onOpenFile={(preview) => onOpenFile(task.id, preview)}
+              runs={runs}
+              prompt={task.body}
+              promptCreatedAt={task.createdAt}
+              taskUpdatedAt={task.updatedAt}
+              onOriginalImageCount={ignore}
+              onContextUsage={setContextUsage}
+              fold={false}
+            />
+          </OpenLinkInPane>
         ) : (
           <p className={app.help}>
             Ask what needs you, plan work, or have tasks added to To do. This conversation stays off

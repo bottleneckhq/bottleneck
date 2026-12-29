@@ -1,5 +1,6 @@
 import { isLocalFileUrl, maxBrowserUrlLength } from "../../../shared/browser";
 import type { FileSelection } from "../../../shared/files";
+import type { OpenFileWhere } from "../../../shared/ipc";
 
 /**
  * How a link in agent output opens: `web` in the user's browser, `file` through main,
@@ -14,6 +15,68 @@ export function linkKind(href: string): "web" | "file" | null {
   const scheme = /^([a-z][a-z\d+.-]*):(.?)/i.exec(href);
   if (scheme && scheme[1]!.length > 1 && !/\d/.test(scheme[2]!)) return null;
   return "file";
+}
+
+/** Opens a file link the usual way, or where asked. `source` is its text in Files. */
+export type OpenFileLink = (href: string, where?: "source" | OpenFileWhere) => void;
+
+export type LinkAction = { label: string; run: () => void | Promise<void> };
+
+/** What a link's context menu offers. A click does the first action. */
+export function linkActions(
+  href: string,
+  {
+    openInPane,
+    openFile,
+  }: { openInPane?: ((url: string) => void) | undefined; openFile?: OpenFileLink | undefined },
+): LinkAction[] {
+  const copy = (label: string, text: string): LinkAction => ({
+    label,
+    run: () => navigator.clipboard.writeText(text),
+  });
+  const kind = linkKind(href);
+  if (kind === "web") {
+    // Browser panes save the normalized address, which finds a pane already showing it.
+    const url = new URL(href).href;
+    return [
+      {
+        label: "Open in your browser",
+        // Main denies the window and opens the address in the user's browser.
+        run: () => void window.open(url, "_blank", "noreferrer"),
+      },
+      ...(openInPane && url.length <= maxBrowserUrlLength
+        ? [{ label: "Open in split pane", run: () => openInPane(url) }]
+        : []),
+      copy("Copy link", href),
+    ];
+  }
+  if (kind !== "file") return [];
+  const html = /\.html?(?:[?#:]|$)/i.test(href);
+  return [
+    ...(openFile
+      ? [
+          // Other files can open in Files or, without a preview, in their default app.
+          { label: html ? "Open in split pane" : "Open", run: () => openFile(href) },
+          ...(html ? [{ label: "Open source in Files", run: () => openFile(href, "source") }] : []),
+          { label: "Open in default app", run: () => openFile(href, "defaultApp") },
+          {
+            label: /Mac/.test(navigator.userAgent) ? "Show in Finder" : "Show in file manager",
+            run: () => openFile(href, "folder"),
+          },
+        ]
+      : []),
+    copy("Copy path", linkPath(href)),
+  ];
+}
+
+/** The path as it would be typed: Markdown links are percent-encoded. */
+function linkPath(href: string): string {
+  const path = href.replace(/^file:\/\/(?:\/(?=[a-z]:))?/i, "");
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
 }
 
 export type TaskFilePreview =

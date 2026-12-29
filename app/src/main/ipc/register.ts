@@ -180,34 +180,41 @@ export function registerIpc(
   });
   // Agents link files by path. Anything that would run code or launch an app is shown in
   // the file manager instead of opened.
-  ipcMain.handle(OPEN_FILE_CHANNEL, async (event, taskId: unknown, href: unknown) => {
-    if (!trusted(event)) throw new Error("Opening files is only available in Bottleneck's window");
-    if (typeof taskId !== "string" || typeof href !== "string")
-      throw new Error("Task ID and link must be strings");
-    const target = await resolveFileLink(href, filesBase({ taskId }));
-    if (
-      target?.action === "open" &&
-      href.length <= 8192 &&
-      ((isMarkdown(target.path) && (await stat(target.path).catch(() => null))?.isFile()) ||
-        (await canPreviewFile(target.path)))
-    )
-      return true;
-    let problem: string | null;
-    if (!target) problem = "The file doesn't exist.";
-    else if (target.action === "reveal") {
-      shell.showItemInFolder(target.path);
-      problem = null;
-    } else problem = (await shell.openPath(target.path)) || null;
-    if (problem)
-      void dialog
-        .showMessageBox(window, {
-          type: "warning",
-          message: "Couldn't open link",
-          detail: `${href}\n\n${problem}`,
-        })
-        .catch(console.error);
-    return false;
-  });
+  ipcMain.handle(
+    OPEN_FILE_CHANNEL,
+    async (event, taskId: unknown, href: unknown, where: unknown) => {
+      if (!trusted(event))
+        throw new Error("Opening files is only available in Bottleneck's window");
+      if (typeof taskId !== "string" || typeof href !== "string")
+        throw new Error("Task ID and link must be strings");
+      if (where !== undefined && where !== "defaultApp" && where !== "folder")
+        throw new Error("Files can only open in their default app or folder");
+      const target = await resolveFileLink(href, filesBase({ taskId }));
+      if (
+        !where &&
+        target?.action === "open" &&
+        href.length <= 8192 &&
+        ((isMarkdown(target.path) && (await stat(target.path).catch(() => null))?.isFile()) ||
+          (await canPreviewFile(target.path)))
+      )
+        return true;
+      let problem: string | null;
+      if (!target) problem = "The file doesn't exist.";
+      else if (where === "folder" || target.action === "reveal") {
+        shell.showItemInFolder(target.path);
+        problem = null;
+      } else problem = (await shell.openPath(target.path)) || null;
+      if (problem)
+        void dialog
+          .showMessageBox(window, {
+            type: "warning",
+            message: "Couldn't open link",
+            detail: `${href}\n\n${problem}`,
+          })
+          .catch(console.error);
+      return false;
+    },
+  );
   ipcMain.handle(MERGE_ANSWER_CHANNEL, (event, id: unknown, answer: unknown) => {
     if (!trusted(event)) throw new Error("Merges can only be approved in Bottleneck's window");
     merges.answer(id, answer);

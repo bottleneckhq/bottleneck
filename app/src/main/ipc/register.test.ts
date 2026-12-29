@@ -248,6 +248,23 @@ test("routes Markdown and code links to Files and leaves other formats to the de
   expect(electron.showMessageBox).not.toHaveBeenCalled();
 });
 
+test("opens a file link outside the app on request, without launching code", async () => {
+  const open = handler<boolean>(OPEN_FILE_CHANNEL);
+  const path = join(root, "outside.md");
+  const script = join(root, "outside.command");
+  await writeFile(path, "# A plan");
+  await writeFile(script, "echo hi");
+  electron.openPath.mockResolvedValue("");
+  await expect(open(event, taskId, "outside.md:2", "defaultApp")).resolves.toBe(false);
+  expect(electron.openPath).toHaveBeenCalledExactlyOnceWith(path);
+  await expect(open(event, taskId, "outside.md", "folder")).resolves.toBe(false);
+  expect(electron.showItemInFolder).toHaveBeenLastCalledWith(path);
+  await expect(open(event, taskId, "outside.command", "defaultApp")).resolves.toBe(false);
+  expect(electron.showItemInFolder).toHaveBeenLastCalledWith(script);
+  await expect(open(event, taskId, "outside.md", "other")).rejects.toThrow("default app or folder");
+  expect(electron.openPath).toHaveBeenCalledOnce();
+});
+
 test("lists, opens, and saves files in the task's worktree", async () => {
   worktree = join(root, "worktree");
   await mkdir(worktree, { recursive: true });

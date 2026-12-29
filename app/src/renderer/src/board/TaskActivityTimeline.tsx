@@ -14,6 +14,7 @@ import {
   type TaskActivityRow,
 } from "./activity-events";
 import { CommentCards, commentCount, eventComments } from "./DiffComments";
+import type { OpenFileLink } from "./links";
 import { Markdown } from "./Markdown";
 import detail from "./TaskDetail.module.css";
 import { ReferenceText } from "./TaskReferences";
@@ -22,7 +23,7 @@ type RunTiming = Pick<Run, "id" | "timing">;
 
 interface TimelineContext {
   imagesFor: (eventId: string | null) => ReactNode;
-  openFile: (href: string) => void;
+  openFile: OpenFileLink;
 }
 
 /** A message that starts a turn: the task's original prompt, which has no event, or a reply. */
@@ -279,7 +280,7 @@ function rowKey(row: TaskActivityRow): string {
   return row.type === "event" ? row.event.id : row.events[0].id;
 }
 
-function Row({ row, openFile }: { row: TaskActivityRow; openFile: (href: string) => void }) {
+function Row({ row, openFile }: { row: TaskActivityRow; openFile: OpenFileLink }) {
   if (
     row.type === "event" &&
     (row.event.kind === "user.message" || row.event.kind === "user.answer")
@@ -320,7 +321,7 @@ function Row({ row, openFile }: { row: TaskActivityRow; openFile: (href: string)
   );
 }
 
-function Step({ step, openFile }: { step: ActivityStep; openFile: (href: string) => void }) {
+function Step({ step, openFile }: { step: ActivityStep; openFile: OpenFileLink }) {
   if (step.type === "event") return <ActivityEvent event={step.event} openFile={openFile} />;
   const count = step.events.length;
   return (
@@ -342,7 +343,7 @@ function Step({ step, openFile }: { step: ActivityStep; openFile: (href: string)
   );
 }
 
-function ActivityEvent({ event, openFile }: { event: Event; openFile: (href: string) => void }) {
+function ActivityEvent({ event, openFile }: { event: Event; openFile: OpenFileLink }) {
   if (isResponse(event.kind) && event.message)
     return (
       <div className={`${styles.markdown} ${detail.response}`}>

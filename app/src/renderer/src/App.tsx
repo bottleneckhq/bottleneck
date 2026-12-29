@@ -18,6 +18,7 @@ import { Composer } from "./board/Composer";
 import { EpicDetail } from "./board/EpicDetail";
 import { JournalDialog } from "./board/JournalDialog";
 import { JournalPane } from "./board/JournalPane";
+import { LinkMenu, OpenLinkInPane } from "./board/LinkMenu";
 import type { TaskFilePreview } from "./board/links";
 import { MergeDialog } from "./board/MergeDialog";
 import { ProjectDetail } from "./board/ProjectDetail";
@@ -849,14 +850,18 @@ export function App() {
                 >
                   <CloseIcon />
                 </button>
-                <FilesPane
-                  key={detailFile.taskId}
-                  taskId={detailFile.taskId}
-                  projects={board.projects}
-                  selection={detailFile.selection}
-                  onSelect={(selection) => selectDetailFile(detailFile.taskId, selection)}
-                  onDirtyChange={setFilesDirty}
-                />
+                <OpenLinkInPane
+                  value={(url) => openDetailPreview(detailFile.taskId, { kind: "browser", url })}
+                >
+                  <FilesPane
+                    key={detailFile.taskId}
+                    taskId={detailFile.taskId}
+                    projects={board.projects}
+                    selection={detailFile.selection}
+                    onSelect={(selection) => selectDetailFile(detailFile.taskId, selection)}
+                    onDirtyChange={setFilesDirty}
+                  />
+                </OpenLinkInPane>
               </section>
             )}
             {detailBrowser && agentOpen && detailBrowser.taskId === conversation.task?.id && (
@@ -1009,7 +1014,9 @@ export function App() {
     <ReferenceNavigation value={openReference}>
       <ToastPublisher value={publish}>
         <ToastDismiss value={dismiss}>
-          <TaskIdMenu onError={board.setError}>{shell}</TaskIdMenu>
+          <TaskIdMenu onError={board.setError}>
+            <LinkMenu onError={board.setError}>{shell}</LinkMenu>
+          </TaskIdMenu>
         </ToastDismiss>
       </ToastPublisher>
     </ReferenceNavigation>

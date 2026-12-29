@@ -30,6 +30,8 @@ export const COMPACT_CONTEXT_CHANNEL = "bottleneck:compact-context";
 export const CREATE_BRANCH_CHANNEL = "bottleneck:create-branch";
 /** Desktop-only routing of a file link from a task’s output. */
 export const OPEN_FILE_CHANNEL = "bottleneck:open-file";
+/** Outside the app: the file's default app, or its folder in the file manager. */
+export type OpenFileWhere = "defaultApp" | "folder";
 /** Desktop-only browsing and editing through the Files pane. */
 export const FILES_LIST_CHANNEL = "bottleneck:files-list";
 export const FILES_READ_CHANNEL = "bottleneck:files-read";
@@ -216,8 +218,11 @@ export interface BottleneckBridge {
   switchOptions(request: SwitchOptionsRequest): Promise<SwitchOptions | null>;
   compactContext(taskId: string): Promise<void>;
   createBranch(request: CreateBranchRequest): Promise<TaskChanges>;
-  /** True when the shell should open the link in Files. */
-  openFile(taskId: string, href: string): Promise<boolean>;
+  /**
+   * True when the shell should open the link in Files. With `where`, main always opens the
+   * file outside the app and returns false.
+   */
+  openFile(taskId: string, href: string, where?: OpenFileWhere): Promise<boolean>;
   listFiles(request: ListFilesRequest): Promise<FileEntry[]>;
   readFileDocument(request: ReadFilesRequest): Promise<FileDocument>;
   saveFileDocument(request: SaveFilesRequest): Promise<void>;

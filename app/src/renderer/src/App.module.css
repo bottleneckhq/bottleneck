@@ -409,6 +409,12 @@
   white-space: nowrap;
 }
 
+.linkMenu button {
+  display: flex;
+  width: 100%;
+  justify-content: flex-start;
+}
+
 .taskIdMenu svg {
   width: 14px;
   height: 14px;
