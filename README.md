@@ -30,7 +30,7 @@ The bundled Terminal mod opens a local shell in the task's project folder inside
 a task workspace. Elsewhere it uses the folder set in Settings → General, which
 defaults to your home folder. Terminal is enabled by default; you can
 turn it off in Settings → Mods.
-The bundled Code Diff mod shows pending file changes. Click the line counts in
+The bundled Code Diff mod shows pending file changes, or compares any two branches. Click the line counts in
 Task Detail to open it alongside the task.
 The bundled [Git Visualizer](docs/app-v1/mods.md#git-visualizer) shows a project’s
 commit history as a graph of branches and merges. Enable it in Settings → Mods.

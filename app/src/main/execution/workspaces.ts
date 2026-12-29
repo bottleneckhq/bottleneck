@@ -39,6 +39,7 @@ import {
   createTargetBranch,
   editsInTheWay,
   hasChanges,
+  hasRepository,
   hasUncommitted,
   isAncestor,
   landSquashed,
@@ -1422,6 +1423,26 @@ export function createWorkspaces({
       .map((row) => String(row["saved"]));
   }
 
+  async function firstRepository(folders: (string | null | undefined)[]): Promise<string | null> {
+    for (const folder of folders) if (folder && (await hasRepository(folder))) return folder;
+    return null;
+  }
+  /** A folder where a project's branches can be read, or null outside Git. */
+  const projectRepository = (projectId: string) =>
+    firstRepository([projects.getLocal(projectId, deviceId)?.repoPath]);
+  /**
+   * A folder where the branches of a task's repository can be read, or null outside Git. The
+   * folder a worktree was made from comes first, because it is still there after a merge.
+   */
+  async function taskRepository(taskId: string, directory?: string): Promise<string | null> {
+    const task = tasks.get(taskId);
+    const workspace =
+      directory !== undefined || usesWorktree(task) ? find(taskId, directory) : null;
+    if (!workspace) return projectRepository(task.projectId);
+    const original = workspace.source ?? projects.getLocal(workspace.projectId, deviceId)?.repoPath;
+    return firstRepository([original, workspace.path]);
+  }
+
   /** Where a project folder's uncommitted changes can be read, and the branch they are on. */
   async function projectSource(projectId: string): Promise<FoundChanges> {
     const folder = projects.getLocal(projectId, deviceId)?.repoPath;
@@ -1998,6 +2019,8 @@ export function createWorkspaces({
     changeSource,
     projectSource,
     projectFolder,
+    taskRepository,
+    projectRepository,
     branches,
     branchConflicts,
     setBranch,

@@ -349,6 +349,16 @@ export function mountCodeDiff(
   const branches = element("div", "branches");
   branches.append(branch, arrow, branchSelect);
   const commitSelect = menu("menu", "Commit");
+  const baseSelect = menu("menu", "Base branch");
+  const compareSelect = menu("menu", "Compare branch");
+  const pair = element("div", "pair");
+  pair.append(
+    element("span", "branch-label", "Base"),
+    baseSelect,
+    element("span", "branch-label", "Compare"),
+    compareSelect,
+  );
+  pair.hidden = true;
   comparison.append(kindSelect, branches, commitSelect);
   comparison.hidden = true;
   const actions = element("div", "toolbar-actions");
@@ -360,7 +370,7 @@ export function mountCodeDiff(
   );
   const toggleAll = iconButton();
   actions.append(refresh.button, toggleAll.button);
-  toolbar.append(heading, directorySelect, comparison, actions);
+  toolbar.append(heading, directorySelect, comparison, actions, pair);
   const picker = element("label", "project-picker");
   picker.hidden = true;
   const projectSelect = element("select", "");
@@ -417,6 +427,7 @@ export function mountCodeDiff(
       heading.title = compare.commits.join("\n");
     }
     comparison.hidden = options === null;
+    pair.hidden = options === null || compare.kind !== "branches";
     if (!options) return;
 
     kindSelect.replaceChildren(
@@ -433,9 +444,22 @@ export function mountCodeDiff(
     branch.textContent = branch.title = options.branch ?? "";
     branchSelect.replaceChildren(
       ...(target === null ? [] : [new Option(target, target)]),
-      ...options.branches.filter((name) => name !== target).map((name) => new Option(name, name)),
+      // Without a branch of its own, there is nothing to compare with the others.
+      ...(options.branch === null ? [] : options.branches)
+        .filter((name) => name !== target)
+        .map((name) => new Option(name, name)),
     );
     branchSelect.value = branchSelect.title = base ?? "";
+
+    if (compare.kind === "branches") {
+      for (const [select, name] of [
+        [baseSelect, compare.base],
+        [compareSelect, compare.compare],
+      ] as const) {
+        select.replaceChildren(...options.branches.map((name) => new Option(name, name)));
+        select.value = select.title = name;
+      }
+    }
 
     commitSelect.hidden = compare.kind !== "commit";
     commitSelect.replaceChildren(
@@ -448,13 +472,23 @@ export function mountCodeDiff(
   }
 
   function onCompare(
-    change: (choice: { kind: ComparisonKind } | { branch: string } | { commit: string }) => void,
+    change: (
+      choice:
+        | { kind: ComparisonKind }
+        | { branch: string }
+        | { commit: string }
+        | { base: string; compare: string },
+    ) => void,
   ) {
     kindSelect.addEventListener("change", () =>
       change({ kind: kindSelect.value as ComparisonKind }),
     );
     branchSelect.addEventListener("change", () => change({ branch: branchSelect.value }));
     commitSelect.addEventListener("change", () => change({ commit: commitSelect.value }));
+    for (const select of [baseSelect, compareSelect])
+      select.addEventListener("change", () =>
+        change({ base: baseSelect.value, compare: compareSelect.value }),
+      );
   }
 
   let shownFiles = new Map<string, { content: string; view: FileView }>();

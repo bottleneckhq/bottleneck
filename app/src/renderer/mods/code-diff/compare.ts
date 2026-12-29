@@ -17,6 +17,7 @@ export const comparisonLabels: Record<ComparisonKind, string> = {
   unstaged: "Unstaged",
   turn: "Latest turn",
   commit: "Commits",
+  branches: "Branches",
 };
 
 export const emptyMessages: Record<DiffComparison["kind"], string> = {
@@ -27,6 +28,7 @@ export const emptyMessages: Record<DiffComparison["kind"], string> = {
   turn: "No changes in the latest turn.",
   commit: "This commit changes no files.",
   commits: "Together, these commits change no files.",
+  branches: "The compare branch has no changes since it split from the base branch.",
 };
 
 /** The project commits another pane asked to show, or null for this pane's own comparison. */
@@ -58,7 +60,7 @@ export function savedChoice(
 
 function readComparison(value: PaneData | undefined): DiffComparison | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const { kind, branch, commit } = value;
+  const { kind, branch, commit, base, compare } = value;
   switch (kind) {
     case "changes":
       return typeof branch === "string" ? { kind, branch } : { kind };
@@ -68,6 +70,10 @@ function readComparison(value: PaneData | undefined): DiffComparison | null {
       return { kind };
     case "commit":
       return typeof commit === "string" ? { kind, commit } : null;
+    case "branches":
+      return typeof base === "string" && typeof compare === "string"
+        ? { kind, base, compare }
+        : null;
     default:
       return null;
   }
@@ -82,11 +88,40 @@ export function availableKinds(options: DiffOptions): ComparisonKind[] {
     "unstaged",
     ...(options.latestTurn ? (["turn"] as const) : []),
     ...(options.commits.length ? (["commit"] as const) : []),
+    ...(options.branches.length ? (["branches"] as const) : []),
   ];
 }
 
-/** Starts a comparison: Changes against the default branch, or the newest commit. */
+/** Usual names for a repository's main branch. The remote's is likely the more recent one. */
+const mainBranches = ["origin/main", "origin/master", "main", "master"];
+
+/**
+ * Compares the branch the work is on or goes to with the main one, keeping either side of `now`
+ * that still exists. Null without branches.
+ */
+function chooseBranches(
+  { branch, targetBranch, branches }: DiffOptions,
+  now?: { base: string; compare: string },
+) {
+  const listed = (name: string | null = null) =>
+    name !== null && branches.includes(name) ? name : null;
+  const base = listed(now?.base);
+  const compare =
+    listed(now?.compare) ??
+    [targetBranch, branch, ...branches].find((name) => listed(name) && name !== base) ??
+    base;
+  if (!compare) return null;
+  const others = branches.filter((name) => name !== compare);
+  const main = mainBranches.find((name) => others.includes(name));
+  return { kind: "branches", base: base ?? main ?? others[0] ?? compare, compare } as const;
+}
+
+/**
+ * Starts a comparison: Changes against the default branch, the newest commit, or the work's
+ * branch against the main one.
+ */
 export function startComparison(kind: ComparisonKind, options: DiffOptions): DiffComparison {
+  if (kind === "branches") return chooseBranches(options) ?? { kind: "changes" };
   if (kind !== "commit") return { kind };
   const newest = options.commits[0];
   return newest ? { kind, commit: newest.commit } : { kind: "changes" };
@@ -100,6 +135,14 @@ export function keepComparison(compare: DiffComparison, options: DiffOptions): D
       : startComparison("commit", options);
   if (compare.kind === "turn") return options.latestTurn ? compare : { kind: "changes" };
   if (compare.kind === "changes" && compare.branch !== undefined)
-    return options.branches.includes(compare.branch) ? compare : { kind: "changes" };
+    // Without a branch of its own, there are no changes to compare with another one.
+    return options.branch !== null && options.branches.includes(compare.branch)
+      ? compare
+      : { kind: "changes" };
+  if (compare.kind === "branches") {
+    const next = chooseBranches(options, compare);
+    if (next?.base === compare.base && next.compare === compare.compare) return compare;
+    return next ?? { kind: "changes" };
+  }
   return compare;
 }

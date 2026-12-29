@@ -3967,6 +3967,29 @@ exports[`operation contracts are stable 1`] = `
                 ],
                 "type": "object",
               },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "base": {
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "compare": {
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "kind": {
+                    "const": "branches",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "kind",
+                  "base",
+                  "compare",
+                ],
+                "type": "object",
+              },
             ],
           },
           "id": {
@@ -4162,6 +4185,29 @@ exports[`operation contracts are stable 1`] = `
                 "required": [
                   "kind",
                   "commits",
+                ],
+                "type": "object",
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "base": {
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "compare": {
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "kind": {
+                    "const": "branches",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "kind",
+                  "base",
+                  "compare",
                 ],
                 "type": "object",
               },
@@ -6351,6 +6397,29 @@ exports[`operation contracts are stable 1`] = `
                 ],
                 "type": "object",
               },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "base": {
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "compare": {
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "kind": {
+                    "const": "branches",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "kind",
+                  "base",
+                  "compare",
+                ],
+                "type": "object",
+              },
             ],
           },
           "directory": {
@@ -6550,6 +6619,29 @@ exports[`operation contracts are stable 1`] = `
                 "required": [
                   "kind",
                   "commits",
+                ],
+                "type": "object",
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "base": {
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "compare": {
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "kind": {
+                    "const": "branches",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "kind",
+                  "base",
+                  "compare",
                 ],
                 "type": "object",
               },
@@ -8434,6 +8526,29 @@ exports[`operation contracts are stable 1`] = `
                       "required": [
                         "kind",
                         "commits",
+                      ],
+                      "type": "object",
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "base": {
+                          "minLength": 1,
+                          "type": "string",
+                        },
+                        "compare": {
+                          "minLength": 1,
+                          "type": "string",
+                        },
+                        "kind": {
+                          "const": "branches",
+                          "type": "string",
+                        },
+                      },
+                      "required": [
+                        "kind",
+                        "base",
+                        "compare",
                       ],
                       "type": "object",
                     },

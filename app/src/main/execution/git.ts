@@ -163,6 +163,13 @@ export async function isRepository(folder: string): Promise<boolean> {
   );
 }
 
+/** Like `isRepository`, but also true for a bare repository, which has branches and no files. */
+export const hasRepository = (folder: string): Promise<boolean> =>
+  tryGit(folder, ["rev-parse", "--git-dir"]).then(
+    ({ code }) => code === 0,
+    () => false,
+  );
+
 export interface Checkout {
   branch: string;
   commit: string;

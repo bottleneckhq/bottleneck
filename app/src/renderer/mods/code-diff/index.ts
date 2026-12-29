@@ -44,6 +44,8 @@ let savedCompare: DiffComparison | null = null;
 let selectedDirectory: string | null = null;
 /** The task whose directory was chosen, by the user or by default. */
 let directoryTask: string | null = null;
+/** A branch comparison to keep when the directory changes. */
+let carried: DiffComparison | null = null;
 let loaded = "";
 let compare: DiffComparison = { kind: "changes" };
 let options: DiffOptions | null = null;
@@ -84,17 +86,23 @@ function chooseDirectory(taskId: string, directories: WorkspaceState["directorie
 
 /** A project's folder, for when there is no task. */
 function projectSource(id: string): Source {
+  const noBranch = "This project's folder is not on a Git branch, so it has no diff.";
+  let detached = false;
   return {
     id,
     directory: null,
     start: { kind: "uncommitted" },
     async options() {
       const { branch, branches, commits } = await sdk.api.call("projects.diffOptions", { id });
-      if (branch === null)
-        throw new Error("This project's folder is not on a Git branch, so it has no diff.");
+      detached = branch === null;
+      if (detached && !branches.length) throw new Error(noBranch);
       return { branch, targetBranch: branch, branches, commits, latestTurn: false };
     },
-    diff: (compare) => sdk.api.call("projects.diff", { id, compare }),
+    async diff(compare) {
+      if (detached && compare.kind !== "branches")
+        throw new Error(`${noBranch} Choose Branches to compare two branches.`);
+      return sdk.api.call("projects.diff", { id, compare });
+    },
     file: async (path, compare) =>
       (await sdk.api.call("projects.diffFile", { id, path, compare })).file,
   };
@@ -149,12 +157,14 @@ async function load(reloadFiles = false) {
     if (loaded !== next) {
       loaded = next;
       compare = target?.compare ??
+        carried ??
         (source && !taskId ? savedCompare : null) ??
         source?.start ?? { kind: "changes" };
       options = null;
       showComparison(compare, options, target !== null);
       clearChanges(source ? "Loading changes…" : "");
     }
+    carried = null;
     if (!source) {
       showNotice(projectSelect.options.length > 1 ? "" : "No projects available.");
       return;
@@ -215,11 +225,13 @@ projectSelect.addEventListener("change", () => {
 });
 directorySelect.addEventListener("change", () => {
   selectedDirectory = directorySelect.value || null;
+  carried = compare.kind === "branches" ? compare : null;
   void load();
 });
 onCompare((choice) => {
   if (!options) return;
-  if ("kind" in choice) compare = startComparison(choice.kind, options);
+  if ("base" in choice) compare = { kind: "branches", ...choice };
+  else if ("kind" in choice) compare = startComparison(choice.kind, options);
   else if ("commit" in choice) compare = { kind: "commit", commit: choice.commit };
   else
     compare =

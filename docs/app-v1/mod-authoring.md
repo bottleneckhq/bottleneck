@@ -506,9 +506,12 @@ Entity fields:
 - **Diff comparison** (`compare`): `{ kind: "changes", branch? }`,
   `{ kind: "uncommitted" }`, `{ kind: "staged" }`, `{ kind: "unstaged" }` (which includes
   untracked files), `{ kind: "turn" }` when a task's `latestTurn` is true,
-  `{ kind: "commit", commit }`, or `{ kind: "commits", commits }`. Take `branch` from
+  `{ kind: "commit", commit }`, `{ kind: "commits", commits }`, or
+  `{ kind: "branches", base, compare }`. Take `branch`, `base`, and `compare` from
   `branches` and use full commit IDs. The choices in `commits` are
   `{ commit, message, committedAt }`.
+  `branches` shows what `compare` has committed since it split from `base`. It works even
+  when `branch` in the options is null, such as after a task's worktree merges.
   Project comparisons also accept commits reachable from a local ref or HEAD.
   `commits` takes 1 to 200 IDs in any order and shows only what they changed. Each
   unbroken run of them is one net diff. When several runs change a file, its `patch`

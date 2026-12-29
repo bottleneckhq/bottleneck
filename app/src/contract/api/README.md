@@ -56,7 +56,9 @@ Task worktrees add two operations. Both return the state in
 `compare`, they are the changes counted by `tasks.changes`. `compare` can instead
 choose another branch, the latest turn, or one commit, from those
 `tasks.diffOptions({ id })` lists, or uncommitted changes: all of them, or only the
-`staged` or `unstaged` ones. Each file has a repository-relative `path`, nullable
+`staged` or `unstaged` ones. `{ kind: "branches", base, compare }` shows what one listed
+branch has committed since it split from another. It needs only the repository, so it
+works without pending changes or a worktree. Each file has a repository-relative `path`, nullable
 `previousPath` for renames or copies, and nullable `patch` with unified hunks
 or change metadata. `truncated` indicates the preview reached its limits.
 

@@ -219,7 +219,11 @@ const examples = {
     },
   },
   "projects.diffFile": {
-    input: { id, path: "example.txt" },
+    input: {
+      id,
+      path: "example.txt",
+      compare: { kind: "branches", base: "origin/main", compare: "feature" },
+    },
     output: { projectId: id, file: null },
   },
   "projects.diffOptions": {

@@ -1026,20 +1026,26 @@ test("edits made after the agent reconciled earlier ones are asked about again",
   expect(git(f.repo, "show", "HEAD:a.txt")).toBe("both\ntwo\nthree\nmore");
 });
 
+/** Gives the project an extra directory with its own repository. */
+function addDirectory(f: ReturnType<typeof setup>, name: string, branch = "main"): string {
+  const folder = join(f.parent, name);
+  mkdirSync(folder);
+  git(folder, "init", "--quiet", "-b", branch);
+  git(folder, "config", "user.name", "Test");
+  git(folder, "config", "user.email", "test@example.com");
+  writeFileSync(join(folder, "README.md"), "one\ntwo\nthree\n");
+  git(folder, "add", ".");
+  git(folder, "commit", "--quiet", "-m", "Initial");
+  f.db
+    .prepare("UPDATE project_device_local SET extra_directory_paths = ?")
+    .run(JSON.stringify([folder]));
+  return folder;
+}
+
 test("lands every directory around uncommitted edits, or none when one conflicts", async () => {
   const { shown, confirmMerge } = choosing("combine");
   const f = setup({ confirmMerge });
-  const api = join(f.parent, "api");
-  mkdirSync(api);
-  git(api, "init", "--quiet", "-b", "main");
-  git(api, "config", "user.name", "Test");
-  git(api, "config", "user.email", "test@example.com");
-  writeFileSync(join(api, "README.md"), "one\ntwo\nthree\n");
-  git(api, "add", ".");
-  git(api, "commit", "--quiet", "-m", "Initial");
-  f.db
-    .prepare("UPDATE project_device_local SET extra_directory_paths = ?")
-    .run(JSON.stringify([api]));
+  const api = addDirectory(f, "api");
   const task = f.queue(f.projectId);
   const { cwd } = (await f.session(1)).request;
   writeFileSync(join(cwd, "a.txt"), "agent\none\ntwo\nthree\n");
@@ -1639,6 +1645,98 @@ test("changes can be compared with another local or remote branch", async () => 
     expect((await f.diffs.diff(task.id, { kind })).files).toEqual([]);
   // Looking at another branch does not change where the task merges.
   expect(f.workspaces.state(task.id).targetBranch).toBe("develop");
+});
+
+test("two branches can be compared after the task's work has merged", async () => {
+  const f = setup();
+  const api = addDirectory(f, "pipelineapi", "master");
+  const commit = (name: string) => {
+    writeFileSync(join(api, name), `${name}\n`);
+    git(api, "add", name);
+    git(api, "commit", "--quiet", "-m", name);
+  };
+  const feature = "feature/separate-endpoints";
+  git(api, "switch", "--quiet", "-c", feature);
+  commit("feature.txt");
+  // Work that reached master after the split is not part of the feature.
+  git(api, "switch", "--quiet", "master");
+  commit("master.txt");
+  git(api, "update-ref", "refs/remotes/origin/master", "master");
+  git(api, "switch", "--quiet", feature);
+
+  const task = f.queue(f.projectId);
+  const { cwd } = (await f.session(1)).request;
+  const worktree = join(cwd, "..", "pipelineapi");
+  writeFileSync(join(worktree, "README.md"), "one\nagent\nthree\n");
+  await f.finish(task);
+  await f.handlers["tasks.merge"]!({ id: task.id });
+  await f.landed(task.id);
+  expect(existsSync(worktree)).toBe(false);
+  writeFileSync(join(api, "README.md"), "not committed\n");
+  const before = [git(api, "status", "--porcelain"), git(api, "for-each-ref")];
+
+  const input = { id: task.id, directory: "pipelineapi" };
+  const options = await f.handlers["tasks.diffOptions"]!(input);
+  expect(options).toMatchObject({ branch: null, targetBranch: feature, commits: [] });
+  expect(options.branches.sort()).toEqual([feature, "master", "origin/master"]);
+  expect((await f.handlers["tasks.diffOptions"]!({ id: task.id })).branches).toEqual(["develop"]);
+  expect((await f.handlers["tasks.diff"]!(input)).files).toEqual([]);
+
+  const patch = "@@ -1,3 +1,3 @@\n one\n-two\n+agent\n three\n";
+  const files = [
+    { path: "README.md", previousPath: null, patch },
+    { path: "feature.txt", previousPath: null, patch: "@@ -0,0 +1 @@\n+feature.txt\n" },
+  ];
+  for (const base of ["master", "origin/master"]) {
+    const compare = { kind: "branches", base, compare: feature } as const;
+    expect(await f.handlers["tasks.diff"]!({ ...input, compare })).toEqual({
+      taskId: task.id,
+      branch: base,
+      files,
+      truncated: false,
+    });
+    expect(
+      (await f.handlers["tasks.diffFile"]!({ ...input, compare, path: "README.md" })).file,
+    ).toEqual(files[0]);
+  }
+  const paths = async (base: string, compare: string) =>
+    (await f.diffs.diff(task.id, { kind: "branches", base, compare }, "pipelineapi")).files.map(
+      ({ path }) => path,
+    );
+  expect(await paths(feature, "master")).toEqual(["master.txt"]);
+  expect(await paths(feature, feature)).toEqual([]);
+  await expect(paths("master~1", feature)).rejects.toThrow("no branch named master~1");
+  await expect(paths("master", "--all")).rejects.toThrow("no branch named --all");
+  git(api, "branch", "unrelated", git(api, "commit-tree", "HEAD^{tree}", "-m", "Elsewhere"));
+  await expect(paths("master", "unrelated")).rejects.toThrow("shares no history with master");
+  git(api, "branch", "-D", "unrelated");
+  expect([git(api, "status", "--porcelain"), git(api, "for-each-ref")]).toEqual(before);
+});
+
+test("a project's branches can be compared, even with a detached HEAD", async () => {
+  const f = setup();
+  git(f.repo, "switch", "--quiet", "-c", "feature");
+  writeFileSync(join(f.repo, "b.txt"), "b\n");
+  git(f.repo, "add", "b.txt");
+  git(f.repo, "commit", "--quiet", "-m", "Add b");
+  git(f.repo, "switch", "--quiet", "--detach", "develop");
+  const id = f.projectId;
+  const compare = { kind: "branches", base: "develop", compare: "feature" } as const;
+  const options = await f.handlers["projects.diffOptions"]!({ id });
+  expect(options).toMatchObject({ branch: null, commits: [] });
+  expect(options.branches.sort()).toEqual(["develop", "feature"]);
+  expect(await f.handlers["projects.diff"]!({ id, compare })).toMatchObject({
+    branch: "develop",
+    files: [{ path: "b.txt", patch: "@@ -0,0 +1 @@\n+b\n" }],
+  });
+  expect(
+    (await f.handlers["projects.diffFile"]!({ id, compare, path: "b.txt" })).file,
+  ).toMatchObject({ path: "b.txt" });
+
+  const empty = setup({ repo: false });
+  await expect(empty.diffs.projectDiff(empty.projectId, compare)).rejects.toThrow(
+    "no Git repository",
+  );
 });
 
 test("one file of a diff can be read with every unchanged line, and nothing else can", async () => {

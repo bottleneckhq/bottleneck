@@ -76,16 +76,37 @@ async function pending(source: ChangeSource): View {
   return since(source, base);
 }
 
-async function comparedWith(source: ChangeSource, name: string): View {
-  const { folder, tip } = source;
+/** The newest commit of a branch the pickers offer. */
+async function branchTip(folder: string, name: string): Promise<string> {
   // Checking the list keeps other Git revision syntax out.
   const commit = (await branchesIn(folder)).includes(name)
     ? await comparableCommit(folder, name)
     : null;
   if (!commit) throw new ApiError("invalid_input", `There is no branch named ${name}.`);
+  return commit;
+}
+
+async function comparedWith(source: ChangeSource, name: string): View {
+  const { folder, tip } = source;
+  const commit = await branchTip(folder, name);
   const base = await mergeBase(folder, commit, tip);
   if (!base) throw new ApiError("invalid_input", `${name} shares no history with these changes.`);
   return since(source, base);
+}
+
+type BranchComparison = Extract<DiffComparison, { kind: "branches" }>;
+
+/** What one branch has committed since it split from another. Reads no files on disk. */
+async function betweenBranches(
+  folder: string | null,
+  { base, compare }: BranchComparison,
+): Promise<{ branch: string; views: DiffView[] }> {
+  if (!folder)
+    throw new ApiError("invalid_input", "There is no Git repository here to compare branches in.");
+  const [from, to] = await Promise.all([branchTip(folder, base), branchTip(folder, compare)]);
+  const split = await mergeBase(folder, from, to);
+  if (!split) throw new ApiError("invalid_input", `${compare} shares no history with ${base}.`);
+  return { branch: base, views: [{ folder, from: split, to, ignored: [] }] };
 }
 
 async function latestTurn(source: ChangeSource): View {
@@ -128,7 +149,7 @@ const only = (view: DiffView | null) => (view ? [view] : []);
 /** The branch and states a comparison means right now. There are none with nothing to show. */
 async function resolve(
   { branch, source }: FoundChanges,
-  compare: DiffComparison,
+  compare: Exclude<DiffComparison, BranchComparison>,
 ): Promise<{ branch: string | null; views: DiffView[] }> {
   if (!source) return { branch, views: [] };
   switch (compare.kind) {
@@ -156,24 +177,12 @@ async function resolve(
   }
 }
 
-async function readDiff(found: FoundChanges, compare: DiffComparison) {
-  const { branch, views } = await resolve(found, compare);
-  return { branch, ...(await diffPatches(views)) };
-}
-
-async function readFile(found: FoundChanges, path: string, compare: DiffComparison) {
-  return diffFile((await resolve(found, compare)).views, path);
-}
-
-/** The branches and commits that can be compared. */
-async function choices({ source }: FoundChanges) {
-  if (!source) return { branch: null, branches: [], commits: [] };
+/** The branches and commits that can be compared. Branches need only a repository. */
+async function choices({ source }: FoundChanges, repository: string | null) {
+  const branches = repository ? await branchesIn(repository) : [];
+  if (!source) return { branch: null, branches, commits: [] };
   const { folder, branch, tip, target } = source;
-  return {
-    branch,
-    branches: await branchesIn(folder),
-    commits: await recentCommits(folder, tip, target),
-  };
+  return { branch, branches, commits: await recentCommits(folder, tip, target) };
 }
 
 /**
@@ -204,8 +213,21 @@ export function createTaskDiffs({
   changeSource,
   projectSource,
   projectFolder,
-}: Pick<Workspaces, "changeSource" | "projectSource" | "projectFolder">) {
+  taskRepository,
+  projectRepository,
+}: Pick<
+  Workspaces,
+  "changeSource" | "projectSource" | "projectFolder" | "taskRepository" | "projectRepository"
+>) {
+  async function taskComparison(taskId: string, compare: DiffComparison, directory?: string) {
+    return compare.kind === "branches"
+      ? betweenBranches(await taskRepository(taskId, directory), compare)
+      : resolve(await changeSource(taskId, { directory }), compare);
+  }
+
   async function projectComparison(projectId: string, compare: DiffComparison) {
+    if (compare.kind === "branches")
+      return betweenBranches(await projectRepository(projectId), compare);
     if (compare.kind !== "commit" && compare.kind !== "commits")
       return resolve(await projectSource(projectId), compare);
     const folder = projectFolder(projectId);
@@ -228,7 +250,8 @@ export function createTaskDiffs({
       compare: DiffComparison = { kind: "changes" },
       directory?: string,
     ): Promise<TaskDiff> {
-      return { taskId, ...(await readDiff(await changeSource(taskId, { directory }), compare)) };
+      const { branch, views } = await taskComparison(taskId, compare, directory);
+      return { taskId, branch, ...(await diffPatches(views)) };
     },
 
     async file(
@@ -237,8 +260,8 @@ export function createTaskDiffs({
       compare: DiffComparison = { kind: "changes" },
       directory?: string,
     ): Promise<TaskDiffFile> {
-      const found = await changeSource(taskId, { directory });
-      return { taskId, file: await readFile(found, path, compare) };
+      const { views } = await taskComparison(taskId, compare, directory);
+      return { taskId, file: await diffFile(views, path) };
     },
 
     async options(taskId: string, directory?: string): Promise<TaskDiffOptions> {
@@ -248,7 +271,7 @@ export function createTaskDiffs({
         taskId,
         targetBranch: found.branch,
         latestTurn: !!turns && (turns.active || turns.saved.length > 0),
-        ...(await choices(found)),
+        ...(await choices(found, await taskRepository(taskId, directory))),
       };
     },
 
@@ -270,7 +293,8 @@ export function createTaskDiffs({
     },
 
     async projectOptions(projectId: string): Promise<ProjectDiffOptions> {
-      return { projectId, ...(await choices(await projectSource(projectId))) };
+      const found = await projectSource(projectId);
+      return { projectId, ...(await choices(found, await projectRepository(projectId))) };
     },
   };
 }

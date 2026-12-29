@@ -20,6 +20,9 @@ function comparison({ compare }: DiffComment): string {
   if (compare.kind === "commit") return ` in commit ${compare.commit.slice(0, 12)}`;
   if (compare.kind === "commits")
     return ` in commits ${compare.commits.map((commit) => commit.slice(0, 12)).join(", ")}`;
+  // Its line numbers are that branch's, which may not be the one the agent has checked out.
+  if (compare.kind === "branches")
+    return ` in branch ${compare.compare}, compared with ${compare.base}`;
   // Its line numbers are the staged version's, which can differ from the file on disk.
   if (compare.kind === "staged") return " in the staged changes";
   return "";

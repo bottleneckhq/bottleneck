@@ -107,6 +107,8 @@ const commitIdSchema = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
  * `commits`: only the listed commits, in any order. Each unbroken run of them is one net diff. A
  * file changed by several runs has their patches in one `patch`, oldest first, each after a line
  * such as `Commit 1a2b3c4d` or `Commits 1a2b3c4d to 5e6f7a8b`.
+ * `branches`: what the `compare` branch has committed since it split from `base`, like
+ * `git diff base...compare`. It needs only the repository, not a task's worktree or pending work.
  * `tasks.diffOptions` lists the branches, turn, and commits a task can use.
  */
 export const diffComparisonSchema = z.discriminatedUnion("kind", [
@@ -117,6 +119,7 @@ export const diffComparisonSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("turn") }),
   z.object({ kind: z.literal("commit"), commit: commitIdSchema }),
   z.object({ kind: z.literal("commits"), commits: z.array(commitIdSchema).min(1).max(200) }),
+  z.object({ kind: z.literal("branches"), base: z.string().min(1), compare: z.string().min(1) }),
 ]);
 export type DiffComparison = z.infer<typeof diffComparisonSchema>;
 
@@ -129,7 +132,10 @@ const diffFileSchema = z.object({
 /** A bounded, read-only preview of one comparison. */
 export const taskDiffSchema = z.object({
   taskId: uuidV7Schema,
-  /** The branch compared with for `changes`; otherwise the same branch as `tasks.changes`. */
+  /**
+   * The branch compared with for `changes`, or the base for `branches`; otherwise the same branch
+   * as `tasks.changes`.
+   */
   branch: z.string().min(1).nullable(),
   files: z.array(diffFileSchema),
   truncated: z.boolean(),
@@ -156,7 +162,11 @@ const diffCommitSchema = z.object({
 /** The comparisons `tasks.diff` accepts for a task now. */
 export const taskDiffOptionsSchema = z.object({
   taskId: uuidV7Schema,
-  /** The task's own branch, or the one checked out in the project folder it uses. */
+  /**
+   * The task's own branch, or the one checked out in the project folder it uses. Null when there
+   * is none, such as before its worktree exists or after it merges. Then only `branches` has
+   * anything to show.
+   */
   branch: z.string().min(1).nullable(),
   /** What `changes` compares with by default; the same branch as `tasks.changes`. */
   targetBranch: z.string().min(1).nullable(),
@@ -189,7 +199,10 @@ export type ProjectDiffFile = z.infer<typeof projectDiffFileSchema>;
 /** What `projects.diff` can compare in a project's folder now. */
 export const projectDiffOptionsSchema = z.object({
   projectId: uuidV7Schema,
-  /** The branch checked out in the folder. Null outside Git or with a detached HEAD. */
+  /**
+   * The branch checked out in the folder. Null outside Git or with a detached HEAD, where
+   * `branches` can still be compared with each other.
+   */
   branch: z.string().min(1).nullable(),
   /** Local and remote-tracking branches, newest commit first, without Bottleneck's task branches. */
   branches: z.array(z.string().min(1)),

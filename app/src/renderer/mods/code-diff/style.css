@@ -28,6 +28,7 @@ body {
 .toolbar {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -98,6 +99,20 @@ h1 {
   font: 11px var(--mono);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* A row of its own, so that two long branch names fit in a narrow pane. */
+.pair {
+  display: grid;
+  flex: 1 0 100%;
+  grid-template-columns: auto minmax(0, max-content) auto minmax(0, max-content);
+  align-items: center;
+  gap: 6px;
+}
+
+.branch-label {
+  color: var(--text-dim);
+  font-size: 11px;
 }
 
 button,
