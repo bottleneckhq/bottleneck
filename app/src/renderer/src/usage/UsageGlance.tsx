@@ -48,7 +48,18 @@ export function UsageGlance({
   return (
     <>
       <section className={styles.glanceLimits}>
-        <h3 className={styles.heading}>What&rsquo;s left</h3>
+        {/* At the top, so the button stays put while each agent's limits load. */}
+        <div className={appStyles.agentMenuHeader}>
+          <h3 className={styles.heading}>What&rsquo;s left</h3>
+          <button
+            type="button"
+            className={styles.glanceDetails}
+            aria-keyshortcuts="Meta+U Control+U"
+            onClick={onOpenDetails}
+          >
+            Details <kbd>⌘U</kbd>
+          </button>
+        </div>
         {limits.map((limit) => (
           <GlanceLimit key={limit.provider} limit={limit} now={now} />
         ))}
@@ -58,9 +69,6 @@ export function UsageGlance({
         />
       </section>
       <GlanceToday />
-      <button type="button" onClick={onOpenDetails}>
-        See full usage
-      </button>
     </>
   );
 }

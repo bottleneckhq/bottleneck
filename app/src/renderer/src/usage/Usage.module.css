@@ -48,6 +48,15 @@
   gap: 14px;
 }
 
+.glanceLimits .heading {
+  color: var(--text);
+}
+
+.glanceDetails {
+  padding: 3px 8px;
+  font-size: 11px;
+}
+
 .glanceAgent {
   display: grid;
   gap: 5px;
