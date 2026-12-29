@@ -17,7 +17,7 @@ test.each(["pending_approval", "needs_input", "done"] as const)(
     const html = renderToStaticMarkup(createElement(TaskReply, { ...props, status }));
     expect(html).toContain('aria-label="Reply to the agent"');
     expect(html).toContain("Please adjust the output.");
-    expect(html).toMatch(/<button[^>]*>Send<\/button>/);
+    expect(html).toMatch(/<button[^>]*>Send <kbd>⌘↵<\/kbd><\/button>/);
     expect(html).not.toContain("Retry prompt");
   },
 );
@@ -26,7 +26,7 @@ test.each(["working", "queued"] as const)("keeps Send and offers a stop button i
   const html = renderToStaticMarkup(
     createElement(TaskReply, { ...props, status, onStop: vi.fn() }),
   );
-  expect(html).toMatch(/<button[^>]*>Send<\/button>/);
+  expect(html).toMatch(/<button[^>]*>Send <kbd>⌘↵<\/kbd><\/button>/);
   expect(html).toMatch(/<button[^>]*aria-label="Stop task"/);
   expect(html).not.toContain("Add follow-up");
 });
@@ -44,6 +44,29 @@ test.each([
     }),
   );
   expect(html).toContain(`aria-label="${label}"`);
+});
+
+test("leaves stopping to the step above the reply", () => {
+  const html = renderToStaticMarkup(
+    createElement(TaskReply, { ...props, status: "working", step: "Working" }),
+  );
+  expect(html).toContain('data-status="working">Working');
+  expect(html).not.toContain("Stop task");
+});
+
+test("highlights Send only once there is something to send", () => {
+  const render = (value: string) =>
+    renderToStaticMarkup(createElement(TaskReply, { ...props, status: "done", value }));
+  expect(render("Go on")).toMatch(/<button class="_primary_[^>]*>Send/);
+  expect(render("")).toMatch(/<button disabled=""[^>]*>Send/);
+});
+
+test("shows how full the context is", () => {
+  const contextUsage = { used: 84_200, limit: 258_400 };
+  const html = renderToStaticMarkup(
+    createElement(TaskReply, { ...props, status: "done", contextUsage }),
+  );
+  expect(html).toContain("84.2K context · 33% used");
 });
 
 test("starts at an automatic height with a labeled resize handle", () => {

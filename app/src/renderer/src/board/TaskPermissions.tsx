@@ -442,19 +442,35 @@ function ApprovalCard({
   );
 }
 
-/** A pending agent question, shown at the end of the timeline with clickable choices. */
-export function TaskQuestion({ control }: { control: TaskExecutionControl }) {
+/** What to call a request in one line: its question, or a title when it has several or a long one. */
+export function questionHeadline({ title, questions }: ExecutionState["requests"][number]) {
+  const [only, ...others] = questions;
+  return only?.question && others.length === 0 && only.question.length <= 160
+    ? only.question
+    : title;
+}
+
+/** A pending agent question with clickable choices, above the box that can answer it in words. */
+export function TaskQuestion({
+  control,
+  headline = true,
+}: {
+  control: TaskExecutionControl;
+  /** Off when `questionHeadline` is already shown above. */
+  headline?: boolean;
+}) {
   const answering = control.answering;
   if (!answering) return null;
   const { request, chosen } = answering;
+  const shown = questionHeadline(request);
   const typed = request.questions.some((item) => item.allowsOther);
   return (
     <section className={styles.taskQuestion} aria-label="Agent question">
-      <strong>{request.title}</strong>
+      {headline && <strong>{shown}</strong>}
       {request.questions.map((item) => (
-        <fieldset key={item.id} disabled={control.busy}>
+        <fieldset key={item.id} aria-label={item.question || undefined} disabled={control.busy}>
           {item.header && <legend>{item.header}</legend>}
-          {item.question && <p>{item.question}</p>}
+          {item.question && item.question !== shown && <p>{item.question}</p>}
           {item.options.length > 0 && (
             <div className={styles.questionOptions}>
               {item.options.map((option) => (
@@ -477,16 +493,7 @@ export function TaskQuestion({ control }: { control: TaskExecutionControl }) {
           )}
         </fieldset>
       ))}
-      <footer>
-        <small>
-          {typed
-            ? "Choose an option or type your answer in the reply box."
-            : "Choose an option to answer."}
-        </small>
-        <button type="button" disabled={control.busy} onClick={() => void answering.skip()}>
-          Skip question
-        </button>
-      </footer>
+      {!typed && <small>Choose an option to answer.</small>}
     </section>
   );
 }

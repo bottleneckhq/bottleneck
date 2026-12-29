@@ -186,7 +186,7 @@ column for its status, whatever the column's rules or `whenFinished` say.
 | `finish` | Marks the task done. Never merges, and fails if that would delete unmerged work, unless `discardUnmerged` is set |
 | `stop`   | Stops the agent and returns the task to Draft |
 
-A column's `buttons` are the ones at the bottom of Task Detail. A button stores a label, an
+A column's `buttons` are the ones above the reply box in Task Detail. A button stores a label, an
 `action`, and `to`, the column the card goes to. The action is one of those above or `merge`,
 and replaces what `to` does when a card arrives: a button that only moves a card to a column
 that runs agents starts none, while dragging the card there does. Only `finish` and `merge`
@@ -286,7 +286,7 @@ Task references use `bottleneck-task#<uuid>`, with the task's full UUIDv7. Task
 Detail copies this form. Prompts, replies, and agent messages keep the reference
 as text. The shell turns references into links, including inline code references
 and Markdown links with a task reference as the destination. The default link
-label and the Task Detail copy button show the same six-digit number derived
+label and the tooltip of Task Detail's copy button show the same six-digit number derived
 from the UUID. Custom Markdown link text takes precedence. Links use the full
 UUID to open the task from the local board, or report that it is unavailable.
 The dispatcher explains the syntax to agents when it sends a prompt containing a reference,
@@ -382,13 +382,19 @@ OpenCode writes long replies to activity in entries of up to 16,000 UTF-16 code
 units. The final entry carries the reply ending into turn completion so the
 [worktree merge subject](worktrees.md) can be extracted.
 
-Task Detail groups completed run progress into an expandable “Worked for”
-row placed before the final response. This row shows the local finish time
-after the elapsed duration. Individual timeline events omit their timestamps.
+Task Detail splits activity into turns: one or more messages, then the work and response that
+followed. Every turn but the latest folds to one line. A message sent while an agent runs
+belongs to the next turn, and one typed in that run's terminal, which has a `runId`, to the
+current one. The conversation with Bottleneck's agent uses the same turns without folding them.
+
+Within a turn, completed run progress folds into an expandable count of commands and updates
+before the final response, with the elapsed time beside it. The response shows the local finish
+time. Other timeline events omit their timestamps.
 The renderer uses the saved run timing,
 with start and exit event timestamps as a fallback. The summary covers elapsed
 time from start to finish. The feed keeps paginating over the raw timeline so
-older steps can join an existing summary as they load.
+older steps can join an existing summary as they load. It also loads older pages until it has
+the prompt of the latest turn.
 
 Board and project task cards derive their previews from existing run and event
 records, plus the live request from `tasks.execution` for a permission wait.

@@ -5,7 +5,7 @@ This describes the current implementation.
 ## Native modes and UI
 
 Bottleneck uses native provider identifiers and explanations, not one shared
-Plan/Manual/Auto/Always policy. The project/provider/model/effort footer has a
+Plan/Manual/Auto/Always policy. The provider/model/effort line below the prompt or reply has a
 clickable mode badge. Shift+Tab cycles enabled modes in the focused prompt,
 reply, or mode button, including while autocomplete is open, and never moves
 focus there. While task detail is open and no dialog is, Shift+Tab cycles that

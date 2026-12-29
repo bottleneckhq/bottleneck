@@ -7,6 +7,7 @@ import { TaskReply } from "./TaskReply";
 import {
   PermissionModePicker,
   executionModeControl,
+  questionHeadline,
   type TaskExecutionControl,
 } from "./TaskPermissions";
 
@@ -61,4 +62,31 @@ test("the picker explains unavailable choices and opens outside pane clipping", 
   expect(html).toContain("Not available under this account policy.");
   expect(html).toContain("Provider permission documentation");
   expect(html).toContain("Sandbox required except in Full Access");
+});
+
+test("names a request by its question, unless there are several or it is long", () => {
+  const item = {
+    id: "scope",
+    header: "Scope",
+    question: "Which epics come first?",
+    options: [],
+    multiSelect: false,
+    allowsOther: true,
+    secret: false,
+  };
+  const request: ExecutionState["requests"][number] = {
+    id: "request",
+    runId: "run",
+    kind: "question",
+    title: "Claude has a question",
+    detail: "",
+    canAllow: false,
+    questions: [item],
+    createdAt: 1,
+  };
+  expect(questionHeadline(request)).toBe("Which epics come first?");
+  expect(questionHeadline({ ...request, questions: [item, item] })).toBe("Claude has a question");
+  expect(
+    questionHeadline({ ...request, questions: [{ ...item, question: "Why? ".repeat(40) }] }),
+  ).toBe("Claude has a question");
 });

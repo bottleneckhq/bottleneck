@@ -7,36 +7,44 @@ import { AttentionIcon, BranchIcon, WorktreeIcon } from "./icons";
 import { errorMessage } from "./task-display";
 import { conflictsIn, directoryLabel, listNames, workspaceProgress } from "./workspace-display";
 
+/** Where a started task works. Fixed at its first run, so it is only a label. */
+export function WorktreeLabel({ enabled }: { enabled: boolean }) {
+  return (
+    <span
+      className={styles.help}
+      title={
+        enabled
+          ? "This task works in its own worktree, including replies after a merge. This can't change once a task runs."
+          : "This task works in the project folder. This can't change once a task runs."
+      }
+    >
+      {enabled ? "Worktree" : "Project folder"}
+    </span>
+  );
+}
+
 export function WorktreeButton({
   enabled,
   disabled,
   unavailable = false,
-  fixed = false,
   onClick,
 }: {
   enabled: boolean;
   disabled: boolean;
   /** The folder is outside Git, so the button can only turn worktrees off. */
   unavailable?: boolean;
-  /** The task is no longer a new draft, so the button only shows its choice. */
-  fixed?: boolean;
   onClick: () => void;
 }) {
-  const title = fixed
-    ? enabled
-      ? "Worktree on: This task works in its own worktree, including replies after a merge. This can't change once a task runs."
-      : "Worktree off: This task works in the project folder. This can't change once a task runs."
-    : unavailable
-      ? "Use worktree: This folder is not a Git repository. Initialize Git and make a first commit to use worktrees."
-      : "Use worktree: Work on a separate branch and copy of the files";
+  const title = unavailable
+    ? "Use worktree: This folder is not a Git repository. Initialize Git and make a first commit to use worktrees."
+    : "Use worktree: Work on a separate branch and copy of the files";
   return (
     <button
       type="button"
       className={styles.worktreeButton}
       aria-label="Use worktree"
       aria-pressed={enabled}
-      disabled={disabled || fixed}
-      data-fixed={fixed ? "" : undefined}
+      disabled={disabled}
       title={title}
       onClick={onClick}
     >
@@ -106,7 +114,7 @@ export function WorktreeStatus({
 }
 
 /**
- * The branch the task's work goes to, with the lines that are not on it yet. With several
+ * The lines that are not merged yet, and the branch they go to. With several
  * worktrees, a count of branches that opens a list of them, and the lines in all of them.
  */
 export function BranchChanges({
@@ -139,7 +147,7 @@ export function BranchChanges({
   const title = several
     ? undefined
     : worktree
-      ? `This task merges into ${branch}. The counts are its lines that are not merged yet.`
+      ? `${worktreeBranch ?? "This task"} merges into ${branch}. The counts are its lines that are not merged yet.`
       : `This task works on ${branch} in the project folder. The counts are all uncommitted lines there.`;
   const counts = (
     <>
@@ -150,13 +158,22 @@ export function BranchChanges({
   const label = `${additions} lines added, ${deletions} lines deleted`;
   return (
     <span className={styles.branchChanges} title={title}>
-      {worktreeBranch && (
-        <>
-          <WorktreeIcon className={styles.branchIcon} />
-          <code title={worktreeBranch}>{worktreeBranch.replace(/^bottleneck\//, "")}</code>
-          <span aria-hidden="true">→</span>
-        </>
+      {onOpenDiff ? (
+        <button
+          type="button"
+          className={styles.diffButton}
+          aria-label={`Open Code Diff, ${label}`}
+          title="Open Code Diff"
+          onClick={onOpenDiff}
+        >
+          {counts}
+        </button>
+      ) : (
+        <span className={styles.lineCounts} aria-label={label}>
+          {counts}
+        </span>
       )}
+      {worktree && <span aria-hidden="true">→</span>}
       {several ? (
         <DirectoryBranches
           changes={changes}
@@ -176,21 +193,6 @@ export function BranchChanges({
           <BranchIcon className={styles.branchIcon} />
           <code>{branch}</code>
         </>
-      )}
-      {onOpenDiff ? (
-        <button
-          type="button"
-          className={styles.diffButton}
-          aria-label={`Open Code Diff, ${label}`}
-          title="Open Code Diff"
-          onClick={onOpenDiff}
-        >
-          {counts}
-        </button>
-      ) : (
-        <span className={styles.lineCounts} aria-label={label}>
-          {counts}
-        </span>
       )}
     </span>
   );

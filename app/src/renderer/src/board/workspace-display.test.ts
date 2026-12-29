@@ -93,7 +93,7 @@ test("project settings explain a plain folder and a limit that prevents parallel
   expect(plain).not.toContain("Setup command");
 });
 
-test("the footer names the branch and its pending lines, and hides without a branch", () => {
+test("the dock shows the pending lines and where they go, and hides without a branch", () => {
   const changes = {
     taskId: uuidv7(),
     branch: "develop",
@@ -125,7 +125,7 @@ test("the footer names the branch and its pending lines, and hides without a bra
     }),
   );
   expect(editable).toMatch(
-    /title="bottleneck\/fix">fix<\/code>.*→.*<code>develop<\/code>.*\+12.*−3/,
+    /title="bottleneck\/fix merges into develop\..*\+12.*−3.*→.*<code>develop<\/code>/,
   );
   expect(editable).toContain('aria-label="Merge into: develop. Change branch"');
   expect(html).not.toContain("<button");

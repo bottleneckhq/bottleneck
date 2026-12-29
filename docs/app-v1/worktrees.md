@@ -18,8 +18,8 @@ started in the folder.
   the command removes it from the prompt. In a saved draft, the choice saves at
   once, as the button's does.
 - The choice is fixed at the first run. A task that started in the project
-  folder stays there. The button stays in the reply footer, disabled, to show
-  whether replies use a worktree, including after a merge.
+  folder stays there. A **Worktree** or **Project folder** label below the reply shows
+  where replies work, including after a merge.
 - General always uses the folder itself. In a folder outside Git, the button
   still shows when the project defaults to worktrees, but it can only turn them
   off; once off it is disabled. A task left on fails with a message asking for
@@ -94,8 +94,8 @@ untracked file that the task also adds counts as an edit: it lands without askin
 both are the same, and otherwise only the agent can combine them. Task detail shows the reason. Finding edits before you merge has the same limits as
 finding conflicts. The CLI asks the same question when a merge runs into edits.
 
-The bottom of task detail, left of **Merge** or **Done**, shows the worktree icon
-and its branch identifier, with an arrow to the target branch. The line counts
+Above the reply box, left of **Merge** or **Done**, task detail shows line counts with an
+arrow to the target branch. Hover it for the name of the worktree's branch. The counts
 show additions and deletions that are not merged yet, including work the agent has
 not finished. Before the worktree exists, it shows the selected target or the
 branch the project folder has checked out. A task with worktrees turned off
@@ -106,7 +106,7 @@ It is hidden for folders outside Git or with a detached HEAD.
 Tasks with several worktrees show [a count of branches](#extra-directories) instead of
 the target branch.
 
-Above the reply box, task detail shows worktree setup, merge, and check progress
+Under that line, task detail shows worktree setup, merge, and check progress
 as well as worktree errors. Idle worktrees leave that area empty. The activity
 timeline shows worktree creation with the branch and base, along with failures.
 It omits preparation and save confirmations.

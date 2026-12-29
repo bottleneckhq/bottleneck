@@ -36,7 +36,8 @@ import {
   isExternalRun,
   titleFromPrompt,
 } from "./task-display";
-import { TaskActivity } from "./TaskActivity";
+import { formatDuration, fullTime, shortTime } from "./activity-events";
+import { TaskActivity, type ContextUsage } from "./TaskActivity";
 import type { TaskFilePreview } from "./links";
 import { CopyReferenceButton } from "./CopyReferenceButton";
 import { StatusBadge } from "./StatusBadge";
@@ -44,8 +45,8 @@ import { CloseIcon, MoreIcon } from "./icons";
 import { AgentFields, RefreshModelsButton } from "./TaskFields";
 import { Modal } from "./Modal";
 import { TaskTitle } from "./TaskTitle";
-import { AddTagButton, TagFields } from "./TaskTags";
-import { AgentSummary, TaskReply } from "./TaskReply";
+import { TagFields } from "./TaskTags";
+import { AgentSummary, StopButton, TaskReply } from "./TaskReply";
 import { ModelSwitchNotice, ResumeGauge, useResumeEstimate } from "./ResumeGauge";
 import { api } from "../api";
 import { PromptInput } from "./PromptInput";
@@ -62,7 +63,13 @@ import {
   useTaskWorkspace,
   useWorktreeDefault,
 } from "./use-workspaces";
-import { BranchChanges, ConflictWarning, WorktreeButton, WorktreeStatus } from "./Worktree";
+import {
+  BranchChanges,
+  ConflictWarning,
+  WorktreeButton,
+  WorktreeLabel,
+  WorktreeStatus,
+} from "./Worktree";
 import { isMerging, isMergeable, discardWarning, discardsWork } from "./workspace-display";
 import { editedEpic, type ComposerDraft, type ComposerEpic } from "./composer-draft";
 import { AttachmentList, useImageAttachments } from "./Attachments";
@@ -72,8 +79,8 @@ import { useReplyDraft } from "./use-reply-draft";
 import {
   PermissionModePicker,
   TaskPermissionStatus,
-  TaskQuestion,
   executionModeControl,
+  questionHeadline,
   reserveModeShortcut,
   useTaskExecution,
 } from "./TaskPermissions";
@@ -85,6 +92,7 @@ import {
 } from "../../../shared/permission-modes";
 import { columnMoveOutcome, statusOutcome, taskToast } from "../toasts/task-toasts";
 import { ToastPublisher } from "../toasts/use-toasts";
+import detail from "./TaskDetail.module.css";
 
 export type TaskDetailCloseReason = "dismissed" | "saved" | "done" | "archived";
 
@@ -147,7 +155,7 @@ export function TaskDetail({
   const publishToast = useContext(ToastPublisher);
   const [resolvingCheck, setResolvingCheck] = useState(false);
   const [finishing, setFinishing] = useState(false);
-  const detail = useRef<HTMLElement>(null);
+  const root = useRef<HTMLElement>(null);
   const actions = useRef<HTMLDivElement>(null);
   /** The task these edits started from: the last one received or autosaved. */
   const previousTask = useRef(task);
@@ -157,6 +165,7 @@ export function TaskDetail({
   // Refs, since a save queued behind another was given edits from before that one finished.
   const savedImages = useRef(new Set<string>());
   const createdEpic = useRef<ComposerEpic | null>(null);
+  const [contextUsage, setContextUsage] = useState<ContextUsage | null>(null);
   const [runHistory, setRunHistory] = useState<{ taskId: string; runs: Run[] } | null>(null);
   const runs = runHistory?.taskId === task.id ? runHistory.runs : undefined;
   const hasStarted = runs?.some((run) => run.timing.startedAt !== null);
@@ -290,7 +299,7 @@ export function TaskDetail({
     !projectDirty,
   );
   const worktreeToggles = worktreeShown && Boolean(worktreeDefault?.git || workspace?.worktree);
-  // Like the footer button, /worktree saves the task's choice at once instead of in the draft.
+  // Like the button beside it, /worktree saves the task's choice at once instead of in the draft.
   const worktreeCommands: PromptCommand[] =
     workspace && worktreeToggles
       ? [
@@ -867,7 +876,7 @@ export function TaskDetail({
         return;
       }
       if (isFocusInput(event)) {
-        const input = detail.current?.querySelector<HTMLElement>("textarea:not(:disabled)");
+        const input = root.current?.querySelector<HTMLElement>("textarea:not(:disabled)");
         if (!input) return;
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -925,234 +934,145 @@ export function TaskDetail({
     }
   }
 
-  const branchChanges = (
-    <BranchChanges
-      key={task.id}
-      changes={changes}
-      worktree={workspace?.worktree ?? false}
-      worktreeBranch={workspace?.worktree && workspace.phase !== "merged" ? workspace.branch : null}
-      directories={workspace?.directories ?? []}
-      projectPath={worktreeDefault?.path}
-      onOpenDiff={onOpenDiff}
-      {...(workspace &&
-        task.status !== "working" &&
-        !projectDirty &&
-        (!workspace.worktree || (!merging && workspace.phase !== "preparing")) && {
-          onChange: setChanges,
-        })}
-    />
-  );
+  // Only one button is highlighted. Writing a reply hands it from the task's next step to Send.
+  const replying =
+    !editableDraft &&
+    (execution.answering
+      ? Boolean(reply.trim()) || execution.answering.chosenAll
+      : hasReplyContent(replyDraft));
+  const next = { "data-next": "", ...(!replying && { className: styles.primary }) };
 
-  const worktreeButton = workspace && worktreeDefault && worktreeShown && (
-    <WorktreeButton
-      enabled={workspace.worktree}
-      disabled={board.busy || !worktreeToggles}
-      unavailable={!worktreeDefault.git}
-      fixed={!editableDraft}
-      onClick={() => void changeWorktree(!workspace.worktree)}
-    />
-  );
-
-  const columnButtons = buttons.map((button, index) => (
-    <button
-      key={index}
-      type="button"
-      className={button.main ? styles.primary : undefined}
-      title={button.description}
-      disabled={!canPress(button)}
-      aria-describedby={gaugeByRetry && button === runButton ? resumeDescription : undefined}
-      onClick={() => void press(button)}
-    >
-      {merging && button === mergeButton ? "Merging…" : button.label}
-      {button.main && (
-        <>
-          {" "}
-          <kbd>⌘⇧↵</kbd>
-        </>
-      )}
-      {editableDraft && button === runButton && !button.main && (
-        <>
-          {" "}
-          <kbd>⌘↵</kbd>
-        </>
-      )}
+  // The main button comes last, at the end of the line.
+  const columnButtons = [...buttons]
+    .sort((a, b) => Number(a.main) - Number(b.main))
+    .map((button) => (
+      <button
+        key={buttons.indexOf(button)}
+        type="button"
+        {...(button.main && next)}
+        title={button.description}
+        disabled={!canPress(button)}
+        aria-describedby={gaugeByRetry && button === runButton ? resumeDescription : undefined}
+        onClick={() => void press(button)}
+      >
+        {merging && button === mergeButton ? "Merging…" : button.label}
+        {button.main && (
+          <>
+            {" "}
+            <kbd>⌘⇧↵</kbd>
+          </>
+        )}
+        {editableDraft && button === runButton && !button.main && (
+          <>
+            {" "}
+            <kbd>⌘↵</kbd>
+          </>
+        )}
+      </button>
+    ));
+  const ownMerge = offersOwnMerge && (
+    <button type="button" {...(!hasMain && next)} disabled={!canFinish} onClick={finish}>
+      {merging ? "Merging…" : "Merge"} {!hasMain && <kbd>⌘⇧↵</kbd>}
     </button>
-  ));
+  );
+  const stoppable =
+    task.status === "working" || task.status === "queued" || Boolean(execution.state?.runId);
 
-  const taskActions = (
-    <>
-      {branchChanges}
+  /** Where the task stands, and everything that can be done about it. */
+  const step = (
+    <div className={detail.step}>
+      <StatusBadge status={task.status} {...(isDraft && { label: "Draft" })} />
+      <StepNote
+        task={task}
+        run={lastRun}
+        question={execution.answering && questionHeadline(execution.answering.request)}
+        preview={board.activityPreviews.get(task.id)?.text}
+      />
+      <BranchChanges
+        key={task.id}
+        changes={changes}
+        worktree={workspace?.worktree ?? false}
+        worktreeBranch={
+          workspace?.worktree && workspace.phase !== "merged" ? workspace.branch : null
+        }
+        directories={workspace?.directories ?? []}
+        projectPath={worktreeDefault?.path}
+        onOpenDiff={onOpenDiff}
+        {...(workspace &&
+          task.status !== "working" &&
+          !projectDirty &&
+          (!workspace.worktree || (!merging && workspace.phase !== "preparing")) && {
+            onChange: setChanges,
+          })}
+      />
       {offersMerge && <ConflictWarning changes={changes} />}
       {gaugeByRetry && resumeGauge}
-      {columnButtons}
-      {offersOwnMerge && (
-        <button
-          type="button"
-          className={hasMain ? undefined : styles.primary}
-          disabled={!canFinish}
-          onClick={finish}
-        >
-          {merging ? "Merging…" : "Merge"} {!hasMain && <kbd>⌘⇧↵</kbd>}
-        </button>
-      )}
-      {task.status === "done" && workspace?.unmerged && !mergeButton && (
-        <button
-          type="button"
-          className={styles.primary}
-          disabled={board.busy || merging || finishing}
-          onClick={() => {
-            void merge();
-          }}
-        >
-          {merging ? "Merging…" : "Merge"}
-        </button>
-      )}
-      {editsDirty && (
-        <button
-          type="button"
-          disabled={board.busy || !canSaveEdits}
-          onClick={() => {
-            void save();
-          }}
-        >
-          Save changes
-        </button>
-      )}
-    </>
+      <div className={detail.acts}>
+        {stoppable && (
+          <StopButton
+            label={execution.answering?.pausable ? "Pause and answer later" : "Stop task"}
+            disabled={board.busy || merging}
+            onClick={() => {
+              // A paused question stays in Needs input, ready to answer after the agent stops.
+              if (execution.answering?.pausable)
+                void changeStatus("needs_input", { needsInputReason: "question" });
+              else void changeStatus("draft");
+            }}
+          >
+            {execution.answering?.pausable ? "Pause" : "Stop"}
+          </StopButton>
+        )}
+        {editableDraft ? (
+          <button
+            type="button"
+            disabled={!canSaveAndClose}
+            onClick={() => {
+              void saveAndClose();
+            }}
+          >
+            Save draft <kbd>⌘S</kbd>
+          </button>
+        ) : (
+          editsDirty && (
+            <button
+              type="button"
+              disabled={board.busy || !canSaveEdits}
+              onClick={() => {
+                void save();
+              }}
+            >
+              Save changes
+            </button>
+          )
+        )}
+        {hasMain && ownMerge}
+        {columnButtons}
+        {!hasMain && ownMerge}
+        {task.status === "done" && workspace?.unmerged && !mergeButton && (
+          <button
+            type="button"
+            {...next}
+            disabled={board.busy || merging || finishing}
+            onClick={() => {
+              void merge();
+            }}
+          >
+            {merging ? "Merging…" : "Merge"}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+  const failure = error && (
+    <p role="alert" className={styles.error}>
+      {error}
+    </p>
   );
 
   return (
-    <aside ref={detail} className={styles.detail} aria-label="Task detail">
-      <div className={styles.detailScroll}>
-        <header className={styles.detailHeader}>
-          <div className={styles.detailBreadcrumb}>
-            <button className={styles.detailProject} onClick={onOpenProject} title="Open project">
-              <span>
-                {board.projects.find((item) => item.id === draft.projectId)?.name ??
-                  project?.name ??
-                  "Project"}
-              </span>
-              {!shownEpic && <span aria-hidden="true">→</span>}
-            </button>
-            {shownEpic && (
-              <>
-                <span aria-hidden="true">/</span>
-                <button
-                  className={styles.detailProject}
-                  onClick={() => onOpenEpic(shownEpic.id)}
-                  title={`Open epic: ${shownEpic.title}`}
-                >
-                  <span>{shownEpic.title}</span>
-                  <span aria-hidden="true">→</span>
-                </button>
-              </>
-            )}
-          </div>
-          <div className={styles.detailHeaderActions}>
-            <CopyReferenceButton reference={{ kind: "task", id: task.id }} onError={setError} />
-            <AddTagButton disabled={board.busy || addingTag} onClick={() => setAddingTag(true)} />
-            <div className={styles.detailMenu} ref={actions}>
-              <button
-                className={styles.iconButton}
-                aria-label="Task actions"
-                aria-haspopup="menu"
-                aria-expanded={actionsOpen}
-                onClick={() => setActionsOpen(!actionsOpen)}
-              >
-                <MoreIcon />
-              </button>
-              {actionsOpen && (
-                <div className={styles.detailMenuPanel} role="menu">
-                  <button
-                    role="menuitem"
-                    disabled={board.busy}
-                    onClick={() => {
-                      setActionsOpen(false);
-                      setEditing(true);
-                    }}
-                  >
-                    Edit task
-                  </button>
-                  {offersFinish && !finishButton && !offersOwnMerge && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      disabled={!canFinish}
-                      onClick={() => {
-                        setActionsOpen(false);
-                        finish();
-                      }}
-                    >
-                      Mark done {!hasMain && <kbd>⌘⇧↵</kbd>}
-                    </button>
-                  )}
-                  {(mergeable || leavesUnmerged) && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      disabled={board.busy || editsDirty}
-                      onClick={() => {
-                        setActionsOpen(false);
-                        void changeStatus("done");
-                      }}
-                    >
-                      Done without merging
-                    </button>
-                  )}
-                  <button role="menuitem" onClick={onOpenProject}>
-                    View project
-                  </button>
-                  {epic && (
-                    <button role="menuitem" onClick={() => onOpenEpic(epic.id)}>
-                      View epic
-                    </button>
-                  )}
-                  <button
-                    role="menuitem"
-                    disabled={board.busy}
-                    onClick={() => {
-                      setActionsOpen(false);
-                      setConfirmArchive(true);
-                    }}
-                  >
-                    Archive task
-                  </button>
-                  {!task.conversation && (
-                    <div role="group" aria-label="Move to" className={styles.detailMenuGroup}>
-                      <span aria-hidden="true">Move to</span>
-                      {board.layout.columns
-                        .filter(({ id }) => id !== column.id)
-                        .map(({ id, name }) => (
-                          <button
-                            key={id}
-                            role="menuitem"
-                            disabled={board.busy || editsDirty || merging}
-                            onClick={() => {
-                              setActionsOpen(false);
-                              void moveToColumn(id);
-                            }}
-                          >
-                            {name}
-                          </button>
-                        ))}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-            {!embedded && (
-              <button
-                className={styles.iconButton}
-                aria-label="Close task detail"
-                title="Close (Esc or ⌘W)"
-                onClick={close}
-              >
-                <CloseIcon />
-              </button>
-            )}
-          </div>
-        </header>
-        <div className={styles.detailTitleRow}>
+    <aside ref={root} className={styles.detail} aria-label="Task detail">
+      <header className={detail.head}>
+        <div className={detail.title}>
           {editableDraft ? (
             <input
               className={styles.detailTitleInput}
@@ -1172,88 +1092,204 @@ export function TaskDetail({
               }}
             />
           )}
-          <div className={styles.detailStatus}>
-            <TagFields
-              tags={task.tags}
-              disabled={board.busy}
-              adding={addingTag}
-              onClose={() => setAddingTag(false)}
-              onChange={(tags) => {
-                void changeTags(tags);
-              }}
-            />
-            {task.needsInputReason && (
-              <span className={styles.help}>{needsInputLabels[task.needsInputReason]}</span>
-            )}
-            <StatusBadge status={task.status} />
-          </div>
         </div>
-        {editableDraft && (
-          <div {...images.handlers} className={images.dragging ? styles.dropTarget : undefined}>
-            <PromptInput
-              inputClassName={styles.detailPrompt}
-              ariaLabel="Task prompt"
-              label={false}
-              placeholder="Describe the work to do. Paste or drop images to attach them."
-              rows={8}
-              value={draft}
-              disabled={board.busy}
-              onChange={setDraft}
-              projects={board.projects}
-              defaults={board.defaults}
-              rules={{ ...promptRules, commands: worktreeCommands }}
-              onKeyDown={cycleMode}
-            />
-            <AttachmentList
-              attachments={promptImages}
-              uploading={images.uploading}
-              onRemove={
-                board.busy
-                  ? undefined
-                  : (id) => setPromptImages((current) => current.filter((image) => image.id !== id))
-              }
-            />
-            {images.error && (
-              <p role="alert" className={styles.error}>
-                {images.error}
-              </p>
+        <div className={detail.crumbs}>
+          <button type="button" onClick={onOpenProject} title="Open project">
+            <span>
+              {board.projects.find((item) => item.id === draft.projectId)?.name ??
+                project?.name ??
+                "Project"}
+            </span>
+          </button>
+          {shownEpic && (
+            <>
+              <span aria-hidden="true">/</span>
+              <button
+                type="button"
+                onClick={() => onOpenEpic(shownEpic.id)}
+                title={`Open epic: ${shownEpic.title}`}
+              >
+                <span>{shownEpic.title}</span>
+              </button>
+            </>
+          )}
+        </div>
+        <div className={detail.tags}>
+          <TagFields
+            tags={task.tags}
+            disabled={board.busy}
+            adding={addingTag}
+            onClose={() => setAddingTag(false)}
+            onChange={(tags) => {
+              void changeTags(tags);
+            }}
+          />
+        </div>
+        <div className={detail.headActions}>
+          <CopyReferenceButton
+            iconOnly
+            reference={{ kind: "task", id: task.id }}
+            onError={setError}
+          />
+          <div className={styles.detailMenu} ref={actions}>
+            <button
+              className={styles.iconButton}
+              aria-label="Task actions"
+              aria-haspopup="menu"
+              aria-expanded={actionsOpen}
+              onClick={() => setActionsOpen(!actionsOpen)}
+            >
+              <MoreIcon />
+            </button>
+            {actionsOpen && (
+              <div className={styles.detailMenuPanel} role="menu">
+                <button
+                  role="menuitem"
+                  disabled={board.busy}
+                  onClick={() => {
+                    setActionsOpen(false);
+                    setEditing(true);
+                  }}
+                >
+                  Edit task
+                </button>
+                <button
+                  role="menuitem"
+                  disabled={board.busy}
+                  onClick={() => {
+                    setActionsOpen(false);
+                    setAddingTag(true);
+                  }}
+                >
+                  Add tag
+                </button>
+                {offersFinish && !finishButton && !offersOwnMerge && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={!canFinish}
+                    onClick={() => {
+                      setActionsOpen(false);
+                      finish();
+                    }}
+                  >
+                    Mark done {!hasMain && <kbd>⌘⇧↵</kbd>}
+                  </button>
+                )}
+                {(mergeable || leavesUnmerged) && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={board.busy || editsDirty}
+                    onClick={() => {
+                      setActionsOpen(false);
+                      void changeStatus("done");
+                    }}
+                  >
+                    Done without merging
+                  </button>
+                )}
+                <button role="menuitem" onClick={onOpenProject}>
+                  View project
+                </button>
+                {epic && (
+                  <button role="menuitem" onClick={() => onOpenEpic(epic.id)}>
+                    View epic
+                  </button>
+                )}
+                <button
+                  role="menuitem"
+                  disabled={board.busy}
+                  onClick={() => {
+                    setActionsOpen(false);
+                    setConfirmArchive(true);
+                  }}
+                >
+                  Archive task
+                </button>
+                {!task.conversation && (
+                  <div role="group" aria-label="Move to" className={styles.detailMenuGroup}>
+                    <span aria-hidden="true">Move to</span>
+                    {board.layout.columns
+                      .filter(({ id }) => id !== column.id)
+                      .map(({ id, name }) => (
+                        <button
+                          key={id}
+                          role="menuitem"
+                          disabled={board.busy || editsDirty || merging}
+                          onClick={() => {
+                            setActionsOpen(false);
+                            void moveToColumn(id);
+                          }}
+                        >
+                          {name}
+                        </button>
+                      ))}
+                  </div>
+                )}
+              </div>
             )}
           </div>
-        )}
-        <TaskActivity
-          key={task.id}
-          taskId={task.id}
-          onOpenFile={onOpenFile}
-          runs={runs}
-          prompt={task.body}
-          promptCreatedAt={task.createdAt}
-          taskUpdatedAt={task.updatedAt}
-          onOriginalImageCount={setOriginalImageCount}
-          active={active}
-          compacting={compactionPending}
-          footer={execution.answering && <TaskQuestion control={execution} />}
-        />
-        {error && (
-          <p role="alert" className={styles.error}>
-            {error}
-          </p>
-        )}
-        {replyDraft.error !== null && (
-          <p role="alert" className={styles.error}>
-            Could not save or restore your unsent reply: {errorMessage(replyDraft.error)}
-          </p>
-        )}
-      </div>
-      {workspace?.worktree && !editableDraft && (
-        <WorktreeStatus
-          workspace={workspace}
-          busy={board.busy || resolvingCheck}
-          onResolveCheck={(action) => {
-            void resolveCheck(action);
-          }}
-        />
+          {!embedded && (
+            <button
+              className={styles.iconButton}
+              aria-label="Close task detail"
+              title="Close (Esc or ⌘W)"
+              onClick={close}
+            >
+              <CloseIcon />
+            </button>
+          )}
+        </div>
+      </header>
+      {editableDraft && (
+        <div
+          {...images.handlers}
+          className={`${detail.editor} ${images.dragging ? styles.dropTarget : ""}`}
+        >
+          <PromptInput
+            inputClassName={detail.prompt}
+            ariaLabel="Task prompt"
+            label={false}
+            placeholder="Describe the work to do. Paste or drop images to attach them."
+            rows={8}
+            value={draft}
+            disabled={board.busy}
+            onChange={setDraft}
+            projects={board.projects}
+            defaults={board.defaults}
+            rules={{ ...promptRules, commands: worktreeCommands }}
+            onKeyDown={cycleMode}
+          />
+          <AttachmentList
+            attachments={promptImages}
+            uploading={images.uploading}
+            onRemove={
+              board.busy
+                ? undefined
+                : (id) => setPromptImages((current) => current.filter((image) => image.id !== id))
+            }
+          />
+          {images.error && (
+            <p role="alert" className={styles.error}>
+              {images.error}
+            </p>
+          )}
+        </div>
       )}
-      {!editableDraft && !agentDraft && modelSwitchNotice(draft)}
+      <TaskActivity
+        key={task.id}
+        taskId={task.id}
+        onOpenFile={onOpenFile}
+        runs={runs}
+        prompt={editableDraft ? null : task.body}
+        promptCreatedAt={task.createdAt}
+        taskUpdatedAt={task.updatedAt}
+        onOriginalImageCount={setOriginalImageCount}
+        onContextUsage={setContextUsage}
+        active={active}
+        compacting={compactionPending}
+      />
       {!editableDraft && (
         <TaskReply
           execution={execution}
@@ -1265,7 +1301,7 @@ export function TaskDetail({
             },
           })}
           {...(modeControl && { mode: modeControl })}
-          worktree={worktreeButton}
+          worktree={worktreeShown && workspace && <WorktreeLabel enabled={workspace.worktree} />}
           value={reply}
           onChange={(body) => updateReply((current) => ({ ...current, body }))}
           attachments={replyImages}
@@ -1290,12 +1326,6 @@ export function TaskDetail({
           onSend={() => {
             void sendReply();
           }}
-          onStop={() => {
-            // A paused question stays in Needs input, ready to answer after the agent stops.
-            if (execution.answering?.pausable)
-              void changeStatus("needs_input", { needsInputReason: "question" });
-            else void changeStatus("draft");
-          }}
           status={task.status}
           cli={isExternalRun(lastRun)}
           disabled={board.busy || merging}
@@ -1313,43 +1343,60 @@ export function TaskDetail({
                 effortLevel: next.effortLevel,
               })),
           }}
-          actions={taskActions}
+          step={step}
+          notices={
+            <>
+              {workspace?.worktree && (
+                <WorktreeStatus
+                  workspace={workspace}
+                  busy={board.busy || resolvingCheck}
+                  onResolveCheck={(action) => {
+                    void resolveCheck(action);
+                  }}
+                />
+              )}
+              {!agentDraft && modelSwitchNotice(draft)}
+              {failure}
+              {replyDraft.error !== null && (
+                <p role="alert" className={styles.error}>
+                  Could not save or restore your unsent reply: {errorMessage(replyDraft.error)}
+                </p>
+              )}
+            </>
+          }
+          contextUsage={contextUsage}
           resumeGauge={gaugeByRetry ? undefined : resumeGauge}
           {...(resumeGauge && { resumeDescription })}
           {...(canEdit && { onPickAgent: () => setAgentDraft(draft) })}
         />
       )}
       {editableDraft && (
-        <footer className={styles.detailFooter}>
-          <p className={styles.help} role="status">
-            <AgentSummary
-              label={`${providerLabels[provider]} · ${modelLabel} · ${effortLabel}`}
-              disabled={board.busy}
-              {...(canEdit && { onClick: () => setAgentDraft(draft) })}
-            />
-          </p>
-          {modeControl && (
-            <>
-              <span aria-hidden="true">|</span>
-              <PermissionModePicker {...modeControl} />
-            </>
-          )}
-          {worktreeButton}
-          <span className={styles.detailFooterSpace} />
-          {branchChanges}
-          <button
-            type="button"
-            disabled={!canSaveAndClose}
-            onClick={() => {
-              void saveAndClose();
-            }}
-          >
-            Save draft <kbd>⌘S</kbd>
-          </button>
-          {columnButtons}
+        <footer className={detail.dock} data-status="draft">
+          {step}
+          <div className={detail.notices}>
+            {failure}
+            <TaskPermissionStatus control={execution} />
+          </div>
+          <div className={detail.settings}>
+            <p className={styles.help} role="status">
+              <AgentSummary
+                label={`${providerLabels[provider]} · ${modelLabel} · ${effortLabel}`}
+                disabled={board.busy}
+                {...(canEdit && { onClick: () => setAgentDraft(draft) })}
+              />
+            </p>
+            {modeControl && <PermissionModePicker {...modeControl} />}
+            {workspace && worktreeDefault && worktreeShown && (
+              <WorktreeButton
+                enabled={workspace.worktree}
+                disabled={board.busy || !worktreeToggles}
+                unavailable={!worktreeDefault.git}
+                onClick={() => void changeWorktree(!workspace.worktree)}
+              />
+            )}
+          </div>
         </footer>
       )}
-      {editableDraft && <TaskPermissionStatus control={execution} />}
       {editing && (
         <Modal title="Edit task" busy={board.busy} onClose={() => setEditing(false)}>
           <form
@@ -1488,6 +1535,54 @@ export function TaskDetail({
       )}
     </aside>
   );
+}
+
+/** The latest about a task, beside its status. */
+function StepNote({
+  task,
+  run,
+  question,
+  preview,
+}: {
+  task: Task;
+  run: Run | undefined;
+  question: string | null | undefined;
+  preview: string | undefined;
+}) {
+  if (question)
+    return (
+      <span className={detail.note} data-question="">
+        {question}
+      </span>
+    );
+  const { startedAt = null, finishedAt = null } = run?.timing ?? {};
+  if (task.status === "working")
+    return (
+      <span className={detail.note} title={preview}>
+        {startedAt !== null && finishedAt === null && <Elapsed since={startedAt} />}
+        {preview && ` ${preview}`}
+      </span>
+    );
+  if (task.needsInputReason)
+    return <span className={detail.note}>{needsInputLabels[task.needsInputReason]}</span>;
+  const finished = task.status === "pending_approval" || task.status === "done";
+  return (
+    <span
+      className={detail.note}
+      title={finished && finishedAt !== null ? fullTime(finishedAt) : undefined}
+    >
+      {finished && finishedAt !== null && `Finished ${shortTime(finishedAt)}`}
+    </span>
+  );
+}
+
+function Elapsed({ since }: { since: number }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1_000);
+    return () => clearInterval(timer);
+  }, []);
+  return <time>{formatDuration(now - since)}</time>;
 }
 
 /** Mounted only while open, so opening it refreshes the agent's models. */

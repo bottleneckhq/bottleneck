@@ -4,6 +4,7 @@ import { useEffect, useId, useState, type CSSProperties, type ReactNode } from "
 import type { ReplyComment } from "../../../contract/mod/comments";
 import type { Upload } from "../../../shared/prompt-drafts";
 import styles from "../App.module.css";
+import type { ContextUsage } from "./TaskActivity";
 import { cachedCatalog, catalogModelLabel, defaultEffort } from "./agent-catalog";
 import { PauseIcon } from "./icons";
 import { hasCommand } from "./shortcuts";
@@ -14,9 +15,12 @@ import { CommentChips } from "./DiffComments";
 import type { ComposerDraft } from "./composer-draft";
 import type { AgentDefaults } from "./preferences";
 import type { PromptRules } from "./prompt-shortcuts";
+import { providerLabels } from "./task-display";
+import detail from "./TaskDetail.module.css";
 import {
   PermissionModePicker,
   TaskPermissionStatus,
+  TaskQuestion,
   type ModeControl,
   type TaskExecutionControl,
 } from "./TaskPermissions";
@@ -53,6 +57,39 @@ export function AgentSummary({
   );
 }
 
+/** Stops a turn, or leaves a question that can wait until later. */
+export function StopButton({
+  label,
+  disabled,
+  onClick,
+  children,
+}: {
+  label: string;
+  disabled: boolean;
+  onClick: () => void;
+  /** Words beside the icon. */
+  children?: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      className={`${children ? "" : styles.iconButton} ${styles.stopButton}`}
+      title={label}
+      aria-label={label}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      <PauseIcon />
+      {children}
+    </button>
+  );
+}
+
+const compactCount = new Intl.NumberFormat("en", {
+  notation: "compact",
+  maximumSignificantDigits: 3,
+});
+
 /** The task reply composer stays separate from editing the original prompt. */
 export function TaskReply({
   value,
@@ -62,7 +99,9 @@ export function TaskReply({
   status,
   disabled,
   shortcuts,
-  actions,
+  step,
+  notices,
+  contextUsage,
   resumeGauge,
   resumeDescription,
   execution,
@@ -88,13 +127,16 @@ export function TaskReply({
   comments?: ReplyComment[];
   onRemoveComment?: (id: string) => void;
   onSend: () => void;
-  /** Stops a queued or running task; the button only shows while it can be stopped. */
+  /** Stops a queued or running turn, unless `step` offers it. Only shown while it can be stopped. */
   onStop?: () => void;
   status: TaskStatus;
   disabled: boolean;
   shortcuts?: ReplyShortcuts;
-  /** Task actions shown at the right of the agent summary line. */
-  actions?: ReactNode;
+  /** Where the task stands and what can be done about it, above everything else. */
+  step?: ReactNode;
+  /** Progress, warnings, and errors below the step. */
+  notices?: ReactNode;
+  contextUsage?: ContextUsage | null;
   resumeGauge?: ReactNode;
   resumeDescription?: string;
   execution?: TaskExecutionControl;
@@ -143,7 +185,8 @@ export function TaskReply({
   return (
     <form
       {...images.handlers}
-      className={`${styles.respondBox} ${images.dragging ? styles.dropTarget : ""}`}
+      className={`${detail.dock} ${images.dragging ? styles.dropTarget : ""}`}
+      data-status={step ? status : undefined}
       onKeyDown={(event) => {
         if (event.target instanceof HTMLTextAreaElement) mode?.onKeyDown(event);
       }}
@@ -152,32 +195,35 @@ export function TaskReply({
         if (!disabled && sendable) onSend();
       }}
     >
-      {execution && <TaskPermissionStatus control={execution} />}
+      {step}
+      <div className={detail.notices}>
+        {notices}
+        {execution && <TaskPermissionStatus control={execution} />}
+        {execution?.answering && <TaskQuestion control={execution} headline={!step} />}
+      </div>
       <CommentChips
         comments={comments}
         answering={Boolean(answering)}
         onRemove={disabled ? undefined : onRemoveComment}
       />
-      <AttachmentList
-        attachments={attachments}
-        uploading={images.uploading}
-        onRemove={disabled ? undefined : onRemoveAttachment}
-      />
-      {images.error && (
-        <p role="alert" className={styles.error}>
-          {images.error}
-        </p>
-      )}
+      <div className={detail.attached}>
+        <AttachmentList
+          attachments={attachments}
+          uploading={images.uploading}
+          onRemove={disabled ? undefined : onRemoveAttachment}
+        />
+        {images.error && (
+          <p role="alert" className={styles.error}>
+            {images.error}
+          </p>
+        )}
+      </div>
       <div
-        className={styles.replyShell}
+        className={detail.reply}
         data-resized={height === null ? undefined : ""}
         style={{ "--reply-height": `${height ?? 0}px` } as CSSProperties}
       >
         <ReplyResizer height={height} onChange={setHeight} />
-        <span className={styles.replyHint}>⌘↵ to send</span>
-        <span className={styles.replyPrompt} aria-hidden="true">
-          $
-        </span>
         {shortcuts ? (
           <PromptInput
             id={inputId}
@@ -191,7 +237,7 @@ export function TaskReply({
             projects={shortcuts.projects}
             defaults={shortcuts.defaults}
             rules={shortcuts.rules}
-            rows={2}
+            rows={1}
             disabled={disabled}
             required={false}
             showHelp={false}
@@ -212,7 +258,7 @@ export function TaskReply({
           <textarea
             id={inputId}
             aria-label="Reply to the agent"
-            rows={2}
+            rows={1}
             value={value}
             disabled={disabled}
             placeholder={placeholder}
@@ -230,59 +276,59 @@ export function TaskReply({
             }}
           />
         )}
-        <div className={styles.replyActions}>
+      </div>
+      <div className={detail.settings}>
+        {shortcuts && (
+          <p className={styles.help} role="status">
+            <AgentSummary
+              label={[
+                `${providerLabels[agentProviderSchema.parse(shortcuts.value.provider || shortcuts.defaults.provider)]}${cli ? " CLI" : ""}`,
+                catalogModelLabel(catalog, shortcuts.value.model || null) ?? "CLI default",
+                shortcuts.value.effortLevel ||
+                  defaultEffort(catalog, shortcuts.value.model || null) ||
+                  "default effort",
+              ].join(" · ")}
+              disabled={disabled}
+              {...(onPickAgent && { onClick: onPickAgent })}
+            />
+          </p>
+        )}
+        {mode && <PermissionModePicker {...mode} />}
+        {worktree}
+        <div className={detail.send}>
+          {resumeGauge}
+          {contextUsage && (
+            <span
+              className={styles.resumeGauge}
+              title={`${contextUsage.used.toLocaleString()} / ${contextUsage.limit.toLocaleString()} tokens reported by Codex`}
+            >
+              {!resumeGauge && `${compactCount.format(contextUsage.used)} context · `}
+              {Math.round((contextUsage.used / contextUsage.limit) * 100)}% used
+            </span>
+          )}
           {waiting && onStop && (
+            <StopButton label={stopLabel} disabled={disabled} onClick={onStop} />
+          )}
+          {execution?.answering && (
             <button
               type="button"
-              className={`${styles.iconButton} ${styles.stopButton}`}
-              title={stopLabel}
-              aria-label={stopLabel}
-              disabled={disabled}
-              onClick={onStop}
+              title="Skip question"
+              disabled={execution.busy}
+              onClick={() => void execution.answering?.skip()}
             >
-              <PauseIcon />
+              Skip
             </button>
           )}
+          {/* Highlighted once it can send. Until then, the step's button is the next one. */}
           <button
-            className={styles.primary}
+            className={sendable ? styles.primary : undefined}
             disabled={disabled || !sendable}
             aria-describedby={resumeDescription}
           >
-            {answering ? "Answer" : "Send"}
+            {answering ? "Answer" : "Send"} <kbd>⌘↵</kbd>
           </button>
         </div>
-        {resumeGauge && <div className={styles.replyResumeGauge}>{resumeGauge}</div>}
       </div>
-      {(shortcuts || actions || execution) && (
-        <div className={styles.replyFooter}>
-          {shortcuts && (
-            <p className={styles.help} role="status">
-              {shortcuts.projects.find((project) => project.id === shortcuts.value.projectId)
-                ?.name ?? "Project"}{" "}
-              ·{" "}
-              <AgentSummary
-                label={[
-                  `${shortcuts.value.provider || shortcuts.defaults.provider}${cli ? " CLI" : ""}`,
-                  catalogModelLabel(catalog, shortcuts.value.model || null) ?? "CLI default",
-                  shortcuts.value.effortLevel ||
-                    defaultEffort(catalog, shortcuts.value.model || null) ||
-                    "default effort",
-                ].join(" · ")}
-                disabled={disabled}
-                {...(onPickAgent && { onClick: onPickAgent })}
-              />
-            </p>
-          )}
-          {mode && (
-            <>
-              <span aria-hidden="true">|</span>
-              <PermissionModePicker {...mode} />
-            </>
-          )}
-          {worktree}
-          {actions && <div className={styles.replyFooterActions}>{actions}</div>}
-        </div>
-      )}
     </form>
   );
 }

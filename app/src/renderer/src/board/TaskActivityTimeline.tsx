@@ -1,174 +1,335 @@
-import type { Event } from "#schema";
-import type { ReactNode } from "react";
+import type { Event, Run } from "#schema";
+import { useState, type ReactNode } from "react";
 
 import styles from "../App.module.css";
 import {
-  workedFor,
-  type ActivityStep,
-  type TaskActivityRow,
+  formatDuration,
+  fullTime,
   messageSender,
+  shortTime,
+  taskActivityRows,
+  workLabel,
+  type ActivityStep,
+  type ActivityTurn,
+  type TaskActivityRow,
 } from "./activity-events";
-import { CommentCards, eventComments } from "./DiffComments";
+import { CommentCards, commentCount, eventComments } from "./DiffComments";
 import { Markdown } from "./Markdown";
+import detail from "./TaskDetail.module.css";
 import { ReferenceText } from "./TaskReferences";
 
-export function TaskActivityTimeline({
-  rows,
-  originalPrompt,
-  imagesFor,
-  openFile,
-  compacting = false,
-}: {
-  rows: readonly TaskActivityRow[];
-  originalPrompt: string | null;
+type RunTiming = Pick<Run, "id" | "timing">;
+
+interface TimelineContext {
   imagesFor: (eventId: string | null) => ReactNode;
   openFile: (href: string) => void;
+}
+
+/** A message that starts a turn: the task's original prompt, which has no event, or a reply. */
+interface Message {
+  event: Event | null;
+  text: string;
+  createdAt: number;
+}
+
+const byYou = "You";
+
+/**
+ * The task's history as a ledger, with times in a gutter. Earlier turns fold to one line, and the
+ * message that started a turn stays in view while the turn is read.
+ */
+export function TaskActivityTimeline({
+  turns,
+  waiting = [],
+  runs,
+  prompt,
+  promptCreatedAt,
+  fold = true,
+  compacting = false,
+  ...context
+}: TimelineContext & {
+  turns: readonly ActivityTurn[];
+  /** Messages for the next turn, sent while this one runs. */
+  waiting?: readonly Event[];
+  runs?: readonly RunTiming[] | undefined;
+  /** The original prompt, or null when it is shown elsewhere. */
+  prompt: string | null;
+  promptCreatedAt: number;
+  /** Folds every turn but the latest. */
+  fold?: boolean;
   /** Shows a live row until the provider confirms compaction. */
   compacting?: boolean;
 }) {
   return (
-    <ol className={styles.feedList}>
-      {originalPrompt !== null && (
-        <li className={styles.feedUser}>
-          <p>
-            <strong>You: </strong>
-            <ReferenceText text={originalPrompt} />
-          </p>
-          {imagesFor(null)}
-        </li>
-      )}
-      {rows.map((row) => {
-        if (row.type !== "work")
-          return (
-            <ActivityStepRow key={stepKey(row)} step={row} openFile={openFile}>
-              {row.type === "event" && row.event.kind === "user.message" && imagesFor(row.event.id)}
-            </ActivityStepRow>
-          );
-
-        const finishedAt = new Date(row.finishedAt);
-        const label = (
+    <>
+      {turns.map((turn, index) => {
+        const latest = index === turns.length - 1;
+        const messages: Message[] = turn.prompts.map((event) => ({
+          event,
+          text: event.message ?? "",
+          createdAt: event.createdAt,
+        }));
+        if (turn.original && prompt?.trim())
+          messages.unshift({ event: null, text: prompt, createdAt: promptCreatedAt });
+        const rows = taskActivityRows(turn.events, runs);
+        const body = () => (
           <>
-            {workedFor(row.durationMs)}
-            {" • "}
-            <time dateTime={finishedAt.toISOString()}>
-              {finishedAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
-            </time>
+            {turn.original && <Extras event={null} {...context} />}
+            {turn.prompts.map((event) => (
+              <Extras key={event.id} event={event} {...context} />
+            ))}
+            {rows.map((row) => (
+              <Row key={rowKey(row)} row={row} openFile={context.openFile} />
+            ))}
           </>
         );
+        if (fold && !latest)
+          return <PastTurn key={turn.id} messages={messages} rows={rows} body={body} />;
         return (
-          <li key={`work-${row.exit.id}`} className={styles.feedSystem}>
-            {row.steps.length === 0 ? (
-              <p>{label}</p>
-            ) : (
-              <details className={styles.activityDisclosure}>
-                <summary>{label}</summary>
-                <ol className={styles.feedList}>
-                  {row.steps.map((step) => (
-                    <ActivityStepRow key={stepKey(step)} step={step} openFile={openFile} />
-                  ))}
-                </ol>
-              </details>
-            )}
-          </li>
+          <section key={turn.id} className={detail.turn}>
+            {messages.length > 0 && <Prompts messages={messages} latest={latest} />}
+            {body()}
+          </section>
         );
       })}
       {compacting && (
-        <li className={styles.feedSystem}>
-          <p role="status">Context compacting…</p>
-        </li>
+        <Entry>
+          <p role="status" className={detail.system}>
+            Context compacting…
+          </p>
+        </Entry>
       )}
-    </ol>
+      {waiting.length > 0 && (
+        <section className={detail.waiting} aria-label="Waiting for the next turn">
+          {waiting.map((event) => (
+            <div key={event.id}>
+              <Entry when="Next turn" title={`Sent ${fullTime(event.createdAt)}`}>
+                <MessageText message={{ event, text: event.message ?? "", createdAt: 0 }} />
+              </Entry>
+              <Extras event={event} {...context} />
+            </div>
+          ))}
+        </section>
+      )}
+    </>
   );
 }
 
-function stepKey(step: ActivityStep): string {
-  return step.type === "event" ? step.event.id : step.events[0].id;
-}
-
-function ActivityStepRow({
-  step,
-  openFile,
+/** One line of the ledger: a time or duration, then what happened. */
+function Entry({
+  when,
+  title,
   children,
 }: {
-  step: ActivityStep;
-  openFile: (href: string) => void;
-  children?: ReactNode;
+  when?: ReactNode;
+  title?: string;
+  children: ReactNode;
 }) {
-  if (step.type === "event")
-    return (
-      <ActivityEvent event={step.event} openFile={openFile}>
-        {children}
-      </ActivityEvent>
-    );
+  return (
+    <div className={detail.entry}>
+      <span className={detail.when} title={title}>
+        {when}
+      </span>
+      <div className={detail.what}>{children}</div>
+    </div>
+  );
+}
 
+function Time({ at }: { at: number }) {
+  return <time dateTime={new Date(at).toISOString()}>{shortTime(at)}</time>;
+}
+
+function MessageText({ message: { event, text } }: { message: Message }) {
+  const sender = messageSender(event ?? undefined);
+  return (
+    <p>
+      {sender !== byYou && <strong>{sender}: </strong>}
+      <ReferenceText text={text} />
+    </p>
+  );
+}
+
+/** Stays at the top while its turn is read. Long prompts expand on hover or focus. */
+function Prompts({ messages, latest }: { messages: Message[]; latest: boolean }) {
+  const comments = messages.reduce(
+    (total, { event }) => total + (event ? eventComments(event).length : 0),
+    0,
+  );
+  return (
+    <div
+      className={detail.prompts}
+      data-several={messages.length > 1 ? "" : undefined}
+      tabIndex={0}
+      role="group"
+      aria-label={`${latest ? "Latest prompt" : "Prompt"}, ${fullTime(messages.at(-1)!.createdAt)}`}
+    >
+      {messages.map((message) => (
+        <Entry
+          key={message.event?.id ?? "original"}
+          when={<Time at={message.createdAt} />}
+          title={fullTime(message.createdAt)}
+        >
+          <MessageText message={message} />
+        </Entry>
+      ))}
+      {comments > 0 && (
+        <Entry>
+          <span className={styles.help}>{commentCount(comments)}</span>
+        </Entry>
+      )}
+    </div>
+  );
+}
+
+/** What came with a message: images, and comments on the diff. */
+function Extras({ event, imagesFor }: TimelineContext & { event: Event | null }) {
+  const comments = event ? eventComments(event) : [];
+  return (
+    <div className={detail.extras}>
+      {imagesFor(event?.id ?? null)}
+      <CommentCards comments={comments} />
+    </div>
+  );
+}
+
+function PastTurn({
+  messages,
+  rows,
+  body,
+}: {
+  messages: Message[];
+  rows: readonly TaskActivityRow[];
+  /** Built only while open, so long histories stay cheap. */
+  body: () => ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const first = messages[0];
+  const worked = rows.reduce((total, row) => total + (row.type === "work" ? row.durationMs : 0), 0);
+  return (
+    <details
+      className={detail.past}
+      open={open}
+      onToggle={(event) => {
+        // A disclosure inside this turn reports here too.
+        if (event.target === event.currentTarget) setOpen(event.currentTarget.open);
+      }}
+    >
+      <summary>
+        <span className={detail.when} title={first && fullTime(first.createdAt)}>
+          {first && <Time at={first.createdAt} />}
+        </span>
+        <div className={detail.pastPrompt}>
+          {first ? (
+            (open ? messages : [first]).map((message) => (
+              <MessageText key={message.event?.id ?? "original"} message={message} />
+            ))
+          ) : (
+            <p>Earlier activity</p>
+          )}
+        </div>
+        <span className={detail.when} title={worked > 0 ? "Time worked" : undefined}>
+          {worked > 0 && formatDuration(worked)}
+        </span>
+      </summary>
+      {open && body()}
+    </details>
+  );
+}
+
+function rowKey(row: TaskActivityRow): string {
+  if (row.type === "work") return `work-${row.exit.id}`;
+  return row.type === "event" ? row.event.id : row.events[0].id;
+}
+
+function Row({ row, openFile }: { row: TaskActivityRow; openFile: (href: string) => void }) {
+  if (row.type !== "work") {
+    const ended = row.type === "event" && row.event.kind === "run.exited";
+    if (ended && !row.event.message) return null;
+    return (
+      <Entry
+        {...(ended && {
+          when: <Time at={row.event.createdAt} />,
+          title: `Finished ${fullTime(row.event.createdAt)}`,
+        })}
+      >
+        <Step step={row} openFile={openFile} />
+      </Entry>
+    );
+  }
+  const duration = formatDuration(row.durationMs);
+  return (
+    <Entry when={duration} title={`Worked for ${duration}`}>
+      {row.steps.length === 0 ? (
+        <p className={detail.system}>Worked</p>
+      ) : (
+        <details className={detail.steps}>
+          <summary>{workLabel(row.steps)}</summary>
+          <ol>
+            {row.steps.map((step) => (
+              <li key={rowKey(step)}>
+                <Step step={step} openFile={openFile} />
+              </li>
+            ))}
+          </ol>
+        </details>
+      )}
+    </Entry>
+  );
+}
+
+function Step({ step, openFile }: { step: ActivityStep; openFile: (href: string) => void }) {
+  if (step.type === "event") return <ActivityEvent event={step.event} openFile={openFile} />;
   const count = step.events.length;
   return (
-    <li>
-      <details className={styles.activityDisclosure}>
-        <summary>
-          Ran {count} {count === 1 ? "command" : "commands"}
-        </summary>
-        <ol className={styles.feedList}>
-          {step.events.map((event) => {
-            const command = event.message?.replace(/^Running: /, "") || "Command";
-            return (
-              <li key={event.id} className={styles.feedTool}>
-                <p title={command}>{command}</p>
-              </li>
-            );
-          })}
-        </ol>
-      </details>
-    </li>
+    <details className={detail.steps}>
+      <summary>
+        Ran {count} {count === 1 ? "command" : "commands"}
+      </summary>
+      <ol>
+        {step.events.map((event) => {
+          const command = event.message?.replace(/^Running: /, "") || "Command";
+          return (
+            <li key={event.id} className={detail.tool}>
+              <p title={command}>{command}</p>
+            </li>
+          );
+        })}
+      </ol>
+    </details>
   );
 }
 
-function ActivityEvent({
-  event,
-  openFile,
-  children,
-}: {
-  event: Event;
-  openFile: (href: string) => void;
-  children?: ReactNode;
-}) {
-  const fromUser = event.kind === "user.message" || event.kind === "user.answer";
+function ActivityEvent({ event, openFile }: { event: Event; openFile: (href: string) => void }) {
+  if (isResponse(event.kind) && event.message)
+    return (
+      <div className={`${styles.markdown} ${detail.response}`}>
+        <Markdown text={event.message} onOpenFile={openFile} />
+      </div>
+    );
+  const text = event.message ?? event.kind;
+  if (event.kind === "user.message" || event.kind === "user.answer")
+    return (
+      <p className={detail.said}>
+        <strong>{messageSender(event)}: </strong>
+        <ReferenceText text={text} />
+      </p>
+    );
   return (
-    <li className={eventStyle(event.kind)}>
-      {isResponse(event.kind) && event.message ? (
-        <div className={styles.markdown}>
-          <Markdown text={event.message} onOpenFile={openFile} />
-        </div>
-      ) : (
-        <p title={event.kind === "agent.files" ? (event.message ?? undefined) : undefined}>
-          {fromUser ? (
-            <>
-              <strong>{messageSender(event)}: </strong>
-              <ReferenceText text={event.message ?? event.kind} />
-            </>
-          ) : (
-            (event.message ?? event.kind)
-          )}
-        </p>
-      )}
-      <CommentCards comments={eventComments(event)} />
-      {children}
-    </li>
+    <p className={eventStyle(event.kind)} title={event.kind === "agent.files" ? text : undefined}>
+      {text}
+    </p>
   );
 }
 
 function eventStyle(kind: string): string | undefined {
-  if (kind === "user.message" || kind === "user.answer") return styles.feedUser;
   if (
     kind === "agent.error" ||
     kind === "run.start_failed" ||
     kind === "workspace.merge_failed" ||
     kind === "workspace.save_failed"
   )
-    return styles.feedError;
-  if (kind === "agent.files") return styles.feedTool;
-  if (isResponse(kind)) return styles.feedMessage;
-  return styles.feedSystem;
+    return detail.failure;
+  return kind === "agent.files" ? detail.tool : detail.system;
 }
 
 // Agent responses are Markdown. Other entries stay plain so commands and errors aren't reformatted.

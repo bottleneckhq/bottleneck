@@ -1,20 +1,25 @@
 import type { AttachmentArtifact, Event, Run } from "#schema";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { api } from "../api";
 import styles from "../App.module.css";
-import { taskActivityRows, messageSender } from "./activity-events";
+import { activityTurns } from "./activity-events";
 import { AttachmentList, type ImagePreview } from "./Attachments";
-import { commentCount, eventComments } from "./DiffComments";
 import { openTaskFileLink, type TaskFilePreview } from "./links";
 import { TaskActivityTimeline } from "./TaskActivityTimeline";
-import { ReferenceText } from "./TaskReferences";
+import detail from "./TaskDetail.module.css";
 import { Modal } from "./Modal";
 import { errorMessage } from "./task-display";
 
 type Page = "latest" | "older" | "newer";
 const pageSize = 100;
 const historyThreshold = 120;
+
+/** How much of the model's window the conversation fills, as Codex last reported it. */
+export interface ContextUsage {
+  used: number;
+  limit: number;
+}
 
 export function TaskActivity({
   taskId,
@@ -24,19 +29,22 @@ export function TaskActivity({
   promptCreatedAt,
   taskUpdatedAt,
   onOriginalImageCount,
-  footer,
+  onContextUsage,
+  fold = true,
   active = true,
   compacting = false,
 }: {
   taskId: string;
   onOpenFile: (preview: TaskFilePreview) => void;
   runs: readonly Run[] | undefined;
-  prompt: string;
+  /** Null while the prompt is edited above the activity. */
+  prompt: string | null;
   promptCreatedAt: number;
   taskUpdatedAt: number;
   onOriginalImageCount: (count: number) => void;
-  /** Live content after the history, such as a pending agent question. */
-  footer?: ReactNode;
+  onContextUsage?: (usage: ContextUsage | null) => void;
+  /** Folds every turn but the latest to one line. */
+  fold?: boolean;
   active?: boolean;
   compacting?: boolean;
 }) {
@@ -63,7 +71,12 @@ export function TaskActivity({
     [taskId, onOpenFile],
   );
   // Pagination cursors always use the raw history, including hidden entries.
-  const rows = taskActivityRows(events, runs);
+  const { turns, waiting } = useMemo(
+    () => activityTurns(events, hasOlder, runs),
+    [events, hasOlder, runs],
+  );
+  // A long turn can start on an older page. Its prompt is needed to show what it is about.
+  const missingPrompt = hasOlder && turns.at(-1)?.prompts.length === 0;
   const newestFirst = [...events].reverse();
   const latestRun = runs?.at(-1);
   const context =
@@ -76,24 +89,16 @@ export function TaskActivity({
   const sample = context && typeof context === "object" && !Array.isArray(context) ? context : null;
   const used = sample?.["used"];
   const limit = sample?.["limit"];
-  const contextPercent =
-    typeof used === "number" && typeof limit === "number" && limit > 0
-      ? Math.round((used / limit) * 100)
-      : null;
-  const latestReply = newestFirst.find((event) => event.kind === "user.message");
-  const latestPrompt = latestReply?.message ?? prompt;
-  const latestComments = latestReply ? eventComments(latestReply).length : 0;
-  const latestPromptDate = new Date(latestReply?.createdAt ?? promptCreatedAt);
-  const latestPromptTime = latestPromptDate.toLocaleString([], {
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
-  // The original prompt is task intent, not an event. Once a reply takes over the pinned
-  // header, show the original at the start of the timeline when no older history remains.
-  const showOriginalPrompt = latestReply !== undefined && !hasOlder;
+  const usedTokens = typeof used === "number" ? used : null;
+  const tokenLimit = typeof limit === "number" && limit > 0 ? limit : null;
+  useEffect(() => {
+    onContextUsage?.(
+      usedTokens !== null && tokenLimit !== null ? { used: usedTokens, limit: tokenLimit } : null,
+    );
+  }, [onContextUsage, usedTokens, tokenLimit]);
+  const latestReplyId = newestFirst.find((event) => event.kind === "user.message")?.id;
   const [attachments, setAttachments] = useState<AttachmentArtifact[]>([]);
   // Task edits can add prompt images, and new replies can add their own images.
-  const latestReplyId = latestReply?.id;
   useEffect(() => {
     let active = true;
     void api.call("attachments.list", { taskId }).then(
@@ -157,6 +162,7 @@ export function TaskActivity({
             if (page === "latest") return batch;
             const ids = new Set(previous.map((event) => event.id));
             const additions = batch.filter((event) => !ids.has(event.id));
+            if (additions.length === 0) return previous;
             return page === "older" ? [...additions, ...previous] : [...previous, ...additions];
           });
           // Catch up on a burst of new output without fetching any older history.
@@ -217,14 +223,15 @@ export function TaskActivity({
     if (
       active &&
       element &&
-      element.scrollTop < historyThreshold &&
-      (!followOutput.current || element.scrollHeight <= element.clientHeight + 2) &&
+      (missingPrompt ||
+        (element.scrollTop < historyThreshold &&
+          (!followOutput.current || element.scrollHeight <= element.clientHeight + 2))) &&
       hasOlder &&
       !error &&
       !loading
     )
       void load("older");
-  }, [active, load, events, hasOlder, error, loading]);
+  }, [active, load, events, hasOlder, missingPrompt, error, loading]);
   useEffect(() => {
     if (!active || error) return;
     const poll = window.setInterval(() => void load("newer"), 1_000);
@@ -236,7 +243,7 @@ export function TaskActivity({
   }, [compacting, load]);
 
   const activityError = error && (
-    <div className={styles.error} role="alert">
+    <div className={`${styles.error} ${detail.notice}`} role="alert">
       <p>{error.message}</p>
       <button type="button" disabled={loading !== null} onClick={() => void load(error.page)}>
         Retry activity
@@ -244,11 +251,26 @@ export function TaskActivity({
     </div>
   );
   return (
-    <section className={styles.activity} aria-label="Task activity">
+    <section
+      className={detail.activity}
+      data-draft={prompt === null ? "" : undefined}
+      aria-label="Task activity"
+    >
       <div
-        className={styles.activityFeed}
+        className={detail.feed}
         ref={feed}
         aria-busy={loading !== null}
+        onClickCapture={(event) => {
+          if (!(event.target instanceof Element && event.target.closest("summary"))) return;
+          // Opening a turn or its steps must not scroll past what was opened.
+          const element = event.currentTarget;
+          followOutput.current = false;
+          // Once it has opened or folded, the end may still be in view without a scroll.
+          window.setTimeout(() => {
+            if (element.scrollHeight - element.scrollTop - element.clientHeight <= 2)
+              followOutput.current = true;
+          }, 300);
+        }}
         onScroll={(event) => {
           const element = event.currentTarget;
           if (followOutput.current && performance.now() - lastInput.current < 100) {
@@ -263,55 +285,20 @@ export function TaskActivity({
             void load("older");
         }}
       >
-        <div
-          className={styles.pinnedPrompt}
-          tabIndex={0}
-          // The label replaces the content for assistive technology, so it carries the date too.
-          aria-label={`Latest prompt, ${latestPromptTime}. Hover or focus to expand.`}
-        >
-          <div className={styles.pinnedLabel}>
-            <span>Latest prompt</span>
-            <time dateTime={latestPromptDate.toISOString()}>{latestPromptTime}</time>
-            {contextPercent !== null && typeof used === "number" && typeof limit === "number" && (
-              <span
-                className={styles.contextUsage}
-                title={`${used.toLocaleString()} / ${limit.toLocaleString()} tokens reported by Codex`}
-              >
-                {new Intl.NumberFormat("en", {
-                  notation: "compact",
-                  maximumSignificantDigits: 3,
-                }).format(used)}{" "}
-                context · {contextPercent}% used
-              </span>
-            )}
-          </div>
-          <div className={styles.feedUser}>
-            <strong>{messageSender(latestReply)}:</strong>
-            <p>
-              <ReferenceText text={latestPrompt} />
-            </p>
-            {latestComments > 0 && (
-              <span className={styles.help}>{commentCount(latestComments)}</span>
-            )}
-            {imagesFor(latestReply?.id ?? null)}
-          </div>
-        </div>
         {error?.page === "older" && activityError}
-        {(rows.length > 0 || compacting) && (
-          <TaskActivityTimeline
-            rows={rows}
-            originalPrompt={showOriginalPrompt ? prompt : null}
-            imagesFor={imagesFor}
-            openFile={openFile}
-            compacting={compacting}
-          />
-        )}
-        {footer}
-        {!loading && !error && !footer && !compacting && rows.length === 0 && (
-          <p className={styles.help}>No activity yet.</p>
-        )}
+        <TaskActivityTimeline
+          turns={turns}
+          waiting={waiting}
+          runs={runs}
+          prompt={prompt}
+          promptCreatedAt={promptCreatedAt}
+          fold={fold}
+          imagesFor={imagesFor}
+          openFile={openFile}
+          compacting={compacting}
+        />
         {loading === "latest" && (
-          <p className={styles.help} role="status">
+          <p className={`${styles.help} ${detail.notice}`} role="status">
             Loading activity…
           </p>
         )}

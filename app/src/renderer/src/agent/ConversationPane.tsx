@@ -6,9 +6,9 @@ import app from "../App.module.css";
 import type { ComposerDraft } from "../board/composer-draft";
 import { CloseIcon } from "../board/icons";
 import type { TaskFilePreview } from "../board/links";
-import { TaskActivity } from "../board/TaskActivity";
+import { TaskActivity, type ContextUsage } from "../board/TaskActivity";
 import { needsInputLabels, providerLabels } from "../board/task-display";
-import { executionModeControl, TaskQuestion, useTaskExecution } from "../board/TaskPermissions";
+import { executionModeControl, useTaskExecution } from "../board/TaskPermissions";
 import { TaskReply } from "../board/TaskReply";
 import type { BoardState } from "../board/use-board";
 import { useReplyDraft } from "../board/use-reply-draft";
@@ -61,6 +61,7 @@ export function ConversationPane({
   const [choice, setChoice] = useState<AgentChoice | null>(null);
   const [history, setHistory] = useState<{ taskId: string; runs: Run[] } | null>(null);
   const runs = task && history?.taskId === task.id ? history.runs : undefined;
+  const [contextUsage, setContextUsage] = useState<ContextUsage | null>(null);
   const agent = choice ?? agentOf(task ?? board.defaults);
   const running = task?.status === "working" || task?.status === "queued";
   const turnLock = running ? "Wait for the current turn to finish." : undefined;
@@ -182,7 +183,8 @@ export function ConversationPane({
             promptCreatedAt={task.createdAt}
             taskUpdatedAt={task.updatedAt}
             onOriginalImageCount={ignore}
-            footer={answering && <TaskQuestion control={execution} />}
+            onContextUsage={setContextUsage}
+            fold={false}
           />
         ) : (
           <p className={app.help}>
@@ -209,6 +211,7 @@ export function ConversationPane({
           },
         })}
         {...(mode && { mode })}
+        contextUsage={task ? contextUsage : null}
         labels={{ placeholder: "Message the agent…", stop: "Stop" }}
         value={draft.body}
         onChange={(body) => update(() => ({ body }))}

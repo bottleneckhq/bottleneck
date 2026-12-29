@@ -1,83 +1,113 @@
 import type { Event } from "#schema";
-import { createElement } from "react";
+import { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 
+import { fullTime } from "./activity-events";
 import { TaskActivityTimeline } from "./TaskActivityTimeline";
 import { ReferenceNavigation } from "./TaskReferences";
 
-it("shows the finish time inline and omits timestamps on individual events", () => {
-  const finishedAt = new Date(2026, 11, 20, 21, 44);
-  const exit: Event = {
-    id: "exit",
+// Rendering Markdown needs a DOM.
+vi.mock("./Markdown", () => ({ Markdown: ({ text }: { text: string }) => text }));
+
+const asked = new Date(2026, 11, 20, 21, 30).getTime();
+const finished = new Date(2026, 11, 20, 21, 44).getTime();
+
+function event(id: string, kind: string, changes: Partial<Event> = {}): Event {
+  return {
+    id,
     taskId: "task",
     runId: "run",
     deviceId: "device",
-    kind: "run.exited",
+    kind,
     message: null,
     data: {},
-    createdAt: finishedAt.getTime() + 100,
-    updatedAt: finishedAt.getTime() + 100,
+    createdAt: finished,
+    updatedAt: finished,
     deletedAt: null,
+    ...changes,
   };
-  const html = renderToStaticMarkup(
-    createElement(TaskActivityTimeline, {
-      rows: [
-        {
-          type: "work",
-          exit,
-          finishedAt: finishedAt.getTime(),
-          durationMs: 139_000,
-          steps: [
-            {
-              type: "commands",
-              events: [
-                {
-                  ...exit,
-                  id: "first",
-                  kind: "agent.command_started",
-                  message: "Running: git status",
-                },
-                {
-                  ...exit,
-                  id: "second",
-                  kind: "agent.command_started",
-                  message: "Running: git diff",
-                },
-              ],
-            },
-          ],
-        },
-        { type: "event", event: exit },
-      ],
-      originalPrompt: null,
-      imagesFor: () => null,
-      openFile: () => {},
-    }),
-  );
-  const time = finishedAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  expect(html).toContain(
-    `<summary>Worked for 2m 19s • <time dateTime="${finishedAt.toISOString()}">${time}</time></summary>`,
-  );
-  expect(html.match(/<time\b/g)).toHaveLength(1);
-  expect(html).toMatch(/<details[^>]*><summary>Ran 2 commands<\/summary>/);
+}
+
+const turn = (id: string, prompts: Event[], events: Event[] = []) => ({
+  id,
+  original: id === "original",
+  prompts,
+  events,
+});
+
+const timeline = (props: Partial<ComponentProps<typeof TaskActivityTimeline>>) =>
+  createElement(TaskActivityTimeline, {
+    turns: [turn("original", [])],
+    prompt: "Original prompt",
+    promptCreatedAt: asked,
+    imagesFor: () => null,
+    openFile: () => {},
+    ...props,
+  });
+
+const render = (props: Partial<ComponentProps<typeof TaskActivityTimeline>>) =>
+  renderToStaticMarkup(timeline(props));
+
+it("puts the time worked beside the folded commands and the finish time beside the response", () => {
+  const command = (id: string, text: string) =>
+    event(id, "agent.command_started", { message: `Running: ${text}` });
+  const html = render({
+    turns: [
+      turn(
+        "original",
+        [],
+        [
+          command("first", "git status"),
+          command("second", "git diff"),
+          event("exit", "run.exited", { message: "All done." }),
+        ],
+      ),
+    ],
+    runs: [
+      {
+        id: "run",
+        timing: { startedAt: finished - 139_000, finishedAt: finished },
+      },
+    ],
+  });
+  expect(html).toContain('title="Worked for 2m 19s">2m 19s</span>');
+  expect(html).toContain("<summary>2 commands</summary>");
   expect(html).toContain('title="git status">git status</p>');
-  expect(html).toContain('title="git diff">git diff</p>');
+  expect(html).toContain(`title="Finished ${fullTime(finished)}"`);
+  expect(html).toContain(">All done.</div>");
+});
+
+it("folds every turn but the latest, and keeps the latest prompt in view", () => {
+  const turns = [
+    turn("original", [], [event("one", "agent.message", { message: "First answer" })]),
+    turn(
+      "reply",
+      [event("reply", "user.message", { runId: null, message: "Now add tests" })],
+      [event("two", "agent.message", { message: "Second answer" })],
+    ),
+  ];
+  const folded = render({ turns });
+  expect(folded).toMatch(/<details[^>]*><summary>.*Original prompt.*<\/summary><\/details>/);
+  expect(folded).not.toContain("First answer");
+  expect(folded).toContain(`aria-label="Latest prompt, ${fullTime(finished)}"`);
+  expect(folded).toContain("Second answer");
+
+  const open = render({ turns, fold: false });
+  expect(open).toContain(`aria-label="Prompt, ${fullTime(asked)}"`);
+  expect(open).toContain("First answer");
+});
+
+it("keeps a message for the next turn apart from the turn that is running", () => {
+  const html = render({
+    waiting: [event("next", "user.message", { runId: null, message: "Then update the docs" })],
+  });
+  expect(html).toMatch(/Original prompt.*Next turn.*Then update the docs/);
 });
 
 it("shows a live row at the end of the activity only while compacting", () => {
-  const render = (compacting: boolean) =>
-    renderToStaticMarkup(
-      createElement(TaskActivityTimeline, {
-        rows: [],
-        originalPrompt: "Original prompt",
-        imagesFor: () => null,
-        openFile: () => {},
-        compacting,
-      }),
-    );
-  expect(render(true)).toMatch(/Original prompt.*Context compacting…<\/p><\/li><\/ol>$/);
-  expect(render(false)).not.toContain("Context compacting…");
+  expect(render({ compacting: true })).toMatch(/Original prompt.*Context compacting…/);
+  expect(render({})).not.toContain("Context compacting…");
 });
 
 it("shows short task and epic labels on links in the original prompt and later user replies", () => {
@@ -87,27 +117,16 @@ it("shows short task and epic labels on links in the original prompt and later u
   const html = renderToStaticMarkup(
     createElement(ReferenceNavigation, {
       value: () => {},
-      children: createElement(TaskActivityTimeline, {
-        rows: [
-          {
-            type: "event",
-            event: {
-              id: "reply",
-              taskId: "task",
+      children: timeline({
+        turns: [
+          turn("original", [
+            event("reply", "user.message", {
               runId: null,
-              deviceId: "device",
-              kind: "user.message",
               message: `Following up on ${reference}.`,
-              data: {},
-              createdAt: 0,
-              updatedAt: 0,
-              deletedAt: null,
-            },
-          },
+            }),
+          ]),
         ],
-        originalPrompt: `See ${reference}, with bare ID ${id}. Part of ${epicReference}.`,
-        imagesFor: () => null,
-        openFile: () => {},
+        prompt: `See ${reference}, with bare ID ${id}. Part of ${epicReference}.`,
       }),
     }),
   );

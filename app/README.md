@@ -142,7 +142,7 @@ to return to the board. Reopen **Edit board** to resume unsaved edits.
   another task's. The **Separate merges** preset gives tasks with changes to merge their own column.
 - **When the agent needs input:** on the column for working cards, rules can separate questions
   and failures, permission requests, and sign-in problems.
-- **Task detail buttons:** up to three per column, shown at the bottom of Task Detail.
+- **Task detail buttons:** up to three per column, shown beside the status above the reply box.
   Choose one as **Main** to highlight it and press it with Cmd/Ctrl+Shift+Enter; until you do,
   it is the first. Pick what each does (**Merge**, **Mark done**, **Run agent**,
   **Only move**, or **Stop agent**) and the column it moves the task to. A button does its own
@@ -209,20 +209,20 @@ closes task detail. The dispatcher starts the selected CLI automatically, and
 **Working** reflects a running attempt. Manually moving a card to Working
 requests a queued attempt and respects the same concurrency limits.
 
-Task detail has a project link and task actions at the
-top, a title and compact agent selector beside the status, and a full-height
-activity feed with the current prompt pinned above commands, file changes,
-messages, and errors. Tags appear beside the status badge. Click the tag icon
-beside the task ID to open the entry field above the tags. Activity opens at
-the latest output and follows new
+Task detail has one line at the top with the title, links to the project and epic,
+tags, a button that copies the task's reference, and the task actions. **Task actions → Add
+tag** opens the entry field beside the tags. Below it is a full-height activity feed, with
+times in the margin. Each earlier turn folds to one line with its prompt and how long the
+agent worked; click it to open the turn. The latest prompt stays at the top while you read its
+answer, and a long one expands when you point at it. Messages for the next turn wait at the
+end. Activity opens at the latest output and follows new
 entries while at the bottom. Scroll up to load older history without losing
 your position; the down arrow returns to the latest output. Click an image
 thumbnail or focus it and press **Enter** to open a larger preview. Press
 **Esc**, click outside the preview, or use its close button to return to the
 activity log. Each command the
 agent runs appears as one truncated line (hover for the full command), while
-raw command results are hidden. Timeline timestamps use the same inset and
-type size across event types. Agent responses render
+raw command results are hidden. Agent responses render
 Markdown, including tables, task lists, and code blocks. Web links open in
 your browser. Local HTML file previews open in the Browser pane, and other text
 file previews open in Files. Other files open in their default app or are shown
@@ -236,10 +236,16 @@ completes a draft. Once a task has started, click its title to rename it, in any
 status. Enter or clicking elsewhere saves the new title, and Esc cancels. Open
 **Task actions → Edit task** to change the title or prompt of an inactive task. Before its first run, you can also
 choose a different **Project** there and click **Save changes**. Agent settings
-open from the compact selector. Unsaved edits are preserved during polling.
+open from the agent's name below the prompt or reply. Unsaved edits are preserved during polling.
+
+Below the activity, a line in the color of the task's status shows where it stands and what you
+can do next: the time a running agent has worked, its question, or when it finished, then the
+changed lines, the branch they merge into, **Stop**, and the column's buttons. Permission
+requests, answers to choose from, and merge problems open under it. One button is highlighted
+at a time. It is the column's main button until you write a reply, and then **Send**.
 
 For tasks in Queued, Working, Needs input, Review, or Done, a reply box
-appears below the output. Type a follow-up and click **Send** or
+appears at the bottom. Type a follow-up and click **Send** or
 press Cmd/Ctrl+Enter to continue the recorded local provider session. Each reply is saved
 in the activity feed; the original task title and prompt stay unchanged. Replies
 sent while queued or working are added to the next turn after the current turn

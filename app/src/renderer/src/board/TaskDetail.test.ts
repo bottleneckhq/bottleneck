@@ -123,6 +123,15 @@ describe("task workspace", () => {
     expect(render("draft")).not.toContain("Open epic");
   });
 
+  it("copies the task's reference from an icon", () => {
+    const html = render("pending_approval");
+    const number = /title="Copy Task (\d{6})"/.exec(html)?.[1];
+    expect(html).toMatch(/<button[^>]*aria-label="Copy task reference"[^>]*><svg/);
+    expect(html).not.toContain(`>Task ${number}<`);
+    // Adding a tag is in the task actions menu.
+    expect(html).not.toContain('aria-label="Add a tag"');
+  });
+
   it("disables Queue when the draft prompt is empty", () => {
     const html = render("draft", { body: "" });
     expect(html).toMatch(/<button[^>]*disabled[^>]*>Queue <kbd>⌘⇧↵<\/kbd><\/button>/);
@@ -139,7 +148,7 @@ describe("task workspace", () => {
     expect(html).not.toContain("Done <kbd>");
     expect(html).toContain('aria-label="Reply to the agent"');
     expect(html).toContain('aria-autocomplete="list"');
-    expect(html).toMatch(/<button[^>]*>Send<\/button>/);
+    expect(html).toMatch(/<button[^>]*>Send <kbd>⌘↵<\/kbd><\/button>/);
     expect(html).not.toContain("Add follow-up");
   });
 
@@ -147,7 +156,7 @@ describe("task workspace", () => {
     const review = render("pending_approval");
     expect(review).toContain("Done <kbd>");
     expect(review).toContain('aria-label="Reply to the agent"');
-    expect(review).toMatch(/<button[^>]*>Send<\/button>/);
+    expect(review).toMatch(/<button[^>]*>Send <kbd>⌘↵<\/kbd><\/button>/);
     const retry = render("needs_input");
     expect(retry).toContain('aria-label="Reply to the agent"');
     expect(retry).toMatch(
@@ -186,7 +195,7 @@ describe("task workspace", () => {
     expect(html).toContain('aria-label="Task activity"');
     expect(html).toContain('aria-label="Task actions"');
     expect(html).toContain('aria-label="Reply to the agent"');
-    expect(html).toMatch(/<button[^>]*>Send<\/button>/);
+    expect(html).toMatch(/<button[^>]*>Send <kbd>⌘↵<\/kbd><\/button>/);
     expect(html).not.toContain("Queue <kbd>");
     expect(html).not.toContain("Save draft <kbd>");
     expect(html).not.toContain("Stop task");

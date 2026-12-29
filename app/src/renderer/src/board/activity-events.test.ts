@@ -1,7 +1,14 @@
 import { uuidv7, type Event } from "#schema";
 import { describe, expect, it } from "vitest";
 
-import { taskActivityRows, visibleActivityEvents, workedFor } from "./activity-events";
+import {
+  activityTurns,
+  formatDuration,
+  shortTime,
+  taskActivityRows,
+  visibleActivityEvents,
+  workLabel,
+} from "./activity-events";
 
 const taskId = uuidv7();
 const deviceId = uuidv7();
@@ -198,11 +205,114 @@ describe("task detail work summaries", () => {
   });
 
   it.each([
-    [300, "Worked for <1s"],
-    [7_000, "Worked for 7s"],
-    [109_999, "Worked for 1m 49s"],
-    [3_720_000, "Worked for 1h 2m"],
+    [300, "<1s"],
+    [7_000, "7s"],
+    [109_999, "1m 49s"],
+    [3_720_000, "1h 2m"],
   ])("formats %d milliseconds as %s", (duration, label) => {
-    expect(workedFor(duration)).toBe(label);
+    expect(formatDuration(duration)).toBe(label);
+  });
+
+  it("counts what a run did", () => {
+    const command = event("agent.command_started", "Running: git status", "run");
+    const note = event("agent.message", "Checking", "run");
+    expect(workLabel([{ type: "commands", events: [command, command] }])).toBe("2 commands");
+    expect(
+      workLabel([
+        { type: "event", event: note },
+        { type: "commands", events: [command] },
+      ]),
+    ).toBe("1 command, 1 update");
+    expect(workLabel([])).toBe("");
+  });
+
+  it("shows the time today and the date before that", () => {
+    const now = new Date(2026, 11, 28, 22, 0).getTime();
+    expect(shortTime(new Date(2026, 11, 28, 9, 5).getTime(), now)).toContain("05");
+    expect(shortTime(new Date(2026, 11, 26, 9, 5).getTime(), now)).toContain("26");
+  });
+});
+
+describe("task detail turns", () => {
+  const run = (id: string) => ({
+    start: event("run.started", "Starting", id),
+    step: event("agent.message", "Working", id),
+    exit: event("run.exited", "Done", id),
+  });
+  const shape = (...args: Parameters<typeof activityTurns>) => {
+    const { turns, waiting } = activityTurns(...args);
+    return {
+      turns: turns.map(({ original, prompts, events }) => [
+        original,
+        prompts.map(({ message }) => message),
+        events.length,
+      ]),
+      waiting: waiting.map(({ message }) => message),
+    };
+  };
+
+  it("starts a turn at the original prompt and at each reply", () => {
+    const [a, b] = [run("a"), run("b")];
+    const reply = event("user.message", "Next", null);
+    const history = [a.start, a.step, a.exit, reply, b.start, b.exit];
+    expect(shape(history, false)).toEqual({
+      turns: [
+        [true, [], 3],
+        [false, ["Next"], 2],
+      ],
+      waiting: [],
+    });
+    expect(activityTurns(history, false).turns[1]?.id).toBe(reply.id);
+    expect(shape([], false)).toEqual({ turns: [[true, [], 0]], waiting: [] });
+  });
+
+  it("holds replies sent during a run for the next turn, together", () => {
+    const [a, b] = [run("a"), run("b")];
+    const first = event("user.message", "One", null);
+    const second = event("user.message", "Two", null);
+    expect(shape([a.start, first, a.step, second], false)).toEqual({
+      turns: [[true, [], 2]],
+      waiting: ["One", "Two"],
+    });
+    expect(shape([a.start, first, a.step, second, a.exit, b.start], false)).toEqual({
+      turns: [
+        [true, [], 3],
+        [false, ["One", "Two"], 1],
+      ],
+      waiting: [],
+    });
+  });
+
+  it("releases held replies when a run ends without recording it", () => {
+    const [a, b] = [run("a"), run("b")];
+    const reply = event("user.message", "Next", null);
+    const next = [
+      [true, [], 1],
+      [false, ["Next"], expect.any(Number)],
+    ];
+    expect(shape([a.start, reply, b.start], false).turns).toEqual(next);
+    expect(shape([a.start, reply], false, [{ id: "a", status: "exited" }]).turns).toEqual(next);
+    expect(shape([a.start, reply], false, [{ id: "a", status: "running" }]).waiting).toEqual([
+      "Next",
+    ]);
+  });
+
+  it("keeps a message typed into a run's terminal, an answer, and a retry in the same turn", () => {
+    const [a, b] = [run("a"), run("b")];
+    const steer = event("user.message", "Also this", "a");
+    const answer = event("user.answer", "Yes", "a");
+    const history = [a.start, steer, answer, a.exit, b.start, b.exit];
+    expect(shape(history, false)).toEqual({ turns: [[true, [], 6]], waiting: [] });
+  });
+
+  it("leaves the prompt off a first turn whose start has not loaded", () => {
+    const a = run("a");
+    const reply = event("user.message", "Next", null);
+    expect(shape([a.step, a.exit, reply], true).turns).toEqual([
+      [false, [], 2],
+      [false, ["Next"], 0],
+    ]);
+    // Nothing came before the reply on this page, so there is no earlier turn to show.
+    expect(shape([reply], true).turns).toEqual([[false, ["Next"], 0]]);
   });
 });
