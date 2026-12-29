@@ -7,6 +7,7 @@ import {
   type ReferenceKind,
 } from "../../../shared/task-references";
 import styles from "../App.module.css";
+import { customLabelAttribute, referenceAttribute } from "./copy-references";
 
 export type OpenReference = (reference: Reference) => void;
 export const ReferenceNavigation = createContext<OpenReference | undefined>(undefined);
@@ -50,11 +51,17 @@ export function ReferenceLink({
   open: OpenReference;
   children?: ReactNode;
 }) {
+  const source = formatReference(reference);
+  const attributes = {
+    [referenceAttribute]: source,
+    [customLabelAttribute]: children === undefined ? undefined : "",
+  };
   return (
     <button
+      {...attributes}
       type="button"
       className={styles.taskReferenceLink}
-      title={`Open ${reference.kind} ${formatReference(reference)}`}
+      title={`Open ${reference.kind} ${source}`}
       onClick={() => open(reference)}
     >
       {children ?? referenceLabel(reference)}

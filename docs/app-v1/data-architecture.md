@@ -305,6 +305,8 @@ and Markdown links with a task reference as the destination. The default link
 label and the tooltip of Task Detail's copy button show the same six-digit number derived
 from the UUID. Custom Markdown link text takes precedence. Links use the full
 UUID to open the task from the local board, or report that it is unavailable.
+Copying selected text that includes a link writes out its reference, so it still works when
+pasted. A link with custom text copies as `[text](reference)`.
 The dispatcher explains the syntax to agents when it sends a prompt containing a reference,
 and General's and Bot's instructions explain how to cite one. The CLI accepts the
 reference in any task ID argument.
