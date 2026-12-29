@@ -152,8 +152,30 @@ knowing about columns can't leave a card behind. The CLI also removes the placem
 when it changes a status. The app's task service sets it in the same transaction as
 the status change. While an agent works in a column that runs agents, its card stays
 there, unless that column is where queued or working cards go. When it finishes, the
-card goes to the column's `whenFinished`, or to the landing column for
-`pending_approval`.
+card goes where the first matching rule in the column's `finishRules` sends it, then to the
+column's `whenFinished`, or to the landing column for `pending_approval`.
+
+A rule is `{ when, to }`. `when` has a `kind`, so later conditions can carry their own values.
+Rules that name a missing column are skipped.
+
+| List | `when` | Matches |
+| ---- | ------ | ------- |
+| `finishRules` | `{ kind: "merge", unmerged }` | Whether any of the task's worktrees has changes to merge. A task without one has none |
+| `finishRules` | `{ kind: "folder", changed }` | Whether the project folder's repository has uncommitted changes, whoever made them. Only for tasks without a worktree. Matches neither value when Git can't read the folder |
+| `needsInputRules` | `{ kind: "reason", reason }` | The task's `needsInputReason`. Failed turns count as `question` unless their message is about signing in or permission |
+
+The dispatcher reads what a turn left (`workspaces.turnOutcome`) after saving its worktree, and
+passes it through the execution store to the task service, which places the card in the same
+transaction as the status change. It isn't part of the `tasks.update` API. If it can't be read,
+or the user or another program finishes the task, `finishRules` don't apply.
+
+`needsInputRules` count only on the column where working cards go, and also cover a queued
+task that can't start. Other agent columns keep a card that needs input, so it still follows
+their rules when it finishes. A reply from any column these rules name queues the task, as from
+the usual one. No rule can lead to a column that finishes tasks.
+
+The CLI doesn't read the layout. A card whose turn ran in a terminal goes to the landing
+column for its status, whatever the column's rules or `whenFinished` say.
 
 `tasks.move` does what the column does when a card arrives, or the `action` it is given:
 

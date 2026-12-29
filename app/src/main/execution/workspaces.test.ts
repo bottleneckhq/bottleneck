@@ -13,9 +13,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { DiffComparison } from "#api";
-import { BOARD_COLUMN_IDS, uuidv7, type Task } from "#schema";
+import { BOARD_COLUMN_IDS, uuidv7, type BoardLayout, type Task } from "#schema";
 import { afterAll, expect, test as base, vi } from "vitest";
 
+import { resolveColumn, standardLayout } from "../../shared/board-layout.js";
 import type { MergeAnswer } from "../../shared/ipc.js";
 import { executionLimitsKey } from "../../shared/execution.js";
 import { taskWorktreeKey, worktreeConfigKey } from "../../shared/worktrees.js";
@@ -1482,6 +1483,74 @@ test("pending lines for a task without a worktree are the folder's uncommitted c
     additions: 3,
     deletions: 0,
   });
+});
+
+test("a finished card's column depends on what its turn left", async () => {
+  const f = setup();
+  const [merges, edits, clean] = [uuidv7(), uuidv7(), uuidv7()];
+  const named = { [merges]: "Ready to merge", [edits]: "Folder edits", [clean]: "Clean" };
+  const review = standardLayout.columns.find(({ name }) => name === "Review")!;
+  const columns = standardLayout.columns.flatMap((item): BoardLayout["columns"] => {
+    if (item.name === "Working")
+      return [
+        {
+          ...item,
+          finishRules: [
+            { when: { kind: "merge", unmerged: true }, to: merges },
+            { when: { kind: "folder", changed: true }, to: edits },
+            { when: { kind: "folder", changed: false }, to: clean },
+          ],
+        },
+      ];
+    if (item !== review) return [item];
+    return [item, ...Object.entries(named).map(([id, name]) => ({ ...review, id, name }))];
+  });
+  const layout = { ...standardLayout, columns };
+  createBoardService(f.db, f.deviceId, f.settings, f.tasks, f.replies).save({ layout, moves: [] });
+  const columnOf = ({ id }: Task) => resolveColumn(layout, f.tasks.get(id)).name;
+
+  const changed = f.queue(f.projectId);
+  writeFileSync(join((await f.session(1)).request.cwd, "a.txt"), "changed\n");
+  await f.finish(changed);
+  expect(columnOf(changed)).toBe("Ready to merge");
+  // The project folder's edits aren't a worktree task's.
+  writeFileSync(join(f.repo, "mine.txt"), "mine\n");
+  const answered = f.queue(f.projectId);
+  await f.session(2);
+  await f.finish(answered);
+  expect(columnOf(answered)).toBe("Review");
+
+  f.settings.update({
+    scope: "project",
+    projectId: f.projectId,
+    key: worktreeConfigKey,
+    value: { enabled: false },
+  });
+  const inFolder = f.queue(f.projectId);
+  await f.session(3);
+  await f.finish(inFolder);
+  expect(columnOf(inFolder)).toBe("Folder edits");
+  rmSync(join(f.repo, "mine.txt"));
+  const tidy = f.queue(f.projectId);
+  await f.session(4);
+  await f.finish(tidy);
+  expect(columnOf(tidy)).toBe("Clean");
+  // Without Git, neither is known.
+  rmSync(join(f.repo, ".git"), { recursive: true });
+  const unknown = f.queue(f.projectId);
+  await f.session(5);
+  await f.finish(unknown);
+  expect(columnOf(unknown)).toBe("Review");
+  expect(f.report).not.toHaveBeenCalled();
+});
+
+test("a turn still finishes when what it left can't be read", async () => {
+  const f = setup({ config: { enabled: false } });
+  vi.spyOn(f.workspaces, "turnOutcome").mockRejectedValue(new Error("Git failed"));
+  const task = f.queue(f.projectId);
+  await f.session(1);
+  await f.finish(task);
+  expect(f.report).toHaveBeenCalledWith(new Error("Git failed"));
 });
 
 test("a worktree task's diff can show uncommitted work, the latest turn, or one commit", async () => {

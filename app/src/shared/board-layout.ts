@@ -6,7 +6,12 @@ import {
   type BoardLayout,
   type ButtonAction,
   type ColumnButton,
+  type FinishCondition,
+  type FinishRule,
+  type NeedsInputCondition,
+  type NeedsInputRule,
   type Task,
+  type TaskNeedsInputReason,
   type TaskStatus,
 } from "#schema";
 
@@ -171,19 +176,119 @@ export const keepsRunningCards = (layout: BoardLayout, item: BoardColumn) =>
   item.id !== layout.landing.queued &&
   item.id !== layout.landing.working;
 
+/** What an agent left behind when it finished, for the rules that check it. */
+export interface TurnOutcome {
+  /** The task's worktrees have changes to merge. */
+  unmerged: boolean;
+  /**
+   * The project folder has uncommitted changes. Null for a task with a worktree, or when the folder
+   * can't be read.
+   */
+  folderChanged: boolean | null;
+}
+
+/** Why a task's agent stopped. Without the details a rule checks, the rule doesn't match. */
+export interface StopDetails {
+  reason?: TaskNeedsInputReason | null;
+  outcome?: TurnOutcome | undefined;
+}
+
+/** Where a card goes when its agent finishes and no rule matches. */
 const finishedColumnId = (layout: BoardLayout, item: BoardColumn) =>
   item.whenFinished ?? layout.landing.pending_approval;
 
+/** The rules for cards that need input, whichever column they are in. */
+const needsInputRules = (layout: BoardLayout): readonly NeedsInputRule[] =>
+  findColumn(layout, layout.landing.working)?.needsInputRules ?? [];
+
 /** Where a card in `from` goes when its task's status changes. */
-export function landingColumnId(layout: BoardLayout, from: BoardColumn, status: TaskStatus) {
-  if (status === "pending_approval") return finishedColumnId(layout, from);
+export function landingColumnId(
+  layout: BoardLayout,
+  from: BoardColumn,
+  status: TaskStatus,
+  { reason, outcome }: StopDetails = {},
+): string {
+  const exists = ({ to }: { to: string }) => findColumn(layout, to) !== undefined;
+  if (status === "pending_approval") {
+    const matches = ({ when }: FinishRule) =>
+      outcome !== undefined &&
+      (when.kind === "merge"
+        ? when.unmerged === outcome.unmerged
+        : when.changed === outcome.folderChanged);
+    const rule = from.finishRules?.find((item) => matches(item) && exists(item));
+    return rule?.to ?? finishedColumnId(layout, from);
+  }
   if (
     (status === "queued" || status === "working" || status === "needs_input") &&
     keepsRunningCards(layout, from)
   )
     return from.id;
+  if (status === "needs_input") {
+    const rule = needsInputRules(layout).find(
+      (item) => item.when.reason === reason && exists(item),
+    );
+    if (rule) return rule.to;
+  }
   return layout.landing[status];
 }
+
+/** Whether every card this rule matches is already taken by an earlier one. */
+function isCovered(rules: readonly (FinishRule | NeedsInputRule)[], index: number): boolean {
+  const { when } = rules[index]!;
+  return rules.slice(0, index).some(
+    ({ when: earlier }) =>
+      JSON.stringify(earlier) === JSON.stringify(when) ||
+      // Only tasks without a worktree check the folder, and those never have anything to merge.
+      (when.kind === "folder" && earlier.kind === "merge" && !earlier.unmerged),
+  );
+}
+
+/** Every column a card can go to when its agent finishes in `item`. */
+export function finishColumnIds(layout: BoardLayout, item: BoardColumn): string[] {
+  const rules = item.finishRules ?? [];
+  const next = rules.filter((_, index) => !isCovered(rules, index)).map(({ to }) => to);
+  const checksMerge = (unmerged: boolean) =>
+    rules.some(({ when }) => when.kind === "merge" && when.unmerged === unmerged);
+  if (!checksMerge(true) || !checksMerge(false)) next.push(finishedColumnId(layout, item));
+  return [...new Set(next)];
+}
+
+/** Every column where cards wait for the user's input. */
+export const needsInputColumnIds = (layout: BoardLayout): string[] => [
+  ...new Set([...needsInputRules(layout).map(({ to }) => to), layout.landing.needs_input]),
+];
+
+/** What a rule checks, and a short form that fits on the workflow map. */
+export function conditionLabels(when: FinishCondition | NeedsInputCondition): {
+  label: string;
+  short: string;
+} {
+  switch (when.kind) {
+    case "merge":
+      return when.unmerged
+        ? { label: "Has changes to merge", short: "To merge" }
+        : { label: "Nothing to merge", short: "No merge" };
+    case "folder":
+      return when.changed
+        ? { label: "Project folder has changes", short: "Folder changed" }
+        : { label: "Project folder has no changes", short: "Folder clean" };
+    case "reason":
+      return reasonLabels[when.reason];
+  }
+}
+
+/** What a rule checks, for use inside a sentence. */
+export function conditionClause(when: FinishCondition | NeedsInputCondition): string {
+  const { label } = conditionLabels(when);
+  return label.charAt(0).toLowerCase() + label.slice(1);
+}
+
+const reasonLabels: Record<TaskNeedsInputReason, { label: string; short: string }> = {
+  question: { label: "Asks a question or fails", short: "Question" },
+  permission: { label: "Needs permission", short: "Permission" },
+  auth: { label: "Needs you to sign in", short: "Sign in" },
+  budget: { label: "Reaches its budget", short: "Budget" },
+};
 
 /** What a button says: its own label, or one that names what it does. */
 export function buttonLabel(layout: BoardLayout, button: ColumnButton): string {
@@ -283,9 +388,9 @@ function nextColumnIds(layout: BoardLayout, item: BoardColumn): string[] {
   if (item.buttons.some(({ action }) => action === "run")) next.push(landing.queued);
   if (item.arrival.action === "run" && !keeps) next.push(landing.queued);
   if (item.id === landing.queued) next.push(landing.working);
-  if (keeps || item.id === landing.working) next.push(finishedColumnId(layout, item));
+  if (keeps || item.id === landing.working) next.push(...finishColumnIds(layout, item));
   // A reply or retry queues the task again.
-  if (item.id === landing.needs_input && !keeps) next.push(landing.queued);
+  if (needsInputColumnIds(layout).includes(item.id) && !keeps) next.push(landing.queued);
   return next;
 }
 
@@ -293,20 +398,24 @@ function nextColumnIds(layout: BoardLayout, item: BoardColumn): string[] {
 function automaticLoop(layout: BoardLayout): BoardColumn[] | null {
   const working = findColumn(layout, layout.landing.working);
   if (!working) return null;
-  for (const start of layout.columns) {
-    if (start.arrival.action !== "run") continue;
-    const path: BoardColumn[] = [];
-    let current: BoardColumn | undefined = start;
-    while (current?.arrival.action === "run") {
-      const repeat = path.indexOf(current);
-      if (repeat >= 0) return [...path.slice(repeat), current];
-      path.push(current);
-      const home: BoardColumn = keepsRunningCards(layout, current) ? current : working;
-      const nextId = finishedColumnId(layout, home);
+  const checked = new Set<BoardColumn>();
+  const follow = (current: BoardColumn | undefined, path: BoardColumn[]): BoardColumn[] | null => {
+    if (current?.arrival.action !== "run" || checked.has(current)) return null;
+    const repeat = path.indexOf(current);
+    if (repeat >= 0) return [...path.slice(repeat), current];
+    const home: BoardColumn = keepsRunningCards(layout, current) ? current : working;
+    for (const nextId of finishColumnIds(layout, home)) {
       // A card that is already there hasn't arrived, so nothing starts.
-      if (nextId === home.id) break;
-      current = findColumn(layout, nextId);
+      if (nextId === home.id) continue;
+      const loop = follow(findColumn(layout, nextId), [...path, current]);
+      if (loop) return loop;
     }
+    checked.add(current);
+    return null;
+  };
+  for (const start of layout.columns) {
+    const loop = follow(start, []);
+    if (loop) return loop;
   }
   return null;
 }
@@ -335,6 +444,11 @@ export function checkLayout(layout: BoardLayout): LayoutCheck {
     seen.add(item.id);
   }
 
+  /** The rules a column uses. Others are kept, but do nothing. */
+  const rulesOf = (item: BoardColumn) => ({
+    finish: item.finishRules ?? [],
+    needsInput: item.id === landing.working ? (item.needsInputRules ?? []) : [],
+  });
   let dangling = false;
   for (const status of landingStatuses)
     if (!findColumn(layout, landing[status])) {
@@ -342,7 +456,9 @@ export function checkLayout(layout: BoardLayout): LayoutCheck {
       fail(null, `Choose a column for: ${landingLabels[status].toLocaleLowerCase()}.`);
     }
   for (const item of columns) {
+    const { finish, needsInput } = rulesOf(item);
     if (
+      [...finish, ...needsInput].some(({ to }) => !findColumn(layout, to)) ||
       (item.whenFinished && !findColumn(layout, item.whenFinished)) ||
       item.buttons.some(({ to }) => !findColumn(layout, to))
     ) {
@@ -378,11 +494,26 @@ export function checkLayout(layout: BoardLayout): LayoutCheck {
           `${landingLabels[status]} can't go to ${quote(findColumn(layout, landing[status])!.name)}. Only you can finish a task.`,
         );
     for (const item of columns) {
-      if (isFinish(item.whenFinished))
+      const { finish, needsInput } = rulesOf(item);
+      if ([item.whenFinished, ...finish.map(({ to }) => to)].some(isFinish))
         fail(
           item.id,
           `${quote(item.name)} can't finish tasks by itself. Send finished cards somewhere you can check them.`,
         );
+      const stopped = needsInput.find(({ to }) => isFinish(to));
+      if (stopped)
+        fail(
+          item.id,
+          `Cards that need your input can't go to ${quote(findColumn(layout, stopped.to)!.name)}, which is only for done tasks.`,
+        );
+      for (const rules of [finish, needsInput])
+        rules.forEach(({ when }, index) => {
+          if (isCovered(rules, index))
+            warn(
+              item.id,
+              `The rule ${quote(conditionLabels(when).label)} in ${quote(item.name)} never applies, because a rule above it already covers those cards.`,
+            );
+        });
       if (item.arrival.action === "finish") continue;
       // Cards that can never get to a column that finishes them are stuck.
       const reached = new Set([item.id]);
@@ -418,8 +549,7 @@ export function checkLayout(layout: BoardLayout): LayoutCheck {
     const automatic = new Set(
       columns
         .filter((item) => item.id === landing.working || keepsRunningCards(layout, item))
-        .filter((item) => finishedColumnId(layout, item) !== item.id)
-        .map((item) => finishedColumnId(layout, item)),
+        .flatMap((item) => finishColumnIds(layout, item).filter((id) => id !== item.id)),
     );
     for (const item of columns)
       if (
@@ -437,9 +567,10 @@ export function checkLayout(layout: BoardLayout): LayoutCheck {
       columnStacks(columns).flatMap((stack, index) => stack.map(({ id }) => [id, index] as const)),
     );
     const before = (a: string, b: string) => position.get(a)! < position.get(b)!;
+    const waiting = needsInputColumnIds(layout);
     for (const item of columns) {
       // Answering a question sends a card back to work, so it is meant to go left.
-      if (item.id === landing.needs_input) continue;
+      if (waiting.includes(item.id)) continue;
       const main = mainButton(item);
       if (main && before(main.to, item.id))
         warn(
@@ -447,19 +578,24 @@ export function checkLayout(layout: BoardLayout): LayoutCheck {
           `The main button in ${quote(item.name)} moves cards left, to ${quote(findColumn(layout, main.to)!.name)}.`,
         );
       if (item.id === landing.working || keepsRunningCards(layout, item)) {
-        const finished = finishedColumnId(layout, item);
-        if (before(finished, item.id))
-          warn(
-            item.id,
-            `Cards finished in ${quote(item.name)} move left, to ${quote(findColumn(layout, finished)!.name)}.`,
-          );
+        for (const finished of finishColumnIds(layout, item))
+          if (before(finished, item.id))
+            warn(
+              item.id,
+              `Cards finished in ${quote(item.name)} move left, to ${quote(findColumn(layout, finished)!.name)}.`,
+            );
       }
     }
     if (position.get(landing.draft) !== 0)
       warn(landing.draft, "New cards don't start in the first column.");
     if (position.get(landing.done) !== columnStacks(columns).length - 1)
       warn(landing.done, `${quote(findColumn(layout, landing.done)!.name)} isn't the last column.`);
-    for (const id of new Set([landing.needs_input, landing.pending_approval])) {
+    const ruled = findColumn(layout, landing.working)!.finishRules ?? [];
+    for (const id of new Set([
+      ...waiting,
+      landing.pending_approval,
+      ...ruled.map(({ to }) => to),
+    ])) {
       const target = findColumn(layout, id)!;
       if (target.show === "hidden" || target.show === "never")
         warn(
@@ -487,17 +623,17 @@ export function arrangeByWorkflow(layout: BoardLayout): BoardLayout {
     stack
       .flatMap((item) => {
         const next: (string | undefined)[] = [];
-        const isWaiting = item.id === landing.needs_input;
+        const isWaiting = needsInputColumnIds(layout).includes(item.id);
         if (!isWaiting)
           // A merge can leave its card in place, so follow the next button that moves it.
           next.push(
             [mainButton(item), ...item.buttons].find((next) => next && next.to !== item.id)?.to,
           );
         if (item.id === landing.queued) next.push(landing.working);
-        if (item.id === landing.working) next.push(landing.needs_input);
+        if (item.id === landing.working) next.push(...needsInputColumnIds(layout));
         if (item.id === landing.working || keepsRunningCards(layout, item))
-          next.push(finishedColumnId(layout, item));
-        if (isWaiting) next.push(finishedColumnId(layout, findColumn(layout, landing.working)!));
+          next.push(...finishColumnIds(layout, item));
+        if (isWaiting) next.push(...finishColumnIds(layout, findColumn(layout, landing.working)!));
         return next;
       })
       .flatMap((id) => (id && stackOf(id)) || []);
@@ -556,11 +692,25 @@ export function describeColumn(layout: BoardLayout, item: BoardColumn): string {
   if (item.arrival.action === "stop") parts.push("Moving a card here stops its agent.");
   if (keepsRunningCards(layout, item) || item.id === landing.working) {
     const finished = finishedColumnId(layout, item);
-    parts.push(
-      finished === item.id
-        ? "The card stays here when the agent finishes."
-        : `When the agent finishes, the card goes to ${name(finished)}.`,
-    );
+    const routes = (rules: readonly (FinishRule | NeedsInputRule)[], otherwise: string) =>
+      [
+        ...rules.map(({ when, to }) => [conditionClause(when), to] as const),
+        ["otherwise", otherwise] as const,
+      ]
+        .map(([clause, to]) => `${clause} → ${to === item.id ? "stays here" : name(to)}`)
+        .join("; ");
+    if (item.finishRules?.length)
+      parts.push(`When the agent finishes: ${routes(item.finishRules, finished)}.`);
+    else
+      parts.push(
+        finished === item.id
+          ? "The card stays here when the agent finishes."
+          : `When the agent finishes, the card goes to ${name(finished)}.`,
+      );
+    if (item.id === landing.working && item.needsInputRules?.length)
+      parts.push(
+        `When the agent needs input: ${routes(item.needsInputRules, landing.needs_input)}.`,
+      );
   }
   for (const button of item.buttons)
     parts.push(
@@ -610,7 +760,7 @@ export function relocateCards<T extends Pick<Task, "id" | "status" | "placement"
 }
 
 export interface LayoutPreset {
-  id: "standard" | "backlog" | "agentReview";
+  id: "standard" | "backlog" | "separateMerges" | "agentReview";
   name: string;
   description: string;
 }
@@ -621,6 +771,11 @@ export const layoutPresets: readonly LayoutPreset[] = [
     id: "backlog",
     name: "With backlog",
     description: "Keep ideas in Backlog, and queue the ones in Ready.",
+  },
+  {
+    id: "separateMerges",
+    name: "Separate merges",
+    description: "Finished tasks with changes to merge get their own column.",
   },
   {
     id: "agentReview",
@@ -648,6 +803,31 @@ export function presetLayout(preset: LayoutPreset["id"], newId: () => string): B
         ...columns.map((item) => (item.id === ids.drafts ? { ...item, name: "Ready" } : item)),
       ],
       landing: { ...landing, draft: backlog },
+    };
+  }
+  if (preset === "separateMerges") {
+    const merges = newId();
+    return {
+      columns: columns.flatMap((item) => {
+        if (item.id === ids.working)
+          return [
+            { ...item, finishRules: [{ when: { kind: "merge", unmerged: true }, to: merges }] },
+          ];
+        if (item.id !== ids.review) return [item];
+        return [
+          column({
+            id: merges,
+            name: "Ready to merge",
+            tone: "pending_approval",
+            buttons: [
+              { label: null, action: "merge", to: ids.review },
+              { label: null, action: "finish", to: ids.done },
+            ],
+          }),
+          item,
+        ];
+      }),
+      landing,
     };
   }
   if (preset === "agentReview") {

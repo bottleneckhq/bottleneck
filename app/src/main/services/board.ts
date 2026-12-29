@@ -8,6 +8,7 @@ import {
   checkLayout,
   findColumn,
   keepsRunningCards,
+  needsInputColumnIds,
   previousBoardLayoutKey,
   readLayout,
   relocateCards,
@@ -222,7 +223,7 @@ export function createBoardService(
         const settles =
           (task.status === "done" && to.arrival.action !== "finish") ||
           (task.status === "needs_input" &&
-            to.id !== layout.landing.needs_input &&
+            !needsInputColumnIds(layout).includes(to.id) &&
             !hasLiveRun(id));
         transaction(db, () => {
           if (settles) tasks.update({ id, status: hasStarted(id) ? "pending_approval" : "draft" });

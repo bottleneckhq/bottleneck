@@ -7,6 +7,7 @@ import {
   type TaskNeedsInputReason,
 } from "#schema";
 
+import type { TurnOutcome } from "../../shared/board-layout.js";
 import {
   permissionModeKey,
   executionKey,
@@ -444,8 +445,16 @@ export function createExecutionStore(
         });
       });
     },
-    /** Returns what to tell the user, or null when the task isn't waiting on them. */
-    finish(runId: string, result: SessionResult, crashed = false): TaskNotice | null {
+    /**
+     * Returns what to tell the user, or null when the task isn't waiting on them. `outcome` is what
+     * the turn left, for the board's rules.
+     */
+    finish(
+      runId: string,
+      result: SessionResult,
+      crashed = false,
+      outcome?: TurnOutcome,
+    ): TaskNotice | null {
       return transaction(db, () => {
         const previous = runs.get(runId);
         if (!previous || previous.status === "exited") return null;
@@ -475,11 +484,14 @@ export function createExecutionStore(
                 ? "queued"
                 : "pending_approval"
               : "needs_input";
-          const updated = tasks.update({
-            id: task.id,
-            status,
-            needsInputReason: result.cancelled || result.ok ? null : needsInput,
-          });
+          const updated = tasks.update(
+            {
+              id: task.id,
+              status,
+              needsInputReason: result.cancelled || result.ok ? null : needsInput,
+            },
+            outcome,
+          );
           if (!crashed && status === "pending_approval") finished = updated;
           // Crashes found at startup show on the board; they aren't news worth a toast.
           // A conversation has nothing to review; its icon shows the unread reply.

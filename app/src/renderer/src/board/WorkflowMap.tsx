@@ -26,8 +26,9 @@ interface Wire {
 
 function groupWires(routes: readonly WorkflowRoute[]): Wire[] {
   const wires = new Map<string, Wire>();
-  for (const { from, to, label, kind } of routes) {
+  for (const { from, to, label: full, short, kind } of routes) {
     if (from === to) continue;
+    const label = short ?? full;
     const key = `${from}:${to}`;
     const wire = wires.get(key);
     if (!wire) {
@@ -105,7 +106,10 @@ function wirePath(
 }
 
 function diagramLabel(labels: readonly string[]) {
-  const text = labels.join(" / ").replace(/^Agent needs input$/, "Needs input");
+  // The column for everything else that needs input also takes in the rules that lead to it.
+  const text = labels.some((label) => label === "Agent needs input" || label === "Needs input")
+    ? "Needs input"
+    : labels.join(" / ");
   if (text.length <= 10 || text === "Reply / Retry") return [text];
   const space = text.lastIndexOf(" ", 10);
   if (space > 0 && text.length - space <= 11) return [text.slice(0, space), text.slice(space + 1)];

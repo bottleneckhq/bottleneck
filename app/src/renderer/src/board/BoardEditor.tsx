@@ -17,6 +17,7 @@ import {
   arrangeByWorkflow,
   buttonLabel,
   checkLayout,
+  conditionLabels,
   describeButton,
   findColumn,
   keepsRunningCards,
@@ -29,15 +30,20 @@ import {
 import {
   addButton,
   addColumn,
+  addRule,
   buttonTargets,
   changeAction,
   chooseMainButton,
   draftFromPreset,
   moveColumn,
+  raiseRule,
   removeColumn,
   reviewDraft,
+  ruleConditions,
+  setRules,
   updateColumn,
   type BoardDraft,
+  type ColumnRules,
 } from "./board-draft";
 import styles from "./BoardEditor.module.css";
 import { workflowRoutes } from "./board-workflow";
@@ -428,9 +434,20 @@ export function BoardEditor({
           )}
 
           {agentFinishesHere && (
-            <label>
-              When the agent finishes here
+            <div className={styles.group} role="group" aria-label="When the agent finishes here">
+              <span className={styles.groupLabel}>When the agent finishes here</span>
+              <RuleRows
+                layout={layout}
+                column={selected}
+                list="finishRules"
+                name="Finish rule"
+                onChange={change}
+              />
+              {selected.finishRules && <span>Otherwise</span>}
               <select
+                aria-label={
+                  selected.finishRules ? "Where other finished cards go" : "Where finished cards go"
+                }
                 value={selected.whenFinished ?? ""}
                 onChange={(event) => edit({ whenFinished: event.target.value || null })}
               >
@@ -444,7 +461,34 @@ export function BoardEditor({
                   </option>
                 ))}
               </select>
-            </label>
+              {selected.finishRules && (
+                <small>
+                  The first rule that matches decides. Tasks without a worktree have nothing to
+                  merge. The project folder&apos;s changes can be anyone&apos;s, and only count for
+                  those tasks.
+                </small>
+              )}
+              <AddRule layout={layout} column={selected} list="finishRules" onChange={change} />
+            </div>
+          )}
+
+          {selected.id === layout.landing.working && (
+            <div className={styles.group} role="group" aria-label="When the agent needs input">
+              <span className={styles.groupLabel}>When the agent needs input</span>
+              <RuleRows
+                layout={layout}
+                column={selected}
+                list="needsInputRules"
+                name="Needs input rule"
+                onChange={change}
+              />
+              <small>
+                {selected.needsInputRules ? "Otherwise, the" : "The"} card goes to{" "}
+                {findColumn(layout, layout.landing.needs_input)?.name ?? "a column that isn't set"},
+                which you choose in “Where cards go”.
+              </small>
+              <AddRule layout={layout} column={selected} list="needsInputRules" onChange={change} />
+            </div>
           )}
 
           <div className={styles.group} role="group" aria-label="Task detail buttons">
@@ -679,6 +723,93 @@ export function BoardEditor({
         </div>
       </div>
     </div>
+  );
+}
+
+interface RulesProps {
+  layout: BoardLayout;
+  column: BoardColumn;
+  list: keyof ColumnRules;
+  onChange: (layout: BoardLayout) => void;
+}
+
+/** Rules that choose where a card goes, checked from the top. */
+function RuleRows({ layout, column, list, name, onChange }: RulesProps & { name: string }) {
+  const rules: readonly ColumnRules[typeof list][] = column[list] ?? [];
+  const save = (next: readonly ColumnRules[typeof list][]) =>
+    onChange(setRules(layout, column.id, list, next));
+  return rules.map((rule, index) => {
+    const setRule = (changes: object) =>
+      save(rules.map((item, position) => (position === index ? { ...item, ...changes } : item)));
+    const conditions: ColumnRules[typeof list]["when"][] = ruleConditions[list];
+    const chosen = conditions.findIndex((when) => same(when, rule.when));
+    const label = `${name} ${index + 1}`;
+    return (
+      <div key={index} className={styles.button}>
+        <span>If</span>
+        <select
+          aria-label={`${label} condition`}
+          value={chosen}
+          onChange={(event) => setRule({ when: conditions[Number(event.target.value)] })}
+        >
+          {/* Saved by a version that offers more. */}
+          {chosen < 0 && <option value={-1}>{conditionLabels(rule.when).label}</option>}
+          {conditions.map((when, position) => (
+            <option key={position} value={position}>
+              {conditionLabels(when).label}
+            </option>
+          ))}
+        </select>
+        <span aria-hidden="true">→</span>
+        <select
+          aria-label={`Where ${label.toLowerCase()} sends the card`}
+          value={rule.to}
+          onChange={(event) => setRule({ to: event.target.value })}
+        >
+          {layout.columns
+            // Only the user finishes a task. A column that changed since shows as a problem to fix.
+            .filter((item) => item.arrival.action !== "finish" || item.id === rule.to)
+            .map((item) => (
+              <option key={item.id} value={item.id} disabled={item.arrival.action === "finish"}>
+                {item.id === column.id ? "Stay here" : `Go to ${item.name || "Unnamed"}`}
+              </option>
+            ))}
+        </select>
+        <button
+          type="button"
+          className={app.iconButton}
+          aria-label={`Move ${label.toLowerCase()} up`}
+          title="Check this rule earlier"
+          disabled={index === 0}
+          onClick={() => save(raiseRule(rules, index))}
+        >
+          <span aria-hidden="true">↑</span>
+        </button>
+        <button
+          type="button"
+          className={app.iconButton}
+          aria-label={`Remove ${label.toLowerCase()}`}
+          title="Remove rule"
+          onClick={() => save(rules.filter((_, position) => position !== index))}
+        >
+          <CloseIcon />
+        </button>
+      </div>
+    );
+  });
+}
+
+function AddRule({ layout, column, list, onChange }: RulesProps) {
+  const added = addRule(layout, column, list);
+  return (
+    <button
+      type="button"
+      className={styles.addButton}
+      disabled={!added}
+      onClick={() => added && onChange(added)}
+    >
+      <PlusIcon /> Add rule
+    </button>
   );
 }
 

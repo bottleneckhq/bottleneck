@@ -142,6 +142,8 @@ standard board. `board.save({ layout, moves })` replaces it and returns the same
 `moves` says where the cards of each removed column go. It rejects a layout that would
 strand cards, loop agents, or finish tasks without the user. Saving never starts or stops
 an agent. Mods cannot call it, and `settings.update` rejects the layout's keys.
+A column's optional `finishRules` and `needsInputRules` send cards to different columns when
+their agent stops. See [board columns](../../../../docs/app-v1/data-architecture.md#board-columns).
 
 `tasks.move({ id, columnId, discardUnmerged? })` moves a card to a column and does what
 that column does when a card arrives: nothing, run the agent, finish the task, or stop

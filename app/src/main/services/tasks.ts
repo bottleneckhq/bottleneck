@@ -8,6 +8,7 @@ import {
   placeTask,
   readLayout,
   resolveColumn,
+  type TurnOutcome,
 } from "../../shared/board-layout.js";
 import { executionKey, permissionModeKey } from "../../shared/execution.js";
 import { cleanTags } from "../../shared/task-tags.js";
@@ -124,11 +125,18 @@ export function createTasksService(
   }
 
   /** Moves the card along with a status change, following the board's rules. */
-  function withColumn(previous: Task, next: Task): Task {
+  function withColumn(previous: Task, next: Task, outcome?: TurnOutcome): Task {
     if (previous.status === next.status || next.conversation) return next;
     const layout = boardLayout();
     const from = resolveColumn(layout, previous);
-    return placeTask(layout, next, landingColumnId(layout, from, next.status));
+    return placeTask(
+      layout,
+      next,
+      landingColumnId(layout, from, next.status, {
+        reason: next.needsInputReason,
+        outcome,
+      }),
+    );
   }
 
   /** A task's own settings are saved under its project, so they move with the task. */
@@ -208,7 +216,8 @@ export function createTasksService(
       const previous = requireTask(task.id);
       return commit(touch(previous, task), "task.updated", message, {});
     },
-    update(input: Input<"tasks.update">): Task {
+    /** `outcome` is what a finished agent left, which the board's rules can check. */
+    update(input: Input<"tasks.update">, outcome?: TurnOutcome): Task {
       const previous = requireTask(input.id);
       if (
         previous.epicId &&
@@ -283,7 +292,7 @@ export function createTasksService(
           : previous[field] !== validated[field],
       );
       if (changed.length === 0 && uploads.length === 0) return previous;
-      const task = touch(previous, withColumn(previous, validated));
+      const task = touch(previous, withColumn(previous, validated, outcome));
       return transaction(db, () => {
         if (task.projectId !== previous.projectId)
           moveSettings(task.id, previous.projectId, task.projectId);

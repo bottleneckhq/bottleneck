@@ -42,11 +42,16 @@ export {
   MAX_COLUMN_BUTTONS,
   MAX_COLUMN_INSTRUCTIONS_LENGTH,
   MAX_COLUMN_NAME_LENGTH,
+  MAX_COLUMN_RULES,
   boardColumnSchema,
   boardLayoutSchema,
   buttonActionSchema,
   columnArrivalSchema,
   columnButtonSchema,
+  finishConditionSchema,
+  finishRuleSchema,
+  needsInputConditionSchema,
+  needsInputRuleSchema,
   taskPlacementSchema,
 } from "./board.js";
 export type {
@@ -55,6 +60,10 @@ export type {
   ButtonAction,
   ColumnArrival,
   ColumnButton,
+  FinishCondition,
+  FinishRule,
+  NeedsInputCondition,
+  NeedsInputRule,
   TaskPlacement,
 } from "./board.js";
 

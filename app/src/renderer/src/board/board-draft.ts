@@ -1,11 +1,14 @@
 import {
   MAX_BOARD_COLUMNS,
   MAX_COLUMN_BUTTONS,
+  MAX_COLUMN_RULES,
   uuidv7,
   type BoardColumn,
   type BoardLayout,
   type ButtonAction,
   type ColumnButton,
+  type FinishRule,
+  type NeedsInputRule,
   type Task,
 } from "#schema";
 
@@ -101,12 +104,88 @@ export function addColumn(
   return { layout: { ...layout, columns }, id };
 }
 
-/** Removes a column with the buttons and rules that lead to it. */
-export function removeColumn(layout: BoardLayout, id: string): BoardLayout {
+/** A column's two lists of rules, and what each holds. */
+export interface ColumnRules {
+  finishRules: FinishRule;
+  needsInputRules: NeedsInputRule;
+}
+
+/**
+ * What the rules in each list can check, in the order the editor offers them. No agent stops for
+ * its budget yet, so that reason isn't offered.
+ */
+export const ruleConditions: { [List in keyof ColumnRules]: ColumnRules[List]["when"][] } = {
+  finishRules: [
+    { kind: "merge", unmerged: true },
+    { kind: "merge", unmerged: false },
+    { kind: "folder", changed: true },
+    { kind: "folder", changed: false },
+  ],
+  needsInputRules: [
+    { kind: "reason", reason: "question" },
+    { kind: "reason", reason: "permission" },
+    { kind: "reason", reason: "auth" },
+  ],
+};
+
+/** Replaces one of a column's lists of rules. A column without rules stores no list. */
+export function setRules<List extends keyof ColumnRules>(
+  layout: BoardLayout,
+  id: string,
+  list: List,
+  rules: readonly ColumnRules[List][],
+): BoardLayout {
   return {
     ...layout,
+    columns: layout.columns.map((item) => {
+      if (item.id !== id) return item;
+      const next = { ...item };
+      delete next[list];
+      return rules.length > 0 ? { ...next, [list]: rules } : next;
+    }),
+  };
+}
+
+/**
+ * Adds a rule for something the list doesn't check yet, or returns null when there is nothing left.
+ * It starts with the column the card would go to anyway.
+ */
+export function addRule<List extends keyof ColumnRules>(
+  layout: BoardLayout,
+  column: BoardColumn,
+  list: List,
+): BoardLayout | null {
+  const rules = (column[list] ?? []) as ColumnRules[List][];
+  const used = new Set(rules.map(({ when }) => JSON.stringify(when)));
+  const when = ruleConditions[list].find((item) => !used.has(JSON.stringify(item)));
+  if (!when || rules.length >= MAX_COLUMN_RULES) return null;
+  const to =
+    list === "finishRules"
+      ? (column.whenFinished ?? layout.landing.pending_approval)
+      : layout.landing.needs_input;
+  return setRules(layout, column.id, list, [...rules, { when, to } as ColumnRules[List]]);
+}
+
+/** Moves a rule before the one above it, so it is checked first. */
+export function raiseRule<Rule>(rules: readonly Rule[], index: number): Rule[] {
+  const next = [...rules];
+  next.splice(index - 1, 0, ...next.splice(index, 1));
+  return next;
+}
+
+/** Removes a column with the buttons and rules that lead to it. */
+export function removeColumn(layout: BoardLayout, id: string): BoardLayout {
+  let next = layout;
+  for (const item of layout.columns)
+    for (const list of ["finishRules", "needsInputRules"] as const) {
+      const rules = item[list];
+      if (rules?.some(({ to }) => to === id))
+        next = setRules(next, item.id, list, rules.filter(({ to }) => to !== id) as never);
+    }
+  return {
+    ...next,
     columns: unstackFirst(
-      layout.columns
+      next.columns
         .filter((item) => item.id !== id)
         .map((item) => ({
           ...item,

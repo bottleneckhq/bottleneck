@@ -711,6 +711,63 @@ exports[`operation contracts are stable 1`] = `
                       "maxItems": 3,
                       "type": "array",
                     },
+                    "finishRules": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "to": {
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                            "type": "string",
+                          },
+                          "when": {
+                            "oneOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "kind": {
+                                    "const": "merge",
+                                    "type": "string",
+                                  },
+                                  "unmerged": {
+                                    "type": "boolean",
+                                  },
+                                },
+                                "required": [
+                                  "kind",
+                                  "unmerged",
+                                ],
+                                "type": "object",
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "changed": {
+                                    "type": "boolean",
+                                  },
+                                  "kind": {
+                                    "const": "folder",
+                                    "type": "string",
+                                  },
+                                },
+                                "required": [
+                                  "kind",
+                                  "changed",
+                                ],
+                                "type": "object",
+                              },
+                            ],
+                          },
+                        },
+                        "required": [
+                          "when",
+                          "to",
+                        ],
+                        "type": "object",
+                      },
+                      "maxItems": 8,
+                      "type": "array",
+                    },
                     "id": {
                       "format": "uuid",
                       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
@@ -720,6 +777,52 @@ exports[`operation contracts are stable 1`] = `
                       "maxLength": 30,
                       "minLength": 1,
                       "type": "string",
+                    },
+                    "needsInputRules": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "to": {
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                            "type": "string",
+                          },
+                          "when": {
+                            "oneOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "kind": {
+                                    "const": "reason",
+                                    "type": "string",
+                                  },
+                                  "reason": {
+                                    "enum": [
+                                      "question",
+                                      "permission",
+                                      "auth",
+                                      "budget",
+                                    ],
+                                    "type": "string",
+                                  },
+                                },
+                                "required": [
+                                  "kind",
+                                  "reason",
+                                ],
+                                "type": "object",
+                              },
+                            ],
+                          },
+                        },
+                        "required": [
+                          "when",
+                          "to",
+                        ],
+                        "type": "object",
+                      },
+                      "maxItems": 8,
+                      "type": "array",
                     },
                     "show": {
                       "enum": [
@@ -939,6 +1042,63 @@ exports[`operation contracts are stable 1`] = `
                           "maxItems": 3,
                           "type": "array",
                         },
+                        "finishRules": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "to": {
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                                "type": "string",
+                              },
+                              "when": {
+                                "oneOf": [
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "kind": {
+                                        "const": "merge",
+                                        "type": "string",
+                                      },
+                                      "unmerged": {
+                                        "type": "boolean",
+                                      },
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "unmerged",
+                                    ],
+                                    "type": "object",
+                                  },
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "changed": {
+                                        "type": "boolean",
+                                      },
+                                      "kind": {
+                                        "const": "folder",
+                                        "type": "string",
+                                      },
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "changed",
+                                    ],
+                                    "type": "object",
+                                  },
+                                ],
+                              },
+                            },
+                            "required": [
+                              "when",
+                              "to",
+                            ],
+                            "type": "object",
+                          },
+                          "maxItems": 8,
+                          "type": "array",
+                        },
                         "id": {
                           "format": "uuid",
                           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
@@ -948,6 +1108,52 @@ exports[`operation contracts are stable 1`] = `
                           "maxLength": 30,
                           "minLength": 1,
                           "type": "string",
+                        },
+                        "needsInputRules": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "to": {
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                                "type": "string",
+                              },
+                              "when": {
+                                "oneOf": [
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "kind": {
+                                        "const": "reason",
+                                        "type": "string",
+                                      },
+                                      "reason": {
+                                        "enum": [
+                                          "question",
+                                          "permission",
+                                          "auth",
+                                          "budget",
+                                        ],
+                                        "type": "string",
+                                      },
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "reason",
+                                    ],
+                                    "type": "object",
+                                  },
+                                ],
+                              },
+                            },
+                            "required": [
+                              "when",
+                              "to",
+                            ],
+                            "type": "object",
+                          },
+                          "maxItems": 8,
+                          "type": "array",
                         },
                         "show": {
                           "enum": [
@@ -1190,6 +1396,63 @@ exports[`operation contracts are stable 1`] = `
                       "maxItems": 3,
                       "type": "array",
                     },
+                    "finishRules": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "to": {
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                            "type": "string",
+                          },
+                          "when": {
+                            "oneOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "kind": {
+                                    "const": "merge",
+                                    "type": "string",
+                                  },
+                                  "unmerged": {
+                                    "type": "boolean",
+                                  },
+                                },
+                                "required": [
+                                  "kind",
+                                  "unmerged",
+                                ],
+                                "type": "object",
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "changed": {
+                                    "type": "boolean",
+                                  },
+                                  "kind": {
+                                    "const": "folder",
+                                    "type": "string",
+                                  },
+                                },
+                                "required": [
+                                  "kind",
+                                  "changed",
+                                ],
+                                "type": "object",
+                              },
+                            ],
+                          },
+                        },
+                        "required": [
+                          "when",
+                          "to",
+                        ],
+                        "type": "object",
+                      },
+                      "maxItems": 8,
+                      "type": "array",
+                    },
                     "id": {
                       "format": "uuid",
                       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
@@ -1199,6 +1462,52 @@ exports[`operation contracts are stable 1`] = `
                       "maxLength": 30,
                       "minLength": 1,
                       "type": "string",
+                    },
+                    "needsInputRules": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "to": {
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                            "type": "string",
+                          },
+                          "when": {
+                            "oneOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "kind": {
+                                    "const": "reason",
+                                    "type": "string",
+                                  },
+                                  "reason": {
+                                    "enum": [
+                                      "question",
+                                      "permission",
+                                      "auth",
+                                      "budget",
+                                    ],
+                                    "type": "string",
+                                  },
+                                },
+                                "required": [
+                                  "kind",
+                                  "reason",
+                                ],
+                                "type": "object",
+                              },
+                            ],
+                          },
+                        },
+                        "required": [
+                          "when",
+                          "to",
+                        ],
+                        "type": "object",
+                      },
+                      "maxItems": 8,
+                      "type": "array",
                     },
                     "show": {
                       "enum": [
@@ -1450,6 +1759,63 @@ exports[`operation contracts are stable 1`] = `
                       "maxItems": 3,
                       "type": "array",
                     },
+                    "finishRules": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "to": {
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                            "type": "string",
+                          },
+                          "when": {
+                            "oneOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "kind": {
+                                    "const": "merge",
+                                    "type": "string",
+                                  },
+                                  "unmerged": {
+                                    "type": "boolean",
+                                  },
+                                },
+                                "required": [
+                                  "kind",
+                                  "unmerged",
+                                ],
+                                "type": "object",
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "changed": {
+                                    "type": "boolean",
+                                  },
+                                  "kind": {
+                                    "const": "folder",
+                                    "type": "string",
+                                  },
+                                },
+                                "required": [
+                                  "kind",
+                                  "changed",
+                                ],
+                                "type": "object",
+                              },
+                            ],
+                          },
+                        },
+                        "required": [
+                          "when",
+                          "to",
+                        ],
+                        "type": "object",
+                      },
+                      "maxItems": 8,
+                      "type": "array",
+                    },
                     "id": {
                       "format": "uuid",
                       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
@@ -1459,6 +1825,52 @@ exports[`operation contracts are stable 1`] = `
                       "maxLength": 30,
                       "minLength": 1,
                       "type": "string",
+                    },
+                    "needsInputRules": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "to": {
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                            "type": "string",
+                          },
+                          "when": {
+                            "oneOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "kind": {
+                                    "const": "reason",
+                                    "type": "string",
+                                  },
+                                  "reason": {
+                                    "enum": [
+                                      "question",
+                                      "permission",
+                                      "auth",
+                                      "budget",
+                                    ],
+                                    "type": "string",
+                                  },
+                                },
+                                "required": [
+                                  "kind",
+                                  "reason",
+                                ],
+                                "type": "object",
+                              },
+                            ],
+                          },
+                        },
+                        "required": [
+                          "when",
+                          "to",
+                        ],
+                        "type": "object",
+                      },
+                      "maxItems": 8,
+                      "type": "array",
                     },
                     "show": {
                       "enum": [
@@ -1678,6 +2090,63 @@ exports[`operation contracts are stable 1`] = `
                           "maxItems": 3,
                           "type": "array",
                         },
+                        "finishRules": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "to": {
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                                "type": "string",
+                              },
+                              "when": {
+                                "oneOf": [
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "kind": {
+                                        "const": "merge",
+                                        "type": "string",
+                                      },
+                                      "unmerged": {
+                                        "type": "boolean",
+                                      },
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "unmerged",
+                                    ],
+                                    "type": "object",
+                                  },
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "changed": {
+                                        "type": "boolean",
+                                      },
+                                      "kind": {
+                                        "const": "folder",
+                                        "type": "string",
+                                      },
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "changed",
+                                    ],
+                                    "type": "object",
+                                  },
+                                ],
+                              },
+                            },
+                            "required": [
+                              "when",
+                              "to",
+                            ],
+                            "type": "object",
+                          },
+                          "maxItems": 8,
+                          "type": "array",
+                        },
                         "id": {
                           "format": "uuid",
                           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
@@ -1687,6 +2156,52 @@ exports[`operation contracts are stable 1`] = `
                           "maxLength": 30,
                           "minLength": 1,
                           "type": "string",
+                        },
+                        "needsInputRules": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "to": {
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                                "type": "string",
+                              },
+                              "when": {
+                                "oneOf": [
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "kind": {
+                                        "const": "reason",
+                                        "type": "string",
+                                      },
+                                      "reason": {
+                                        "enum": [
+                                          "question",
+                                          "permission",
+                                          "auth",
+                                          "budget",
+                                        ],
+                                        "type": "string",
+                                      },
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "reason",
+                                    ],
+                                    "type": "object",
+                                  },
+                                ],
+                              },
+                            },
+                            "required": [
+                              "when",
+                              "to",
+                            ],
+                            "type": "object",
+                          },
+                          "maxItems": 8,
+                          "type": "array",
                         },
                         "show": {
                           "enum": [

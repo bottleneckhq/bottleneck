@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { taskStatusSchema } from "./enums.js";
+import { taskNeedsInputReasonSchema, taskStatusSchema } from "./enums.js";
 import { uuidV7Schema } from "./uuid.js";
 
 /**
@@ -20,6 +20,7 @@ export const BOARD_COLUMN_IDS = {
 
 export const MAX_BOARD_COLUMNS = 12;
 export const MAX_COLUMN_BUTTONS = 3;
+export const MAX_COLUMN_RULES = 8;
 export const MAX_COLUMN_NAME_LENGTH = 30;
 export const MAX_COLUMN_INSTRUCTIONS_LENGTH = 4_000;
 
@@ -64,6 +65,32 @@ export const columnButtonSchema = z.object({
 
 export type ColumnButton = z.infer<typeof columnButtonSchema>;
 
+/**
+ * What a column checks when its agent finishes. `merge`: whether the task's worktrees have changes
+ * to merge; a task without one never does. `folder`: whether the project folder has uncommitted
+ * changes, whoever made them. Only tasks that work in that folder match it.
+ */
+export const finishConditionSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("merge"), unmerged: z.boolean() }),
+  z.object({ kind: z.literal("folder"), changed: z.boolean() }),
+]);
+
+export type FinishCondition = z.infer<typeof finishConditionSchema>;
+
+/** What a column checks when its agent needs input. A failed turn counts as a `question`. */
+export const needsInputConditionSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("reason"), reason: taskNeedsInputReasonSchema }),
+]);
+
+export type NeedsInputCondition = z.infer<typeof needsInputConditionSchema>;
+
+/** Sends a card to `to` when it matches. The first matching rule wins. */
+export const finishRuleSchema = z.object({ when: finishConditionSchema, to: uuidV7Schema });
+export const needsInputRuleSchema = z.object({ when: needsInputConditionSchema, to: uuidV7Schema });
+
+export type FinishRule = z.infer<typeof finishRuleSchema>;
+export type NeedsInputRule = z.infer<typeof needsInputRuleSchema>;
+
 export const boardColumnSchema = z.looseObject({
   id: uuidV7Schema,
   name: z.string().trim().min(1).max(MAX_COLUMN_NAME_LENGTH),
@@ -77,8 +104,18 @@ export const boardColumnSchema = z.looseObject({
   /** Shown below the previous column instead of beside it. */
   stacked: z.boolean(),
   arrival: columnArrivalSchema,
-  /** Where a card here goes when its agent finishes; null follows `landing.pending_approval`. */
+  /** Checked in order when an agent finishes here, before `whenFinished`. */
+  finishRules: z.exactOptional(z.array(finishRuleSchema).max(MAX_COLUMN_RULES)),
+  /**
+   * Where a card here goes when its agent finishes and no rule matches; null follows
+   * `landing.pending_approval`.
+   */
   whenFinished: uuidV7Schema.nullable(),
+  /**
+   * Checked in order when a card needs input, before `landing.needs_input`. Only the rules of the
+   * `landing.working` column apply: other columns that run agents keep their cards.
+   */
+  needsInputRules: z.exactOptional(z.array(needsInputRuleSchema).max(MAX_COLUMN_RULES)),
   /** Shown at the bottom of task detail while the card is here. */
   buttons: z.array(columnButtonSchema).max(MAX_COLUMN_BUTTONS),
 });

@@ -1287,6 +1287,12 @@ export async function worktreeBase(worktree: string, target: string) {
   );
 }
 
+/** Whether a folder's repository has uncommitted changes, or null when Git can't tell. */
+export async function hasUncommitted(folder: string): Promise<boolean | null> {
+  if (!(await isRepository(folder))) return null;
+  return (await git(folder, ["status", "--porcelain"])).trim() !== "";
+}
+
 /** Every uncommitted change in a folder's repository, including untracked files. */
 export async function uncommittedLines(folder: string): Promise<LineChanges> {
   return workingTreeLines(folder, await uncommittedBase(folder));

@@ -538,7 +538,9 @@ Entity fields:
 Board columns belong to the user and are separate from `status`. Read them with
 `board.get`. A card is in `placement.columnId` when `placement.status` equals the task's
 `status` and that column exists; otherwise it is in `layout.landing[status]`. Don't assume
-a column's name or that the standard columns exist. A mod cannot call `board.save`.
+a column's name or that the standard columns exist. Don't work out where a card will go from a
+column's `whenFinished`, `finishRules`, or `needsInputRules`; read its placement once it moves.
+A mod cannot call `board.save`.
 
 Some operations change real work. Setting a task's status to `queued` starts
 an agent. `tasks.move` does what the column's `arrival.action` says: `run` starts an

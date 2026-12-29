@@ -7,6 +7,7 @@ import {
   presetLayout,
   resolveColumn,
   standardLayout,
+  type TurnOutcome,
 } from "../../shared/board-layout.js";
 import { openDatabase, type Database } from "../db/connection.js";
 import { migrate } from "../db/migrate.js";
@@ -61,10 +62,11 @@ function setup(layout?: BoardLayout, db = openDatabase(":memory:")) {
   if (layout) board.save({ layout, moves: [] });
   const columnOf = (task: Task) => resolveColumn(board.get().layout, tasks.get(task.id)).name;
   /** Runs a queued task's agent to the end, and returns what it was asked. */
-  function runAgent(task: Task, ok = true) {
+  function runAgent(task: Task, ok = true, outcome?: TurnOutcome, failure = "No") {
     const { run, request } = store.start(tasks.get(task.id));
     store.event(run.id, { kind: "run.session", message: "Started", sessionId: "session" });
-    const notice = store.finish(run.id, { ok, cancelled: false, message: ok ? "Finished." : "No" });
+    const message = ok ? "Finished." : failure;
+    const notice = store.finish(run.id, { ok, cancelled: false, message }, false, outcome);
     return { prompt: request.prompt, notice };
   }
   const create = () =>
@@ -184,6 +186,78 @@ test("a failed or stopped agent never moves its card on", () => {
   expect(runAgent(task, false).notice?.kind).toBe("needs_input");
   expect(columnOf(task)).toBe("Needs input");
   expect(tasks.get(task.id).status).toBe("needs_input");
+});
+
+test("finished cards go to the column for what their agent left", () => {
+  const { create, columnOf, runAgent, tasks, replies } = setup(
+    presetLayout("separateMerges", uuidv7),
+  );
+  const [changed, answered] = [create(), create()];
+  for (const task of [changed, answered]) tasks.update({ id: task.id, status: "queued" });
+  expect(runAgent(changed, true, { unmerged: true, folderChanged: null }).notice?.kind).toBe(
+    "completed",
+  );
+  runAgent(answered, true, { unmerged: false, folderChanged: false });
+  expect(columnOf(changed)).toBe("Ready to merge");
+  expect(columnOf(answered)).toBe("Review");
+  // Each turn is checked again.
+  replies.submit({ id: changed.id, message: "Undo that" });
+  expect(columnOf(changed)).toBe("Queued");
+  runAgent(changed, true, { unmerged: false, folderChanged: null });
+  expect(columnOf(changed)).toBe("Review");
+});
+
+test("a rule can hand only some finished cards to another agent", () => {
+  const preset = presetLayout("agentReview", uuidv7);
+  const review = preset.columns.find(({ name }) => name === "Agent review")!;
+  const columns = preset.columns.map((item) =>
+    item.id === ids.working
+      ? {
+          ...item,
+          whenFinished: null,
+          finishRules: [{ when: { kind: "merge", unmerged: true } as const, to: review.id }],
+        }
+      : item,
+  );
+  const { create, columnOf, runAgent, tasks } = setup({ ...preset, columns });
+  const [changed, answered] = [create(), create()];
+  for (const task of [changed, answered]) tasks.update({ id: task.id, status: "queued" });
+  runAgent(answered, true, { unmerged: false, folderChanged: false });
+  expect(columnOf(answered)).toBe("Review");
+  expect(runAgent(changed, true, { unmerged: true, folderChanged: null }).notice).toBeNull();
+  expect(tasks.get(changed.id).status).toBe("queued");
+  expect(columnOf(changed)).toBe("Agent review");
+  runAgent(changed, true, { unmerged: true, folderChanged: null });
+  expect(columnOf(changed)).toBe("Review");
+});
+
+test("cards that need input go to the column for the reason, and stay stopped when moved between them", async () => {
+  const { id, layout } = withQa({ name: "Sign in" });
+  const columns = layout.columns.map((item) =>
+    item.id === ids.working
+      ? {
+          ...item,
+          needsInputRules: [{ when: { kind: "reason", reason: "auth" } as const, to: id }],
+        }
+      : item,
+  );
+  const { board, create, columnOf, runAgent, tasks, replies } = setup({ ...layout, columns });
+  const [locked, asking] = [create(), create()];
+  for (const task of [locked, asking]) tasks.update({ id: task.id, status: "queued" });
+  runAgent(locked, false, undefined, "Not logged in");
+  runAgent(asking, false);
+  expect(columnOf(locked)).toBe("Sign in");
+  expect(columnOf(asking)).toBe("Needs input");
+  await board.move({ id: asking.id, columnId: id });
+  expect(columnOf(asking)).toBe("Sign in");
+  expect(tasks.get(asking.id)).toMatchObject({
+    status: "needs_input",
+    needsInputReason: "question",
+  });
+  replies.submit({ id: locked.id, message: "Signed in" });
+  expect(columnOf(locked)).toBe("Queued");
+  await board.move({ id: asking.id, columnId: ids.review });
+  expect(tasks.get(asking.id).status).toBe("pending_approval");
 });
 
 test("moving a card sends the column's instructions to a task that has run", async () => {

@@ -5,6 +5,7 @@ import { basename, dirname, join, normalize, relative, sep } from "node:path";
 import type { TaskBranchConflicts, TaskBranches, TaskChanges, WorkspaceState } from "#api";
 import { artifactSchema, GENERAL_PROJECT_ID, uuidv7, type Artifact, type Task } from "#schema";
 
+import type { TurnOutcome } from "../../shared/board-layout.js";
 import {
   canMergeWorktree,
   readWorktreeConfig,
@@ -38,6 +39,7 @@ import {
   createTargetBranch,
   editsInTheWay,
   hasChanges,
+  hasUncommitted,
   isAncestor,
   landSquashed,
   localBranches,
@@ -2069,6 +2071,13 @@ export function createWorkspaces({
       return conflicts.length > 0
         ? `These files still have unresolved Git conflicts: ${listFiles(conflicts)}. Resolve the conflicts before merging.`
         : null;
+    },
+    /** What a saved turn left, for the board's rules. */
+    async turnOutcome(taskId: string): Promise<TurnOutcome> {
+      const { unmerged, worktree } = state(taskId);
+      if (worktree) return { unmerged, folderChanged: null };
+      const folder = projects.getLocal(tasks.get(taskId).projectId, deviceId)?.repoPath;
+      return { unmerged, folderChanged: folder ? await hasUncommitted(folder) : null };
     },
     /** Merges without asking. Conflicts go to the agent only with `resolveConflicts`. */
     merge: (taskId: string, { resolveConflicts = false } = {}) =>

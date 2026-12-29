@@ -4,6 +4,7 @@ import {
   type BoardColumn,
   type BoardLayout,
   type ButtonAction,
+  type FinishRule,
 } from "#schema";
 import { describe, expect, test } from "vitest";
 
@@ -110,6 +111,128 @@ test("a column's own agent keeps its card there until it finishes", () => {
   expect(landingColumnId(layout, working, "pending_approval")).toBe(review.id);
   expect(landingColumnId(layout, review, "pending_approval")).toBe(ids.review);
   expect(landingColumnId(layout, review, "draft")).toBe(ids.drafts);
+});
+
+describe("rules for where a card goes", () => {
+  const [merges, answers] = [uuidv7(), uuidv7()];
+  const toDone = [{ label: null, action: "finish", to: ids.done } as const];
+  const board = add(
+    { id: merges, name: "Ready to merge", buttons: toDone },
+    add({ id: answers, name: "Answers", buttons: toDone }),
+  );
+  const merge = (unmerged: boolean, to: string): FinishRule => ({
+    when: { kind: "merge", unmerged },
+    to,
+  });
+  const folder = (changed: boolean, to: string): FinishRule => ({
+    when: { kind: "folder", changed },
+    to,
+  });
+  const working = (changes: Partial<BoardColumn>, layout = board) =>
+    edit(ids.working, changes, layout);
+  const finished = (layout: BoardLayout, unmerged: boolean, folderChanged: boolean | null = null) =>
+    landingColumnId(
+      layout,
+      layout.columns.find(({ id }) => id === ids.working)!,
+      "pending_approval",
+      { outcome: { unmerged, folderChanged } },
+    );
+
+  test("the first rule that matches wins, and the rest follow the column", () => {
+    const layout = working({ finishRules: [folder(true, answers), merge(true, merges)] });
+    expect(finished(layout, true)).toBe(merges);
+    expect(finished(layout, false, true)).toBe(answers);
+    expect(finished(layout, false, false)).toBe(ids.review);
+    // A folder that can't be read matches neither of its conditions.
+    const both = working({ finishRules: [folder(true, answers), folder(false, merges)] });
+    expect(finished(both, false, null)).toBe(ids.review);
+    const first = working({ finishRules: [merge(false, answers), folder(true, merges)] });
+    expect(finished(first, false, true)).toBe(answers);
+    const elsewhere = { ...layout, columns: layout.columns.filter(({ id }) => id !== merges) };
+    expect(finished(elsewhere, true)).toBe(ids.review);
+    // Nothing is known about a task the user or the CLI finished.
+    const from = layout.columns.find(({ id }) => id === ids.working)!;
+    expect(landingColumnId(layout, from, "pending_approval")).toBe(ids.review);
+  });
+
+  test("cards that need input go by reason, unless their own column keeps them", () => {
+    const preset = presetLayout("agentReview", uuidv7);
+    const layout = working(
+      { needsInputRules: [{ when: { kind: "reason", reason: "auth" }, to: answers }] },
+      add({ id: answers, name: "Sign in", buttons: toDone }, preset),
+    );
+    const column = (name: string) => layout.columns.find((item) => item.name === name)!;
+    const stopped = (name: string, reason: "auth" | "question") =>
+      landingColumnId(layout, column(name), "needs_input", { reason });
+    expect(stopped("Working", "auth")).toBe(answers);
+    // Its agent couldn't start.
+    expect(stopped("Queued", "auth")).toBe(answers);
+    expect(stopped("Working", "question")).toBe(ids.needsInput);
+    expect(stopped("Agent review", "auth")).toBe(column("Agent review").id);
+  });
+
+  test("replying is a way out of a column for cards that need input", () => {
+    const waiting = uuidv7();
+    const layout = add({ id: waiting, name: "Questions" });
+    expect(errors(layout)).toEqual([
+      "Cards in “Questions” are stuck. Add a button that moves them on.",
+    ]);
+    const when = { kind: "reason", reason: "question" } as const;
+    expect(errors(working({ needsInputRules: [{ when, to: waiting }] }, layout))).toEqual([]);
+  });
+
+  test("can't finish tasks, lead nowhere, or run agents in a loop", () => {
+    expect(errors(working({ finishRules: [merge(false, ids.done)] }))).toEqual([
+      "“Working” can't finish tasks by itself. Send finished cards somewhere you can check them.",
+    ]);
+    const when = { kind: "reason", reason: "auth" } as const;
+    expect(errors(working({ needsInputRules: [{ when, to: ids.done }] }))).toEqual([
+      "Cards that need your input can't go to “Done”, which is only for done tasks.",
+    ]);
+    expect(errors(working({ finishRules: [merge(true, uuidv7())] }))).toEqual([
+      "“Working” sends cards to a column that isn't on the board.",
+    ]);
+    const preset = presetLayout("agentReview", uuidv7);
+    const review = preset.columns.find(({ name }) => name === "Agent review")!;
+    // Only one of the ways out of Agent review comes back to it.
+    const loop = edit(review.id, { finishRules: [merge(true, ids.working)] }, preset);
+    expect(errors(loop).join()).toContain("Agents would run forever");
+    const silent = { arrival: { action: "run", instructions: "" } } as const;
+    expect(
+      errors(edit(merges, silent, working({ finishRules: [merge(true, merges)] }))).join(),
+    ).toContain("“Ready to merge” runs an agent on work another agent finished");
+  });
+
+  test("warns about a rule that can never apply", () => {
+    const never = (rules: FinishRule[]) =>
+      warnings(working({ finishRules: rules })).filter((message) => message.includes("never"));
+    expect(never([merge(true, merges), merge(false, answers)])).toEqual([]);
+    expect(never([folder(true, answers), merge(false, merges)])).toEqual([]);
+    expect(never([merge(true, merges), merge(true, answers)])).toHaveLength(1);
+    expect(never([merge(false, answers), folder(true, merges)])).toEqual([
+      "The rule “Project folder has changes” in “Working” never applies, because a rule above it already covers those cards.",
+    ]);
+  });
+
+  test("a covered way out doesn't count as a loop", () => {
+    const preset = presetLayout("agentReview", uuidv7);
+    const review = preset.columns.find(({ name }) => name === "Agent review")!;
+    const rules = [merge(true, ids.review), merge(false, ids.review)];
+    const layout = edit(review.id, { finishRules: rules, whenFinished: ids.working }, preset);
+    expect(errors(layout)).toEqual([]);
+  });
+
+  test("describes them", () => {
+    const layout = working({ finishRules: [merge(true, merges), merge(false, ids.working)] });
+    expect(
+      describeColumn(
+        layout,
+        layout.columns.find(({ id }) => id === ids.working)!,
+      ),
+    ).toContain(
+      "When the agent finishes: has changes to merge → “Ready to merge”; nothing to merge → stays here; otherwise → “Review”.",
+    );
+  });
 });
 
 describe("what blocks saving", () => {

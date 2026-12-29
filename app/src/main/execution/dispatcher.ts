@@ -1,4 +1,6 @@
 import type { AgentProvider, Task } from "#schema";
+
+import type { TurnOutcome } from "../../shared/board-layout.js";
 import type { AgentAdapter, SessionEvent, SessionHandle, SessionResult } from "../agents/types.js";
 import type { ExecutionStore, TaskNotice } from "./store.js";
 import type { ExecutionPermissions } from "./permissions.js";
@@ -12,6 +14,8 @@ interface ProcessHandle {
   /** Set while the finished turn's changes are being committed to the task's branch. */
   saving?: Promise<void>;
   saved?: boolean;
+  /** What a finished turn left, for the board's rules. */
+  outcome?: TurnOutcome;
 }
 
 /** The database owns running state; this map holds only this process's live handles. */
@@ -72,6 +76,13 @@ export function createDispatcher(
         if (result.ok)
           process.result = { ...result, ok: false, message: "Could not save the worktree." };
       })
+      .then(async () => {
+        const done = process.result;
+        if (!done?.ok || done.cancelled || store.tasks.get(process.taskId)?.conversation) return;
+        process.outcome = await spaces.turnOutcome(process.taskId);
+      })
+      // Without it, the card follows the column's default.
+      .catch(report)
       .then(() => {
         process.saved = true;
         tick();
@@ -96,7 +107,7 @@ export function createDispatcher(
             continue;
           }
           permissions?.end(id);
-          announce(store.finish(id, process.result));
+          announce(store.finish(id, process.result, false, process.outcome));
           processes.delete(id);
           // A task deleted or marked done while its agent ran can be cleaned up now.
           const status = store.tasks.get(process.taskId)?.status;

@@ -126,7 +126,13 @@ to return to the board. Reopen **Edit board** to resume unsaved edits.
 - **When a card arrives:** do nothing, run the agent, mark the task done, or stop the agent.
   An agent column can have instructions for tasks that have already run, such as
   "Review your changes." You still approve every merge.
-- **When the agent finishes here:** choose the next column.
+- **When the agent finishes here:** choose the next column. **Add rule** sends some cards
+  elsewhere, depending on whether the task has changes to merge or, for a task without a
+  worktree, whether the project folder has uncommitted changes. Rules are checked from the
+  top, and the first match wins. The project folder is shared, so its changes can be yours or
+  another task's. The **Separate merges** preset gives tasks with changes to merge their own column.
+- **When the agent needs input:** on the column for working cards, rules can separate questions
+  and failures, permission requests, and sign-in problems.
 - **Task detail buttons:** up to three per column, shown at the bottom of Task Detail.
   Choose one as **Main** to highlight it and press it with Cmd/Ctrl+Shift+Enter; until you do,
   it is the first. Pick what each does (**Merge**, **Mark done**, **Run agent**,
@@ -146,7 +152,8 @@ Moving several cards into a column that runs agents asks first. Task Detail has 
 **Move to** menu for every other column. Buttons that can't act yet, such as **Merge** while
 the agent works, are left out. When a column has no button that finishes tasks, **Mark done**
 is in the **Task actions** menu, and unmerged work still gets a **Merge** button. The
-[CLI](../cli/README.md) board keeps its own five columns.
+[CLI](../cli/README.md) board keeps its own five columns, and tasks that finish in a terminal
+go to the default columns instead of following rules.
 
 Right-click a task card or a task in a navbar status count dropdown and choose
 **Copy task ID** to copy its full UUID. **Shift+F10** opens the same menu when
