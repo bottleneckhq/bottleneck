@@ -10,6 +10,7 @@ import { Markdown } from "./Markdown";
 import { StatusCounts } from "./StatusCounts";
 import { TaskCard } from "./TaskCard";
 import { compareBoardTasks, epicProgress, errorMessage } from "./task-display";
+import { toggleTaskCheckbox } from "./task-list";
 import { TaskTitle } from "./TaskTitle";
 import type { BoardState } from "./use-board";
 
@@ -75,6 +76,12 @@ export function EpicDetail({
     });
   }
 
+  function toggleTask(index: number) {
+    const body = toggleTaskCheckbox(epic.body, index);
+    if (body === null) return;
+    void run(() => board.updateEpic({ id: epic.id, title: epic.title, body }));
+  }
+
   return (
     <section className={styles.detail} aria-label="Epic detail">
       <div className={styles.detailScroll}>
@@ -123,7 +130,7 @@ export function EpicDetail({
             {notes === null ? (
               epic.body ? (
                 <div className={styles.markdown}>
-                  <Markdown text={epic.body} />
+                  <Markdown text={epic.body} onToggleTask={toggleTask} />
                 </div>
               ) : (
                 <p className={styles.help}>No notes yet</p>

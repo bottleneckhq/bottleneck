@@ -19,6 +19,7 @@ applies when you save, and works in any status. To move a task to another projec
 You can also create one in a project's **Epics** section, which lists the project's epics.
 Choosing one opens its page. It is also linked from the header of each task in it. The page
 shows the notes and every task, finished ones included. Click the title to rename the epic.
+Write `- [ ]` items in the notes to get checkboxes; checking one on the page saves it to the notes.
 
 Under **Add tasks**, draft new tasks in the epic, or
 use **Search existing tasks** to find tasks by title or prompt, best match first. Suggestions are

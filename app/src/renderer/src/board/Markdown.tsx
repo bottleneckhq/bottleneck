@@ -1,10 +1,10 @@
-import { marked } from "marked";
 import { Fragment, useContext, type CSSProperties, type ReactNode } from "react";
 
 import { parseReference } from "../../../shared/task-references";
 import styles from "../App.module.css";
 import { MenuLink } from "./LinkMenu";
 import { linkKind, type OpenFileLink } from "./links";
+import { markdownToHtml, taskCheckbox } from "./task-list";
 import {
   linkReferences,
   ReferenceLink,
@@ -25,24 +25,36 @@ const cache = new Map<string, HTMLElement>();
 export function Markdown({
   text,
   onOpenFile,
+  onToggleTask,
 }: {
   text: string;
   /** Opens a file link. Without it, file links stay inert. */
   onOpenFile?: OpenFileLink;
+  /** Toggles the task list checkbox at `index` in `text`. Without it, checkboxes are read-only. */
+  onToggleTask?: ((index: number) => void) | undefined;
 }) {
   const openReference = useContext(ReferenceNavigation);
-  return <>{renderChildren(parse(text), "md", { openFile: onOpenFile, openReference })}</>;
+  return (
+    <>
+      {renderChildren(parse(text), "md", {
+        openFile: onOpenFile,
+        openReference,
+        toggleTask: onToggleTask,
+      })}
+    </>
+  );
 }
 
-type MarkdownLinks = {
+type MarkdownActions = {
   openFile: OpenFileLink | undefined;
   openReference: OpenReference | undefined;
+  toggleTask: ((index: number) => void) | undefined;
 };
 
 function parse(text: string): HTMLElement {
   const cached = cache.get(text);
   if (cached) return cached;
-  const html = marked.parse(text, { async: false, gfm: true, breaks: true });
+  const html = markdownToHtml(text);
   const body = new DOMParser().parseFromString(html, "text/html").body;
   if (cache.size >= cacheLimit) {
     const oldest = cache.keys().next().value;
@@ -54,29 +66,31 @@ function parse(text: string): HTMLElement {
 
 const tableStructure = new Set(["table", "thead", "tbody", "tfoot", "tr"]);
 
-function renderChildren(element: ParentNode, key: string, links: MarkdownLinks): ReactNode[] {
+function renderChildren(element: ParentNode, key: string, actions: MarkdownActions): ReactNode[] {
   return Array.from(element.childNodes, (node, index) =>
-    renderNode(node, `${key}-${index}`, links),
+    renderNode(node, `${key}-${index}`, actions),
   );
 }
 
-function renderNode(node: ChildNode, key: string, links: MarkdownLinks): ReactNode {
+function renderNode(node: ChildNode, key: string, actions: MarkdownActions): ReactNode {
   if (node.nodeType === Node.TEXT_NODE) {
     const text = node.textContent ?? "";
     // React rejects text directly inside table structure, and Marked's is only newlines.
     if (!text.trim() && tableStructure.has(node.parentNode?.nodeName.toLowerCase() ?? ""))
       return null;
-    return <Fragment key={key}>{linkReferences(text, links.openReference)}</Fragment>;
+    return <Fragment key={key}>{linkReferences(text, actions.openReference)}</Fragment>;
   }
   if (node.nodeType !== Node.ELEMENT_NODE) return null;
 
   const element = node as HTMLElement;
   const tag = element.tagName.toLowerCase();
-  const { openReference, openFile } = links;
+  const { openReference, openFile } = actions;
   const children = renderChildren(
     element,
     key,
-    tag === "a" || tag === "pre" || tag === "code" ? { ...links, openReference: undefined } : links,
+    tag === "a" || tag === "pre" || tag === "code"
+      ? { ...actions, openReference: undefined }
+      : actions,
   );
   switch (tag) {
     case "p":
@@ -124,16 +138,25 @@ function renderNode(node: ChildNode, key: string, links: MarkdownLinks): ReactNo
         </li>
       );
     }
-    case "input":
-      return element.getAttribute("type") === "checkbox" ? (
+    case "input": {
+      if (element.getAttribute("type") !== "checkbox") return null;
+      const checked = element.hasAttribute("checked");
+      const { toggleTask } = actions;
+      if (!toggleTask || !element.hasAttribute(taskCheckbox))
+        return <input key={key} type="checkbox" checked={checked} readOnly disabled />;
+      const checkboxes = element.ownerDocument.querySelectorAll(`[${taskCheckbox}]`);
+      const index = Array.from(checkboxes).indexOf(element);
+      return (
         <input
           key={key}
           type="checkbox"
-          checked={element.hasAttribute("checked")}
-          readOnly
-          disabled
+          // A nested list starts on a new line, so this is the item's own text.
+          aria-label={element.parentElement?.textContent.trim().split("\n")[0]}
+          checked={checked}
+          onChange={() => toggleTask(index)}
         />
-      ) : null;
+      );
+    }
     case "code": {
       const reference = openReference && parseReference(element.textContent);
       return (
