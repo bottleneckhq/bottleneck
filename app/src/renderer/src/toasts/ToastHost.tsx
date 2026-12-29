@@ -9,17 +9,34 @@ function ToastCard({
   toast,
   paused,
   durationMs,
+  canOpenTask,
+  onOpenTask,
   onDismiss,
 }: {
   toast: Toast;
   paused: boolean;
   durationMs: number;
+  /** Whether the task is still on the board; an archived one can't be opened. */
+  canOpenTask: (taskId: string) => boolean;
+  /** Returns false when the user chose to stay on unsaved changes. */
+  onOpenTask: (taskId: string) => boolean;
   onDismiss: (id: string) => void;
 }) {
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const countdown = useRef({ toast, elapsed: 0 });
   const waiting = paused || hovered || focused;
+  const { taskId } = toast;
+  const content = (
+    <>
+      <strong>{toast.message}</strong>
+      {toast.description && (
+        <span className={styles.description} title={toast.description}>
+          {toast.description}
+        </span>
+      )}
+    </>
+  );
 
   useEffect(() => {
     if (countdown.current.toast !== toast) countdown.current = { toast, elapsed: 0 };
@@ -48,10 +65,19 @@ function ToastCard({
         if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
       }}
     >
-      <div className={styles.content}>
-        <strong>{toast.message}</strong>
-        {toast.description && <p title={toast.description}>{toast.description}</p>}
-      </div>
+      {taskId && canOpenTask(taskId) ? (
+        <button
+          type="button"
+          className={`${styles.content} ${styles.open}`}
+          onClick={() => {
+            if (onOpenTask(taskId)) onDismiss(toast.id);
+          }}
+        >
+          {content}
+        </button>
+      ) : (
+        <div className={styles.content}>{content}</div>
+      )}
       <button
         type="button"
         className={styles.close}
@@ -68,11 +94,17 @@ export function ToastHost({
   toasts,
   announcement,
   durationMs,
+  canOpenTask,
+  onOpenTask,
   onDismiss,
 }: {
   toasts: readonly Toast[];
   announcement: Toast | undefined;
   durationMs: number;
+  /** Whether the task is still on the board; an archived one can't be opened. */
+  canOpenTask: (taskId: string) => boolean;
+  /** Returns false when the user chose to stay on unsaved changes. */
+  onOpenTask: (taskId: string) => boolean;
   onDismiss: (id: string) => void;
 }) {
   const [paused, setPaused] = useState(false);
@@ -121,6 +153,8 @@ export function ToastHost({
               toast={toast}
               paused={paused}
               durationMs={durationMs}
+              canOpenTask={canOpenTask}
+              onOpenTask={onOpenTask}
               onDismiss={onDismiss}
             />
           ))}

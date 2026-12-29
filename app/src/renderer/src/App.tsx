@@ -477,8 +477,9 @@ export function App() {
     setEpicPageId(id);
     setView("board");
   }
-  function openTaskWorkspace(taskId: string) {
-    if (dirty && !window.confirm("Discard unsaved changes?")) return;
+  /** Returns whether the workspace opened; the user can stay on unsaved changes. */
+  function openTaskWorkspace(taskId: string): boolean {
+    if (dirty && !window.confirm("Discard unsaved changes?")) return false;
     const id = `workspace:${taskId}`;
     setTaskWorkspaces((current) =>
       current.some((item) => item.id === id) ? current : [...current, { id, taskId }],
@@ -487,6 +488,13 @@ export function App() {
     setProjectPageId(null);
     setEpicPageId(null);
     setView(id);
+    return true;
+  }
+  /** Opens a toast's task like its board card does. Returns false if the user kept their edits. */
+  function openToastTask(id: string): boolean {
+    // Already open, so leave its unsaved edits alone.
+    if (id === selectedId) return true;
+    return openTaskWorkspace(id);
   }
   function selectTask(id: string) {
     if (id !== selectedId && dirty && !window.confirm("Discard unsaved changes?")) return;
@@ -696,6 +704,8 @@ export function App() {
           toasts={toasts}
           announcement={announcement}
           durationMs={toastDuration.seconds * 1_000}
+          canOpenTask={(id) => board.tasks.some((task) => task.id === id)}
+          onOpenTask={openToastTask}
           onDismiss={dismiss}
         />
         {board.error && (

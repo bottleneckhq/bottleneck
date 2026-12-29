@@ -8,11 +8,13 @@ import { statusLabels } from "../board/task-display";
 export interface ToastNotice {
   message: string;
   description?: string;
+  /** The task a click opens. Absent when the toast covers several tasks. */
+  taskId?: string;
   attention?: boolean;
 }
 
 export interface TaskOutcome {
-  task: Pick<Task, "title">;
+  task: Pick<Task, "id" | "title">;
   action: string;
   attention?: boolean;
 }
@@ -59,6 +61,7 @@ export function taskToast({ task, action, attention }: TaskOutcome): ToastNotice
   return {
     message: action.charAt(0).toUpperCase() + action.slice(1),
     description: task.title,
+    taskId: task.id,
     ...(attention && { attention }),
   };
 }

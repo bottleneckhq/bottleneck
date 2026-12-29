@@ -431,6 +431,16 @@ it("opens a search result in the same task workspace as its board card", () => {
   expect(registerFromBoard(workspaces)).toBe(workspaces);
 });
 
+it("opens a toast's task in its workspace, unless the task is gone", () => {
+  mocks.board.tasks = [card("found")];
+  const host = find(App(), ToastHost)?.props as ReactModule.ComponentProps<typeof ToastHost>;
+  expect(host.canOpenTask("found")).toBe(true);
+  expect(host.canOpenTask("archived")).toBe(false);
+  mocks.setState.mockClear();
+  expect(host.onOpenTask("found")).toBe(true);
+  expect(shown()[1]).toBe("workspace:found");
+});
+
 it("waits for each card move and reports individual failures after moving the rest", async () => {
   const { needsInput } = BOARD_COLUMN_IDS;
   mocks.board.moveTask.mockRejectedValueOnce(new Error("Could not move")).mockResolvedValueOnce({
@@ -448,6 +458,7 @@ it("waits for each card move and reports individual failures after moving the re
     expect.objectContaining({
       message: "Moved to Needs input",
       description: "Task b",
+      taskId: "b",
     }),
   ]);
 });
@@ -526,4 +537,5 @@ it("publishes one summary for confirmed batch outcomes", async () => {
   expect(publishedToasts()).toEqual([
     expect.objectContaining({ message: "2 tasks queued · 1 task moved to Working" }),
   ]);
+  expect(publishedToasts()[0]).not.toHaveProperty("taskId");
 });

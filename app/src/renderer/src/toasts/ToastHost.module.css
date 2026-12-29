@@ -17,6 +17,7 @@
 }
 
 .card {
+  position: relative;
   display: flex;
   align-items: flex-start;
   gap: 8px;
@@ -41,7 +42,46 @@
   overflow-wrap: anywhere;
 }
 
-.content p {
+.open {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+/* Stretches the click target over the whole card, under the dismiss button. */
+.open::after {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius);
+  content: "";
+}
+
+.open:hover:not(:disabled) {
+  background: transparent;
+}
+
+.open:focus-visible {
+  outline: none;
+}
+
+.open:focus-visible::after {
+  outline: 2px solid var(--accent);
+}
+
+.card:has(.open:hover) {
+  border-color: var(--accent);
+}
+
+.card[data-attention]:has(.open:hover) {
+  border-color: var(--status-needs-input);
+}
+
+.description {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -59,6 +99,8 @@
 }
 
 .close {
+  position: relative;
+  z-index: 1;
   display: grid;
   place-items: center;
   width: 24px;

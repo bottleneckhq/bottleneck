@@ -11,6 +11,7 @@ it("reports a merged task in Review as ready to verify", () => {
   expect(taskToast(mergeOutcome(review, review, merged))).toMatchObject({
     message: "Merged · Ready to verify",
     description: review.title,
+    taskId: review.id,
   });
 });
 

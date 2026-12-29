@@ -51,6 +51,7 @@ press ⌘J on any page to add a thought or to-do to a Markdown file that agents 
 can review with you. Press ⌘J again to open and edit the journal, and Esc to close it.
 Press ⌘B (Ctrl+B on Windows/Linux) to open or close Bot beside the current view.
 In Settings → Notifications, set how many seconds toast messages stay on screen.
+Click a toast about one task to open that task.
 The scope below includes goals that are not implemented yet.
 
 ## Principles
