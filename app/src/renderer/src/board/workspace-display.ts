@@ -1,6 +1,7 @@
 import type { TaskChanges, WorkspaceState } from "#api";
 import type { Task } from "#schema";
-import { canMergeWorktree } from "../../../shared/worktrees";
+
+export { discardsWork, mergesWhenDone } from "../../../shared/worktrees";
 
 export const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? "";
 
@@ -27,35 +28,8 @@ type Status = Pick<Task, "status">;
 export const isMerging = (workspace: WorkspaceState | null | undefined) =>
   workspace?.phase === "merging" || workspace?.phase === "checking";
 
-/**
- * Finishing this task first merges its worktree; other tasks are simply marked done. A task
- * waiting on a permission still has a live run, which must end before it can merge.
- */
-export const mergesWhenDone = (
-  task: Status & Partial<Pick<Task, "needsInputReason">>,
-  workspace: WorkspaceState | null | undefined,
-) =>
-  task.status !== "done" &&
-  task.needsInputReason !== "permission" &&
-  workspace?.phase === "ready" &&
-  canMergeWorktree(task.status, workspace.unmerged);
-
 export const discardWarning =
   "Finish without merging? This task's worktree and branch will be deleted, and its unmerged changes will be lost.";
-
-/**
- * Whether marking the task done now would lose work: saved changes, ones that couldn't be saved,
- * or ones an agent waiting on a permission hasn't saved yet.
- */
-export const discardsWork = (
-  task: Status & Partial<Pick<Task, "needsInputReason">>,
-  workspace: WorkspaceState | null | undefined,
-) =>
-  task.status !== "done" &&
-  workspace != null &&
-  (workspace.unmerged ||
-    (workspace.phase === "ready" &&
-      (workspace.error !== null || task.needsInputReason === "permission")));
 
 /** A short card label for worktree states the status column doesn't show. */
 export function workspaceLabel(task: Status, workspace: WorkspaceState): string | null {

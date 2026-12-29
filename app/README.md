@@ -26,7 +26,7 @@ Electron 44 requires an explicit `pnpm exec install-electron` to download its
 platform executable. Installing the JavaScript dependency alone does not fetch
 that executable. Run the installer again after changing Electron versions; it
 does nothing when the matching executable is already installed.
-The app displays a six-column board, project filtering, search, a task composer,
+The app displays a board with [columns you can change](#customize-the-board), project filtering, search, a task composer,
 and a full-width task workspace with paginated activity. Project creation, saved
 agent defaults, task creation, edits, status movement, and soft deletion use the
 real preload → IPC → service → SQLite path.
@@ -100,8 +100,8 @@ rather than `App default (…)` entries. Until you pick one, they only preview
 the defaults: the task is saved unassigned and resolves its defaults at first
 queue entry.
 
-Press ⌘N or click the **New task** icon to compose a task. Drag a card between columns to
-change its status. Shift-click task cards to select or deselect them, then drag any
+Press ⌘N or click the **New task** icon to compose a task. Drag a card between columns, or
+click a button on it, such as **Queue** or **Done**, to move it. Shift-click task cards to select or deselect them, then drag any
 selected card to move the group to another column. Click an empty spot on the board
 or press Esc while a board card has focus to clear the selection. Changes and activity persist across
 restarts; no demo records are inserted into the user's database.
@@ -112,6 +112,33 @@ title. A merge can leave the task in Review for
 verification. A multi-card drop summarizes the confirmed outcomes, and the board
 reports any individual failures. Notifications pause while hovered, focused, or
 behind a dialog.
+
+### Customize the board
+
+Open **Settings → Board → Edit board**, or click **⋯** in a column's header. Every
+project uses the same columns. Nothing changes until you save.
+Click **Board** or the Bottleneck logo, or press **⌘1** (**Ctrl+1** on Windows/Linux),
+to return to the board. Reopen **Edit board** to resume unsaved edits.
+
+- **Columns:** add, rename, recolor, remove, or stack them. Drag to reorder, or use
+  **Move left** and **Move right**. Show a column always, only when it has cards, or
+  never. A hidden column with cards becomes a narrow strip with a count.
+- **When a card arrives:** do nothing, run the agent, finish the task, or stop the agent.
+  An agent column can have instructions for tasks that have already run, such as
+  "Review your changes." You still approve every merge.
+- **When the agent finishes here:** choose the next column.
+- **Task detail buttons:** up to three per column. Find them in Task Detail under
+  **Task actions → Column actions**. Each moves the card to a column and runs its arrival action.
+
+**Workflow map** shows the board’s routes and actions. Select a column to edit its rules. **Board check** blocks saving when
+cards could get stuck, agents could loop, or a task could finish without you. It only
+warns about an unusual order, and **Arrange by workflow** fixes that. When you remove a
+column with cards, choose where they go. **Undo last save** loads the previous board,
+and presets give you a starting point.
+
+Moving several cards into a column that runs agents asks first. Task Detail has a
+**Move to** menu and keeps its own buttons, whatever the columns are. The
+[CLI](../cli/README.md) board keeps its own five columns.
 
 Right-click a task card or a task in a navbar status count dropdown and choose
 **Copy task ID** to copy its full UUID. **Shift+F10** opens the same menu when

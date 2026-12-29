@@ -1,0 +1,532 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bottleneck · Board workflow prototypes</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    background: light-dark(#efede9, #060608);
+    color: light-dark(#22201d, #dedbd6);
+    font: 13px/1.45 ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  body { margin: 0; }
+  #bn-workflow-study {
+    container-type: inline-size;
+    max-width: 1000px;
+    margin: 24px auto;
+    padding: 0 clamp(8px, 3vw, 24px);
+    --bn-bg: light-dark(#faf9f7, #08080a);
+    --bn-panel: light-dark(#fff, #0e0e11);
+    --bn-raised: light-dark(#f4f2ee, #141417);
+    --bn-border: light-dark(#dcd8d2, #2a2d33);
+    --bn-ink: light-dark(#22201d, #dedbd6);
+    --bn-dim: light-dark(#5f5b55, #a3aab4);
+    --bn-accent: light-dark(#a83810, #ff7846);
+    --bn-auto: light-dark(#5744a1, #b3a0ef);
+    --bn-manual: light-dark(#926017, #efc278);
+    --bn-selected: light-dark(#fff2e9, #251710);
+    color: var(--bn-ink);
+  }
+  #bn-workflow-study *, #bn-workflow-study *::before, #bn-workflow-study *::after {
+    box-sizing: border-box;
+  }
+  #bn-workflow-study h1 { margin: 0 0 12px; font-size: 18px; }
+  #bn-workflow-study .bn-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  #bn-workflow-study [role="tabpanel"] { font-size: 12px; }
+  #bn-workflow-study .bn-window { background: var(--bn-bg); border: 1px solid var(--bn-border); }
+  #bn-workflow-study .bn-titlebar {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--bn-border);
+    background: var(--bn-panel);
+  }
+  #bn-workflow-study .bn-titlebar h2 { margin: 0; font-size: 15px; font-weight: 700; line-height: 1.3; }
+  #bn-workflow-study .bn-titlebar span { color: var(--bn-dim); font-size: 11px; }
+  #bn-workflow-study .bn-content { display: grid; gap: 12px; padding: 14px; }
+  #bn-workflow-study .bn-panel { background: var(--bn-panel); border: 1px solid var(--bn-border); }
+  #bn-workflow-study .bn-panel h3 { margin: 0; font-size: 13px; }
+  #bn-workflow-study .bn-panel-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    padding: 12px;
+    border-bottom: 1px solid var(--bn-border);
+  }
+  #bn-workflow-study button {
+    min-width: 0;
+    min-height: 36px;
+    padding: 6px 9px;
+    border: 1px solid var(--bn-border);
+    border-radius: 0;
+    background: var(--bn-panel);
+    color: var(--bn-ink);
+    font: inherit;
+    text-align: left;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+  #bn-workflow-study button:hover { background: var(--bn-raised); }
+  #bn-workflow-study button[aria-pressed="true"], #bn-workflow-study button[aria-expanded="true"], #bn-workflow-study button[aria-selected="true"] {
+    border-color: var(--bn-accent);
+    background: var(--bn-selected);
+    box-shadow: inset 2px 0 0 var(--bn-accent);
+  }
+  #bn-workflow-study [data-column="drafts"] { --bn-tone: light-dark(#637184, #8b95a3); }
+  #bn-workflow-study [data-column="queued"] { --bn-tone: light-dark(#4c657f, #9aaec3); }
+  #bn-workflow-study [data-column="working"] { --bn-tone: var(--bn-accent); }
+  #bn-workflow-study [data-column="input"] { --bn-tone: var(--bn-manual); }
+  #bn-workflow-study [data-column="review"] { --bn-tone: var(--bn-auto); }
+  #bn-workflow-study [data-column="done"] { --bn-tone: light-dark(#217045, #64ce8a); }
+  #bn-workflow-study .bn-name { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; }
+  #bn-workflow-study .bn-dot {
+    display: inline-block;
+    flex: 0 0 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--bn-tone);
+    align-self: center;
+  }
+  #bn-workflow-study .bn-muted { color: var(--bn-dim); font-size: 11px; }
+  #bn-workflow-study .bn-key { display: flex; flex-wrap: wrap; gap: 6px 14px; color: var(--bn-dim); font-size: 11px; }
+  #bn-workflow-study .bn-key span::before {
+    content: "";
+    display: inline-block;
+    width: 14px;
+    margin-right: 5px;
+    vertical-align: middle;
+    border-top: 2px solid var(--bn-auto);
+  }
+  #bn-workflow-study .bn-key span:last-child::before { border-top: 2px dashed var(--bn-manual); }
+  #bn-workflow-study .bn-map {
+    position: relative;
+    display: grid;
+    grid-template-columns: 1fr 58px 1fr 58px 1fr 58px 1fr 58px 1fr;
+    grid-template-rows: 58px 72px 58px;
+    padding: 22px 12px 18px;
+    background: radial-gradient(circle at 1px 1px, var(--bn-border) 1px, transparent 1.2px) 0 0 / 14px 14px, var(--bn-bg);
+  }
+  #bn-workflow-study .bn-node {
+    z-index: 1;
+    grid-row: 1;
+    display: grid;
+    align-content: center;
+    gap: 3px;
+    width: 100%;
+  }
+  #bn-workflow-study .bn-node strong { font-weight: 700; }
+  #bn-workflow-study .bn-node[data-column="drafts"] { grid-column: 1; }
+  #bn-workflow-study .bn-node[data-column="queued"] { grid-column: 3; }
+  #bn-workflow-study .bn-node[data-column="working"] { grid-column: 5; }
+  #bn-workflow-study .bn-node[data-column="review"] { grid-column: 7; }
+  #bn-workflow-study .bn-node[data-column="done"] { grid-column: 9; }
+  #bn-workflow-study .bn-node[data-column="input"] { grid-area: 3 / 5 / 4 / 7; }
+  #bn-workflow-study .bn-wire-layer { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  #bn-workflow-study .bn-wire-layer path { fill: none; stroke-linejoin: round; stroke-linecap: round; }
+  #bn-workflow-study .bn-wire-layer g { color: var(--bn-auto); }
+  #bn-workflow-study .bn-wire-layer .bn-by-person { color: var(--bn-manual); }
+  #bn-workflow-study .bn-wire-layer path { stroke: currentColor; stroke-width: 1.4px; }
+  #bn-workflow-study .bn-wire-layer .bn-by-person path:first-child { stroke-dasharray: 4 3; }
+  #bn-workflow-study .bn-wire-layer .bn-related path { stroke-width: 2px; }
+  #bn-workflow-study .bn-wire-layer text {
+    fill: currentColor;
+    stroke: var(--bn-bg);
+    stroke-width: 4px;
+    paint-order: stroke;
+    font: 11px ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  #bn-workflow-study .bn-detail {
+    display: grid;
+    grid-template-columns: minmax(128px, 1fr) 2fr;
+    gap: 12px;
+    padding: 12px;
+  }
+  #bn-workflow-study .bn-detail h3 { margin-bottom: 5px; }
+  #bn-workflow-study .bn-detail p, #bn-workflow-study .bn-picker p { margin: 0; }
+  #bn-workflow-study .bn-list {
+    display: grid;
+    gap: 4px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  #bn-workflow-study .bn-next {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    padding: 5px 0;
+    border-bottom: 1px solid var(--bn-border);
+  }
+  #bn-workflow-study .bn-next:last-child { border-bottom: 0; }
+  #bn-workflow-study .bn-next button { padding: 4px 8px; }
+  #bn-workflow-study .bn-route-head, #bn-workflow-study .bn-route {
+    display: grid;
+    grid-template-columns: minmax(0, 1.55fr) 32px minmax(94px, 1fr);
+    align-items: center;
+    gap: 8px;
+    padding: 7px 12px;
+    border-bottom: 1px solid var(--bn-border);
+  }
+  #bn-workflow-study .bn-route-head { background: var(--bn-raised); color: var(--bn-dim); font-size: 11px; }
+  #bn-workflow-study .bn-route-head span:last-child { grid-column: 3; }
+  #bn-workflow-study .bn-route .bn-arrow {
+    height: 1px;
+    position: relative;
+    margin: 0 5px 0 1px;
+    background: var(--bn-auto);
+  }
+  #bn-workflow-study .bn-route .bn-arrow::after {
+    content: "";
+    position: absolute;
+    right: 0;
+    top: -3px;
+    width: 7px;
+    height: 7px;
+    border: solid var(--bn-auto);
+    border-width: 1px 1px 0 0;
+    transform: rotate(45deg);
+  }
+  #bn-workflow-study .bn-route button { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  #bn-workflow-study .bn-picker { display: grid; gap: 8px; min-height: 98px; padding: 12px; }
+  #bn-workflow-study .bn-picker[hidden] { display: none; }
+  #bn-workflow-study .bn-choices { display: flex; flex-wrap: wrap; gap: 6px; }
+  #bn-workflow-study .bn-note { padding: 10px 12px; }
+  #bn-workflow-study .bn-focus { grid-template-columns: minmax(118px, 0.72fr) minmax(0, 2fr); align-items: start; }
+  #bn-workflow-study .bn-column-list { display: grid; gap: 5px; padding: 8px; }
+  #bn-workflow-study .bn-column-list [data-column="queued"] { margin-left: 10px; }
+  #bn-workflow-study .bn-focus-detail h3 { font-size: 14px; }
+  #bn-workflow-study .bn-rule { padding: 11px 12px; border-bottom: 1px solid var(--bn-border); }
+  #bn-workflow-study .bn-rule:last-child { border-bottom: 0; }
+  #bn-workflow-study .bn-rule h4 { margin: 0 0 6px; font-size: 11px; color: var(--bn-dim); }
+  #bn-workflow-study .bn-rule p { margin: 0; }
+  #bn-workflow-study .bn-rule p + p { margin-top: 4px; }
+  #bn-workflow-study .bn-focus-route {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+  }
+  #bn-workflow-study .bn-focus-route > span:first-child { color: var(--bn-auto); }
+  @media (pointer: coarse) {
+    #bn-workflow-study button { min-height: 44px; }
+  }
+  @container (max-width: 700px) {
+    #bn-workflow-study .bn-map {
+      grid-template-columns: minmax(90px, 1fr) 58px minmax(90px, 1fr);
+      grid-template-rows: repeat(5, 59px);
+      row-gap: 39px;
+    }
+    #bn-workflow-study .bn-node[data-column="drafts"] { grid-area: 1 / 1; }
+    #bn-workflow-study .bn-node[data-column="queued"] { grid-area: 2 / 1; }
+    #bn-workflow-study .bn-node[data-column="working"] { grid-area: 3 / 1; }
+    #bn-workflow-study .bn-node[data-column="input"] { grid-area: 3 / 3; }
+    #bn-workflow-study .bn-node[data-column="review"] { grid-area: 4 / 1; }
+    #bn-workflow-study .bn-node[data-column="done"] { grid-area: 5 / 1; }
+  }
+  @container (max-width: 450px) {
+    #bn-workflow-study .bn-content { padding: 8px; }
+    #bn-workflow-study .bn-detail, #bn-workflow-study .bn-focus { grid-template-columns: minmax(0, 1fr); }
+    #bn-workflow-study .bn-column-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #bn-workflow-study .bn-column-list [data-column="queued"] { margin-left: 0; }
+    #bn-workflow-study .bn-route-head, #bn-workflow-study .bn-route { grid-template-columns: minmax(0, 1fr) 18px minmax(100px, .8fr); gap: 5px; }
+  }
+</style>
+</head>
+<body>
+
+<main id="bn-workflow-study">
+  <h1>Board workflow prototypes</h1>
+  <div class="bn-tabs" role="tablist" aria-label="Board editor designs">
+    <button id="bn-map-tab" type="button" role="tab" aria-controls="bn-map-panel" aria-selected="true">Workflow map</button>
+    <button id="bn-routing-tab" type="button" role="tab" aria-controls="bn-routing-panel" aria-selected="false" tabindex="-1">Trigger routing</button>
+    <button id="bn-focus-tab" type="button" role="tab" aria-controls="bn-focus-panel" aria-selected="false" tabindex="-1">Column focus</button>
+  </div>
+  <noscript><p>Enable JavaScript to explore the three designs.</p></noscript>
+  <section id="bn-map-panel" role="tabpanel" aria-labelledby="bn-map-tab">
+    <div class="bn-window">
+      <header class="bn-titlebar"><h2>Edit board</h2><span>Standard board</span></header>
+      <div class="bn-content">
+        <section class="bn-panel" aria-label="Card flow">
+          <header class="bn-panel-head">
+            <h3>Card flow</h3>
+            <div class="bn-key"><span>Automatic</span><span>You act</span></div>
+          </header>
+          <div class="bn-map">
+            <svg class="bn-wire-layer" aria-hidden="true"></svg>
+          </div>
+        </section>
+        <section class="bn-panel bn-detail" aria-label="Selected column" aria-live="polite"></section>
+      </div>
+    </div>
+  </section>
+  <section id="bn-routing-panel" role="tabpanel" aria-labelledby="bn-routing-tab" hidden>
+    <div class="bn-window">
+      <header class="bn-titlebar"><h2>Edit board</h2><span>Standard board</span></header>
+      <div class="bn-content">
+        <section class="bn-panel" aria-label="Default destinations">
+          <header class="bn-panel-head"><h3>Where cards go</h3></header>
+          <div class="bn-route-head"><span>When a card is…</span><span>Send it to</span></div>
+          <div class="bn-routes"></div>
+          <div class="bn-picker" aria-label="Choose a destination" hidden></div>
+          <p class="bn-note bn-muted" role="status"></p>
+        </section>
+      </div>
+    </div>
+  </section>
+  <section id="bn-focus-panel" role="tabpanel" aria-labelledby="bn-focus-tab" hidden>
+    <div class="bn-window">
+      <header class="bn-titlebar"><h2>Edit board</h2><span>Standard board</span></header>
+      <div class="bn-content bn-focus">
+        <section class="bn-panel" aria-label="Board columns">
+          <header class="bn-panel-head"><h3>Columns</h3></header>
+          <div class="bn-column-list"></div>
+        </section>
+        <section class="bn-panel bn-focus-detail" aria-label="Column rules" aria-live="polite"></section>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const root = document.getElementById("bn-workflow-study");
+  const tablist = root.querySelector('[role="tablist"]');
+  const tabs = [...tablist.querySelectorAll('[role="tab"]')];
+  const columns = {
+    drafts: { name: "Drafts", action: "Stop agent", cue: "Stop agent", effect: "Stops any running agent and returns the task to a draft." },
+    queued: { name: "Queued", action: "Run agent", cue: "Run agent", effect: "Queues the task until an agent can start." },
+    working: { name: "Working", action: "Run agent", cue: "Run agent", effect: "Queues the task if it is idle. When an agent starts, the card goes to Working." },
+    input: { name: "Needs input", action: "Do nothing", cue: "Wait", effect: "The card stays here while it needs your input." },
+    review: { name: "Review", action: "Do nothing", cue: "Wait", effect: "The card waits here for you to review the agent’s work." },
+    done: { name: "Done", action: "Finish the task", cue: "Finish task", effect: "Merges the work with your approval, or marks the task done if there’s nothing to merge." },
+  };
+  const triggers = [
+    { label: "New and stopped cards", column: "drafts" },
+    { label: "Cards waiting for an agent", column: "queued" },
+    { label: "Cards an agent is working on", column: "working" },
+    { label: "Cards that need your input", column: "input" },
+    { label: "Cards whose agent finished", column: "review" },
+    { label: "Done cards", column: "done" },
+  ];
+  const edges = [
+    { from: "drafts", to: "queued", label: "Queue", kind: "person", wide: ["Queue"] },
+    { from: "queued", to: "working", label: "Agent starts", wide: ["Agent", "starts"] },
+    { from: "working", to: "input", label: "Agent needs input", wide: ["Needs input"] },
+    { from: "input", to: "queued", label: "Reply or Retry", kind: "person", wide: ["Reply / Retry"] },
+    { from: "working", to: "review", label: "Agent finishes", wide: ["Agent", "finishes"] },
+    { from: "review", to: "done", label: "Done or Merge", kind: "person", wide: ["Done /", "Merge"] },
+  ];
+  const columnOrder = ["drafts", "working", "queued", "input", "review", "done"];
+  const graphOrder = ["drafts", "queued", "working", "input", "review", "done"];
+  const map = root.querySelector(".bn-map");
+  const wireLayer = map.querySelector("svg");
+  const mapDetail = root.querySelector(".bn-detail");
+  const routes = root.querySelector(".bn-routes");
+  const picker = root.querySelector(".bn-picker");
+  const note = root.querySelector(".bn-note");
+  const columnList = root.querySelector(".bn-column-list");
+  const focusDetail = root.querySelector(".bn-focus-detail");
+  const allowedDestination = (index, id) => (triggers[index].column === "done") === (id === "done");
+  let mapSelection = "working";
+  let focusSelection = "review";
+  const destinations = triggers.map(({ column }) => column);
+  let openTrigger = null;
+
+  const name = (id) => `<span class="bn-name" data-column="${id}"><span class="bn-dot" aria-hidden="true"></span><strong>${columns[id].name}</strong></span>`;
+  const selectedButtons = (container, selection) => {
+    for (const button of container.querySelectorAll("button[data-column]")) {
+      button.setAttribute("aria-pressed", String(button.dataset.column === selection));
+    }
+  };
+  const nextList = (column, linked = false) => {
+    const outgoing = edges.filter(({ from }) => from === column);
+    if (!outgoing.length) return '<p class="bn-muted">No next step in this workflow.</p>';
+    return `<ul class="bn-list">${outgoing.map(({ to, label }) => `
+      <li class="bn-next"><span>${label}</span><span class="bn-focus-route"><span aria-hidden="true">→</span>
+        ${linked ? `<button type="button" data-go="${to}">${name(to)}</button>` : name(to)}
+      </span></li>`).join("")}</ul>`;
+  };
+
+  map.insertAdjacentHTML("beforeend", graphOrder.map((id) => `
+    <button class="bn-node" type="button" data-column="${id}" aria-pressed="false">
+      ${name(id)}<span class="bn-muted">${columns[id].cue}</span>
+    </button>`).join(""));
+  columnList.innerHTML = columnOrder.map((id) => `
+    <button type="button" data-column="${id}" aria-pressed="false">${name(id)}</button>`).join("");
+
+  function drawMap() {
+    const frame = map.getBoundingClientRect();
+    if (!frame.width) return;
+    const nodes = {};
+    for (const node of map.querySelectorAll(".bn-node")) {
+      const box = node.getBoundingClientRect();
+      const x = box.left - frame.left;
+      const y = box.top - frame.top;
+      nodes[node.dataset.column] = {
+        left: x, right: x + box.width, top: y, bottom: y + box.height,
+        x: x + box.width / 2, y: y + box.height / 2,
+      };
+    }
+    const compact = nodes.drafts.top !== nodes.queued.top;
+    wireLayer.innerHTML = edges.map((edge) => {
+      const a = nodes[edge.from];
+      const b = nodes[edge.to];
+      const branch = edge.to === "input";
+      const returns = edge.from === "input";
+      const vertical = compact ? !branch : branch;
+      let points, x, y, labels;
+      let anchor = "middle";
+      if (returns) {
+        points = compact
+          ? [[a.x, a.top - 4], [a.x, b.y], [b.right + 4, b.y]]
+          : [[a.left - 4, a.y], [b.x, a.y], [b.x, b.bottom + 4]];
+        x = compact ? (a.x + b.right) / 2 : b.x;
+        y = compact ? b.y - 9 : a.y + 17;
+        labels = edge.wide;
+      } else if (vertical) {
+        const lane = a.x;
+        points = [[lane, a.bottom + 4], [lane, b.top - 4]];
+        x = lane + 8;
+        y = (a.bottom + b.top) / 2 + 4;
+        anchor = "start";
+        labels = [edge.label === "Agent needs input" ? "Needs input" : edge.label];
+      } else {
+        points = [[a.right + 4, a.y], [b.left - 4, b.y]];
+        x = (a.right + b.left) / 2;
+        y = a.y - (edge.wide.length === 2 ? 20 : 8);
+        labels = branch ? ["Asks"] : edge.wide;
+      }
+      const end = points.at(-1);
+      const before = points.at(-2);
+      const dx = Math.sign(end[0] - before[0]);
+      const dy = Math.sign(end[1] - before[1]);
+      return `<g class="${edge.kind === "person" ? "bn-by-person" : ""} ${[edge.from, edge.to].includes(mapSelection) ? "bn-related" : ""}">
+        <path d="M${points.map((point) => point.join(",")).join(" L")}"/>
+        <path d="M${end[0] - 6 * dx + 3 * dy},${end[1] - 6 * dy - 3 * dx} L${end.join(",")} L${end[0] - 6 * dx - 3 * dy},${end[1] - 6 * dy + 3 * dx}"/>
+        <text x="${x}" y="${y}" text-anchor="${anchor}">${labels.map((label, index) => `<tspan x="${x}" dy="${index ? 11 : 0}">${label}</tspan>`).join("")}</text>
+      </g>`;
+    }).join("");
+  }
+
+  function renderMap() {
+    const { action, effect } = columns[mapSelection];
+    selectedButtons(map, mapSelection);
+    mapDetail.innerHTML = `<div><h3>${name(mapSelection)}</h3><p class="bn-muted">On move here · ${action}</p><p>${effect}</p></div>
+      <div><h3>What can happen next</h3>${nextList(mapSelection)}</div>`;
+    drawMap();
+  }
+
+  function renderRoutes(message = "") {
+    routes.innerHTML = triggers.map(({ label }, index) => `
+      <div class="bn-route">
+        <span>${label}</span><span class="bn-arrow" aria-hidden="true"></span>
+        <button type="button" data-trigger="${index}" aria-expanded="${index === openTrigger}" aria-controls="bn-destinations" aria-label="${label}: ${columns[destinations[index]].name}. Choose destination.">
+          ${name(destinations[index])}<span aria-hidden="true">⌄</span>
+        </button>
+      </div>`).join("");
+    picker.id = "bn-destinations";
+    picker.hidden = openTrigger === null;
+    picker.innerHTML = picker.hidden ? "" : `
+      <p>Destination for <strong>${triggers[openTrigger].label.toLowerCase()}</strong></p>
+      <div class="bn-choices">${graphOrder.filter((id) => allowedDestination(openTrigger, id)).map((id) => `
+        <button type="button" data-destination="${id}" aria-pressed="${id === destinations[openTrigger]}">${name(id)}</button>`).join("")}</div>`;
+    note.textContent = message || (openTrigger === 4
+      ? "A column’s “When the agent finishes here” rule can override this default."
+      : "These are default destinations. Cards already on the board stay where they are.");
+  }
+
+  function renderFocus() {
+    const incoming = triggers.find(({ column }) => column === focusSelection);
+    const { action, effect } = columns[focusSelection];
+    selectedButtons(columnList, focusSelection);
+    focusDetail.innerHTML = `
+      <header class="bn-panel-head"><h3>${name(focusSelection)}</h3></header>
+      <div class="bn-rule"><h4>Comes here by default</h4><p>${incoming.label}</p></div>
+      <div class="bn-rule"><h4>When moved here</h4><p><strong>${action}</strong></p><p class="bn-muted">${effect}</p></div>
+      <div class="bn-rule"><h4>What can happen next</h4>${nextList(focusSelection, true)}</div>`;
+  }
+
+  function selectTab(active) {
+    for (const tab of tabs) {
+      const selected = tab === active;
+      tab.setAttribute("aria-selected", String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+      document.getElementById(tab.getAttribute("aria-controls")).hidden = !selected;
+    }
+    drawMap();
+  }
+
+  tablist.addEventListener("click", (event) => {
+    const tab = event.target.closest('[role="tab"]');
+    if (tab) selectTab(tab);
+  });
+  tablist.addEventListener("keydown", (event) => {
+    const current = tabs.indexOf(event.target);
+    if (current < 0) return;
+    let next;
+    switch (event.key) {
+      case "ArrowRight": next = (current + 1) % tabs.length; break;
+      case "ArrowLeft": next = (current - 1 + tabs.length) % tabs.length; break;
+      case "Home": next = 0; break;
+      case "End": next = tabs.length - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    selectTab(tabs[next]);
+    tabs[next].focus();
+  });
+  map.addEventListener("click", (event) => {
+    const button = event.target.closest(".bn-node");
+    if (!button) return;
+    mapSelection = button.dataset.column;
+    renderMap();
+  });
+  routes.addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-trigger]");
+    if (!button) return;
+    const index = Number(button.dataset.trigger);
+    openTrigger = openTrigger === index ? null : index;
+    renderRoutes();
+    const target = openTrigger === null
+      ? routes.querySelector(`[data-trigger="${index}"]`)
+      : picker.querySelector('[aria-pressed="true"]');
+    target.focus();
+  });
+  picker.addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-destination]");
+    if (!button) return;
+    const index = openTrigger;
+    destinations[index] = button.dataset.destination;
+    openTrigger = null;
+    renderRoutes(`${triggers[index].label} → ${columns[destinations[index]].name}`);
+    routes.querySelector(`[data-trigger="${index}"]`).focus();
+  });
+  columnList.addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-column]");
+    if (!button) return;
+    focusSelection = button.dataset.column;
+    renderFocus();
+  });
+  focusDetail.addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-go]");
+    if (!button) return;
+    focusSelection = button.dataset.go;
+    renderFocus();
+    columnList.querySelector(`[data-column="${focusSelection}"]`).focus({ preventScroll: true });
+  });
+
+  renderMap();
+  renderRoutes();
+  renderFocus();
+  new ResizeObserver(drawMap).observe(map);
+})();
+</script>
+</body>
+</html>

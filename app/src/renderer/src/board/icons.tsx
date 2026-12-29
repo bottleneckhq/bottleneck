@@ -251,6 +251,14 @@ export function TrashIcon() {
   );
 }
 
+export function BoltIcon() {
+  return (
+    <Icon>
+      <path d="M13 3 5 14h6l-1 7 8-11h-6l1-7Z" />
+    </Icon>
+  );
+}
+
 export function GripIcon() {
   return (
     <Icon>

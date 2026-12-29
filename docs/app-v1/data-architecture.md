@@ -119,12 +119,70 @@ event still qualify for worktree and attachment cleanup. Project creation writes
 paths together, logging only the project record. Setting updates preserve ID
 and origin device and commit their outbox entry in the same transaction.
 
-Task status moves use `tasks.update`. Entering `needs_input` requires a reason;
+Task status changes use `tasks.update`. Entering `needs_input` requires a reason;
 leaving clears it. At the live handler, moving an inactive task to Working
 requests Queued, and only the dispatcher starts its attempt. Dispatcher and
 execution-store code coordinate status changes through the task service.
 There is no separate queue/approve command API or installed state-machine
-library.
+library. Moving a card on the board uses `tasks.move`; see below.
+
+### Board columns
+
+A card's column and its task's status are separate. The status is what the agent
+is doing, and the dispatcher, merging, recovery, and the CLI depend on its six
+values. Columns belong to the user. The app setting `board.layout` holds them for
+every project, and `app/src/shared/board-layout.ts` holds the rules that main and
+the renderer share.
+
+In Edit board, the workflow map shows the draft's columns, arrival actions,
+Task Detail actions, and the usual moves during an agent run. Solid arrows are
+automatic moves, and dashed arrows involve the user. Select a column to edit
+its rules and inspect its default statuses and outgoing routes. Use
+**Board column order** to arrange the board independently of how the map lays
+out its paths, and **Where cards go** to change the six default destinations.
+
+A column's `show` is `always`, `withCards` (only while it has cards), `hidden` (a
+narrow strip with a count while it has cards), or `never` (nothing on the board, even
+with cards). A column that never shows still follows its rules, and its cards stay in it.
+
+`layout.landing` names the column for each status. A card in any other column has
+`placement: { columnId, status }` in its task's `extra`. A placement counts only
+while its `status` matches the task's, so a program that changes the status without
+knowing about columns can't leave a card behind. The CLI also removes the placement
+when it changes a status. The app's task service sets it in the same transaction as
+the status change. While an agent works in a column that runs agents, its card stays
+there, unless that column is where queued or working cards go. When it finishes, the
+card goes to the column's `whenFinished`, or to the landing column for
+`pending_approval`.
+
+`tasks.move` does what the column does when a card arrives:
+
+| Arrival  | Effect |
+| -------- | ------ |
+| `none`   | Moves the card. A done card, or a stopped one that needed input, is marked for review, or becomes a draft if it never ran |
+| `run`    | Queues the task. If it has run before, the column's instructions are sent as a `user.message` with `data.boardColumnId` |
+| `finish` | Starts the merge the user approves, or marks the task done when there is nothing to merge |
+| `stop`   | Stops the agent and returns the task to Draft |
+
+Configured column actions appear in the Task Detail menu and move the card to their
+destination. Arrival actions
+run only when the user moves a card, or when an agent finishes successfully and its card
+changes column. A finished agent can start only a column that has instructions. The
+execution store asks for that after it records the end of the run. A column runs an agent
+once per card this way until the user replies to the card or moves it. The limit is read from
+`task.moved` events, so it survives a restart. `board.notice` events explain in the
+activity why a column didn't start its agent.
+
+Choosing a board preset preselects where to move cards from a removed column when
+all of its cards share a destination in the preset. You can change that destination
+before saving. Choose a destination if the cards would go to different columns.
+
+`board.save` is the only way to write a layout. It rejects one that has no column to
+run agents or finish tasks, strands cards, loops agents, or finishes tasks without the
+user. Unusual orders only warn in the editor. Cards in a removed column move in the
+same transaction. Saving never starts or stops an agent. An unreadable layout shows
+the standard board and stays saved until the user replaces it. `settings.update` refuses both layout keys, and
+mods can't call `board.save`.
 
 Native permissions add four operations: `tasks.execution` reads selected,
 pending, and effective mode plus local pending requests; `tasks.setPermissionMode`
@@ -315,6 +373,8 @@ worktree is ready. Past worktree artifacts keep their merge history.
 | `ui.taskComposer.lastProject`   | App; project from the last task successfully created in New task, retained after clearing the unsent prompt                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `ui.taskReply.<taskId>`         | App; unsent task detail reply `{ body, attachments, comments }`, autosaved while typing and null once sent or cleared. Every open view of the task shares it. `comments` are about lines of the task's diff; a mod that declares `comments` can change them through the shell                                                                                                                                                                                                                                                                                                                                                                        |
 | `appearance.theme`              | App; current theme preferences                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `board.layout`                  | App; the board's columns, their rules, and the column for each status. Missing means the standard board. Written only by `board.save`. |
+| `board.previousLayout`          | App; the layout before the last save, for **Undo last save**. Written only by `board.save`. |
 | `ui.mods`                       | App; disabled mod IDs in `disabledIds` and mod order in `order`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `ui.projectGroups`              | App; the project filter's groups as `{ groups: [{ id, name, projectIds }] }` in display order. A project is in at most one group. IDs of deleted projects are ignored                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `ui.showWarmCacheIndicators`    | App; boolean, defaults to false, edited in Settings → Experimental. Shows a flame beside the board card timestamp for an eligible warm prompt cache.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |

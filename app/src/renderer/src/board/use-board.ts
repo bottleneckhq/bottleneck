@@ -1,9 +1,17 @@
 import type { Operations, WorkspaceState } from "#api";
-import { GENERAL_PROJECT_ID, type Epic, type Project, type Run, type Task } from "#schema";
+import {
+  GENERAL_PROJECT_ID,
+  type BoardLayout,
+  type Epic,
+  type Project,
+  type Run,
+  type Task,
+} from "#schema";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { z } from "zod";
 
 import { api } from "../api";
+import { findColumn, standardLayout } from "../../../shared/board-layout";
 import {
   initialVisibility,
   readVisibility,
@@ -48,7 +56,14 @@ const mergeStatusSetting = { scope: "app", projectId: null, key: "ui.showMergeSt
 
 const journalSetting = { scope: "app", projectId: null, key: "ui.enableJournal" } as const;
 
+type SavedBoard = z.output<Operations["board.get"]["output"]>;
+
 export function useBoard(publishToast: PublishToast) {
+  const [columns, setColumns] = useState<SavedBoard>({
+    layout: standardLayout,
+    previous: null,
+    problem: null,
+  });
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectGroups, setProjectGroups] = useState<ProjectGroup[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -100,6 +115,7 @@ export function useBoard(publishToast: PublishToast) {
         mergeStatusResult,
         journalResult,
         groupsResult,
+        columnsResult,
       ] = await Promise.all([
         api.call("projects.list", {}),
         api.call("tasks.list", {}),
@@ -113,12 +129,17 @@ export function useBoard(publishToast: PublishToast) {
         api.call("settings.get", mergeStatusSetting),
         api.call("settings.get", journalSetting),
         api.call("settings.get", projectGroupsSetting),
+        api.call("board.get", {}),
       ]);
       if (!mounted.current || generation !== request.current) return;
       setProjects(projectResult.projects);
       setProjectGroups(readProjectGroups(groupsResult.setting?.value));
       setTasks(taskResult.tasks);
       setEpics(epicResult.epics);
+      // Unchanged columns keep their identity, so polling doesn't disturb the board editor.
+      setColumns((current) =>
+        JSON.stringify(current) === JSON.stringify(columnsResult) ? current : columnsResult,
+      );
       setRuns(runResult.runs);
       savedDefaults.current = settingsResult.setting?.value ?? null;
       setDefaults(readDefaults(savedDefaults.current));
@@ -201,7 +222,68 @@ export function useBoard(publishToast: PublishToast) {
     );
   }
 
+  async function watchMerge(
+    task: Task,
+    state: WorkspaceState,
+    updatedAt: number,
+    reportInitial?: (outcome: TaskOutcome) => void,
+  ) {
+    const report = reportInitial ?? ((outcome: TaskOutcome) => publishToast(taskToast(outcome)));
+    async function readOutcome(workspace: WorkspaceState) {
+      const { task: saved } = await api.call("tasks.get", { id: task.id });
+      return mounted.current ? mergeOutcome(task, saved, workspace) : undefined;
+    }
+    if (isMerging(state)) {
+      const started = { task, action: "merge started" };
+      let toastId: string | undefined;
+      if (reportInitial) reportInitial(started);
+      else toastId = publishToast(taskToast(started));
+      watchWorkspace(task.id, state, updatedAt, (workspace) => {
+        void readOutcome(workspace)
+          .then((outcome) => {
+            if (outcome) publishToast(taskToast(outcome), toastId);
+          })
+          .catch(() => {});
+      });
+    } else {
+      watchWorkspace(task.id, state, updatedAt);
+      if (state.phase === "merged") {
+        const outcome = await readOutcome(state).catch(() => undefined);
+        if (outcome) report(outcome);
+      }
+    }
+  }
+
+  /**
+   * Moves a card to a column, asking first if finishing it would delete unmerged work. Returns
+   * null when the user declines.
+   */
+  async function moveTask(
+    task: Task,
+    columnId: string,
+    showTitle = false,
+    reportInitial?: (outcome: TaskOutcome) => void,
+  ) {
+    const column = findColumn(columns.layout, columnId);
+    if (column?.arrival.action !== "finish" || task.status === "done")
+      return mutate(() => api.call("tasks.move", { id: task.id, columnId }), acceptTask);
+    const state = await api.call("tasks.workspace", { id: task.id });
+    const discardUnmerged = !mergesWhenDone(task, state) && discardsWork(task, state);
+    if (
+      discardUnmerged &&
+      !window.confirm(showTitle ? `${task.title}\n\n${discardWarning}` : discardWarning)
+    )
+      return null;
+    // A merge waits for the user to approve it, so it doesn't hold up other changes.
+    const result = await api.call("tasks.move", { id: task.id, columnId, discardUnmerged });
+    if (result.workspace)
+      await watchMerge(task, result.workspace, result.task.updatedAt, reportInitial);
+    await refresh().catch(() => {});
+    return result;
+  }
+
   return {
+    ...columns,
     projects,
     projectGroups,
     tasks,
@@ -232,41 +314,15 @@ export function useBoard(publishToast: PublishToast) {
      */
     mergeTask: async (task: Task, reportInitial?: (outcome: TaskOutcome) => void) => {
       const state = await api.call("tasks.merge", { id: task.id });
-      const report = reportInitial ?? ((outcome: TaskOutcome) => publishToast(taskToast(outcome)));
-      async function readOutcome(workspace: WorkspaceState) {
-        const { task: saved } = await api.call("tasks.get", { id: task.id });
-        return mounted.current ? mergeOutcome(task, saved, workspace) : undefined;
-      }
-      if (isMerging(state)) {
-        const started = { task, action: "merge started" };
-        let toastId: string | undefined;
-        if (reportInitial) reportInitial(started);
-        else toastId = publishToast(taskToast(started));
-        watchWorkspace(task.id, state, task.updatedAt, (workspace) => {
-          void readOutcome(workspace)
-            .then((outcome) => {
-              if (outcome) publishToast(taskToast(outcome), toastId);
-            })
-            .catch(() => {});
-        });
-      } else {
-        watchWorkspace(task.id, state, task.updatedAt);
-        if (state.phase === "merged") {
-          const outcome = await readOutcome(state).catch(() => undefined);
-          if (outcome) report(outcome);
-          await refresh().catch(() => {});
-        }
-      }
+      await watchMerge(task, state, task.updatedAt, reportInitial);
+      if (state.phase === "merged") await refresh().catch(() => {});
       return state;
     },
-    /** Whether marking this task done should merge it first. */
-    shouldMerge: async (task: Task) =>
-      task.status === "pending_approval" &&
-      mergesWhenDone(task, await api.call("tasks.workspace", { id: task.id })),
-    /** Asks before marking a task done would discard its unmerged work. */
-    confirmDone: async (task: Task, showTitle = false) =>
-      !discardsWork(task, await api.call("tasks.workspace", { id: task.id })) ||
-      window.confirm(showTitle ? `${task.title}\n\n${discardWarning}` : discardWarning),
+    moveTask,
+    saveLayout: async (layout: BoardLayout, moves: { from: string; to: string }[]) => {
+      await mutate(() => api.call("board.save", { layout, moves }), setColumns);
+      await refresh().catch(() => {});
+    },
     respondTask: async (input: z.input<Operations["tasks.respond"]["input"]>) =>
       (await mutate(() => api.call("tasks.respond", input), acceptTask)).task,
     archiveTask: async (id: string) =>

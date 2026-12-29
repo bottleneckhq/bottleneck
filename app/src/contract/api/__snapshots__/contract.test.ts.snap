@@ -587,6 +587,1160 @@ exports[`operation contracts are stable 1`] = `
         "type": "object",
       },
     },
+    "board.get": {
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object",
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "layout": {
+            "additionalProperties": {},
+            "properties": {
+              "columns": {
+                "items": {
+                  "additionalProperties": {},
+                  "properties": {
+                    "arrival": {
+                      "oneOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "action": {
+                              "const": "none",
+                              "type": "string",
+                            },
+                          },
+                          "required": [
+                            "action",
+                          ],
+                          "type": "object",
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "action": {
+                              "const": "run",
+                              "type": "string",
+                            },
+                            "instructions": {
+                              "maxLength": 4000,
+                              "type": "string",
+                            },
+                          },
+                          "required": [
+                            "action",
+                            "instructions",
+                          ],
+                          "type": "object",
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "action": {
+                              "const": "finish",
+                              "type": "string",
+                            },
+                          },
+                          "required": [
+                            "action",
+                          ],
+                          "type": "object",
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "action": {
+                              "const": "stop",
+                              "type": "string",
+                            },
+                          },
+                          "required": [
+                            "action",
+                          ],
+                          "type": "object",
+                        },
+                      ],
+                    },
+                    "buttons": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "label": {
+                            "anyOf": [
+                              {
+                                "maxLength": 20,
+                                "minLength": 1,
+                                "type": "string",
+                              },
+                              {
+                                "type": "null",
+                              },
+                            ],
+                          },
+                          "to": {
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                            "type": "string",
+                          },
+                        },
+                        "required": [
+                          "label",
+                          "to",
+                        ],
+                        "type": "object",
+                      },
+                      "maxItems": 3,
+                      "type": "array",
+                    },
+                    "id": {
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                      "type": "string",
+                    },
+                    "name": {
+                      "maxLength": 30,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                    "show": {
+                      "enum": [
+                        "always",
+                        "withCards",
+                        "hidden",
+                        "never",
+                      ],
+                      "type": "string",
+                    },
+                    "stacked": {
+                      "type": "boolean",
+                    },
+                    "tone": {
+                      "enum": [
+                        "draft",
+                        "queued",
+                        "working",
+                        "needs_input",
+                        "pending_approval",
+                        "done",
+                      ],
+                      "type": "string",
+                    },
+                    "whenFinished": {
+                      "anyOf": [
+                        {
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                          "type": "string",
+                        },
+                        {
+                          "type": "null",
+                        },
+                      ],
+                    },
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "tone",
+                    "show",
+                    "stacked",
+                    "arrival",
+                    "whenFinished",
+                    "buttons",
+                  ],
+                  "type": "object",
+                },
+                "maxItems": 12,
+                "minItems": 1,
+                "type": "array",
+              },
+              "landing": {
+                "additionalProperties": false,
+                "properties": {
+                  "done": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                    "type": "string",
+                  },
+                  "draft": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                    "type": "string",
+                  },
+                  "needs_input": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                    "type": "string",
+                  },
+                  "pending_approval": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                    "type": "string",
+                  },
+                  "queued": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                    "type": "string",
+                  },
+                  "working": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "draft",
+                  "queued",
+                  "working",
+                  "needs_input",
+                  "pending_approval",
+                  "done",
+                ],
+                "type": "object",
+              },
+            },
+            "required": [
+              "columns",
+              "landing",
+            ],
+            "type": "object",
+          },
+          "previous": {
+            "anyOf": [
+              {
+                "additionalProperties": {},
+                "properties": {
+                  "columns": {
+                    "items": {
+                      "additionalProperties": {},
+                      "properties": {
+                        "arrival": {
+                          "oneOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "action": {
+                                  "const": "none",
+                                  "type": "string",
+                                },
+                              },
+                              "required": [
+                                "action",
+                              ],
+                              "type": "object",
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "action": {
+                                  "const": "run",
+                                  "type": "string",
+                                },
+                                "instructions": {
+                                  "maxLength": 4000,
+                                  "type": "string",
+                                },
+                              },
+                              "required": [
+                                "action",
+                                "instructions",
+                              ],
+                              "type": "object",
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "action": {
+                                  "const": "finish",
+                                  "type": "string",
+                                },
+                              },
+                              "required": [
+                                "action",
+                              ],
+                              "type": "object",
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "action": {
+                                  "const": "stop",
+                                  "type": "string",
+                                },
+                              },
+                              "required": [
+                                "action",
+                              ],
+                              "type": "object",
+                            },
+                          ],
+                        },
+                        "buttons": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "label": {
+                                "anyOf": [
+                                  {
+                                    "maxLength": 20,
+                                    "minLength": 1,
+                                    "type": "string",
+                                  },
+                                  {
+                                    "type": "null",
+                                  },
+                                ],
+                              },
+                              "to": {
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                                "type": "string",
+                              },
+                            },
+                            "required": [
+                              "label",
+                              "to",
+                            ],
+                            "type": "object",
+                          },
+                          "maxItems": 3,
+                          "type": "array",
+                        },
+                        "id": {
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                          "type": "string",
+                        },
+                        "name": {
+                          "maxLength": 30,
+                          "minLength": 1,
+                          "type": "string",
+                        },
+                        "show": {
+                          "enum": [
+                            "always",
+                            "withCards",
+                            "hidden",
+                            "never",
+                          ],
+                          "type": "string",
+                        },
+                        "stacked": {
+                          "type": "boolean",
+                        },
+                        "tone": {
+                          "enum": [
+                            "draft",
+                            "queued",
+                            "working",
+                            "needs_input",
+                            "pending_approval",
+                            "done",
+                          ],
+                          "type": "string",
+                        },
+                        "whenFinished": {
+                          "anyOf": [
+                            {
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                              "type": "string",
+                            },
+                            {
+                              "type": "null",
+                            },
+                          ],
+                        },
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "tone",
+                        "show",
+                        "stacked",
+                        "arrival",
+                        "whenFinished",
+                        "buttons",
+                      ],
+                      "type": "object",
+                    },
+                    "maxItems": 12,
+                    "minItems": 1,
+                    "type": "array",
+                  },
+                  "landing": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "done": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                        "type": "string",
+                      },
+                      "draft": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                        "type": "string",
+                      },
+                      "needs_input": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                        "type": "string",
+                      },
+                      "pending_approval": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                        "type": "string",
+                      },
+                      "queued": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                        "type": "string",
+                      },
+                      "working": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                        "type": "string",
+                      },
+                    },
+                    "required": [
+                      "draft",
+                      "queued",
+                      "working",
+                      "needs_input",
+                      "pending_approval",
+                      "done",
+                    ],
+                    "type": "object",
+                  },
+                },
+                "required": [
+                  "columns",
+                  "landing",
+                ],
+                "type": "object",
+              },
+              {
+                "type": "null",
+              },
+            ],
+          },
+          "problem": {
+            "type": [
+              "string",
+              "null",
+            ],
+          },
+        },
+        "required": [
+          "layout",
+          "previous",
+          "problem",
+        ],
+        "type": "object",
+      },
+    },
+    "board.save": {
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "layout": {
+            "additionalProperties": {},
+            "properties": {
+              "columns": {
+                "items": {
+                  "additionalProperties": {},
+                  "properties": {
+                    "arrival": {
+                      "oneOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "action": {
+                              "const": "none",
+                              "type": "string",
+                            },
+                          },
+                          "required": [
+                            "action",
+                          ],
+                          "type": "object",
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "action": {
+                              "const": "run",
+                              "type": "string",
+                            },
+                            "instructions": {
+                              "maxLength": 4000,
+                              "type": "string",
+                            },
+                          },
+                          "required": [
+                            "action",
+                            "instructions",
+                          ],
+                          "type": "object",
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "action": {
+                              "const": "finish",
+                              "type": "string",
+                            },
+                          },
+                          "required": [
+                            "action",
+                          ],
+                          "type": "object",
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "action": {
+                              "const": "stop",
+                              "type": "string",
+                            },
+                          },
+                          "required": [
+                            "action",
+                          ],
+                          "type": "object",
+                        },
+                      ],
+                    },
+                    "buttons": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "label": {
+                            "anyOf": [
+                              {
+                                "maxLength": 20,
+                                "minLength": 1,
+                                "type": "string",
+                              },
+                              {
+                                "type": "null",
+                              },
+                            ],
+                          },
+                          "to": {
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                            "type": "string",
+                          },
+                        },
+                        "required": [
+                          "label",
+                          "to",
+                        ],
+                        "type": "object",
+                      },
+                      "maxItems": 3,
+                      "type": "array",
+                    },
+                    "id": {
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                      "type": "string",
+                    },
+                    "name": {
+                      "maxLength": 30,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                    "show": {
+                      "enum": [
+                        "always",
+                        "withCards",
+                        "hidden",
+                        "never",
+                      ],
+                      "type": "string",
+                    },
+                    "stacked": {
+                      "type": "boolean",
+                    },
+                    "tone": {
+                      "enum": [
+                        "draft",
+                        "queued",
+                        "working",
+                        "needs_input",
+                        "pending_approval",
+                        "done",
+                      ],
+                      "type": "string",
+                    },
+                    "whenFinished": {
+                      "anyOf": [
+                        {
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                          "type": "string",
+                        },
+                        {
+                          "type": "null",
+                        },
+                      ],
+                    },
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "tone",
+                    "show",
+                    "stacked",
+                    "arrival",
+                    "whenFinished",
+                    "buttons",
+                  ],
+                  "type": "object",
+                },
+                "maxItems": 12,
+                "minItems": 1,
+                "type": "array",
+              },
+              "landing": {
+                "additionalProperties": false,
+                "properties": {
+                  "done": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                    "type": "string",
+                  },
+                  "draft": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                    "type": "string",
+                  },
+                  "needs_input": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                    "type": "string",
+                  },
+                  "pending_approval": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                    "type": "string",
+                  },
+                  "queued": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                    "type": "string",
+                  },
+                  "working": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "draft",
+                  "queued",
+                  "working",
+                  "needs_input",
+                  "pending_approval",
+                  "done",
+                ],
+                "type": "object",
+              },
+            },
+            "required": [
+              "columns",
+              "landing",
+            ],
+            "type": "object",
+          },
+          "moves": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "from": {
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                  "type": "string",
+                },
+                "to": {
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                  "type": "string",
+                },
+              },
+              "required": [
+                "from",
+                "to",
+              ],
+              "type": "object",
+            },
+            "type": "array",
+          },
+        },
+        "required": [
+          "layout",
+          "moves",
+        ],
+        "type": "object",
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "layout": {
+            "additionalProperties": {},
+            "properties": {
+              "columns": {
+                "items": {
+                  "additionalProperties": {},
+                  "properties": {
+                    "arrival": {
+                      "oneOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "action": {
+                              "const": "none",
+                              "type": "string",
+                            },
+                          },
+                          "required": [
+                            "action",
+                          ],
+                          "type": "object",
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "action": {
+                              "const": "run",
+                              "type": "string",
+                            },
+                            "instructions": {
+                              "maxLength": 4000,
+                              "type": "string",
+                            },
+                          },
+                          "required": [
+                            "action",
+                            "instructions",
+                          ],
+                          "type": "object",
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "action": {
+                              "const": "finish",
+                              "type": "string",
+                            },
+                          },
+                          "required": [
+                            "action",
+                          ],
+                          "type": "object",
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "action": {
+                              "const": "stop",
+                              "type": "string",
+                            },
+                          },
+                          "required": [
+                            "action",
+                          ],
+                          "type": "object",
+                        },
+                      ],
+                    },
+                    "buttons": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "label": {
+                            "anyOf": [
+                              {
+                                "maxLength": 20,
+                                "minLength": 1,
+                                "type": "string",
+                              },
+                              {
+                                "type": "null",
+                              },
+                            ],
+                          },
+                          "to": {
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                            "type": "string",
+                          },
+                        },
+                        "required": [
+                          "label",
+                          "to",
+                        ],
+                        "type": "object",
+                      },
+                      "maxItems": 3,
+                      "type": "array",
+                    },
+                    "id": {
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                      "type": "string",
+                    },
+                    "name": {
+                      "maxLength": 30,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                    "show": {
+                      "enum": [
+                        "always",
+                        "withCards",
+                        "hidden",
+                        "never",
+                      ],
+                      "type": "string",
+                    },
+                    "stacked": {
+                      "type": "boolean",
+                    },
+                    "tone": {
+                      "enum": [
+                        "draft",
+                        "queued",
+                        "working",
+                        "needs_input",
+                        "pending_approval",
+                        "done",
+                      ],
+                      "type": "string",
+                    },
+                    "whenFinished": {
+                      "anyOf": [
+                        {
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                          "type": "string",
+                        },
+                        {
+                          "type": "null",
+                        },
+                      ],
+                    },
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "tone",
+                    "show",
+                    "stacked",
+                    "arrival",
+                    "whenFinished",
+                    "buttons",
+                  ],
+                  "type": "object",
+                },
+                "maxItems": 12,
+                "minItems": 1,
+                "type": "array",
+              },
+              "landing": {
+                "additionalProperties": false,
+                "properties": {
+                  "done": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                    "type": "string",
+                  },
+                  "draft": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                    "type": "string",
+                  },
+                  "needs_input": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                    "type": "string",
+                  },
+                  "pending_approval": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                    "type": "string",
+                  },
+                  "queued": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                    "type": "string",
+                  },
+                  "working": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "draft",
+                  "queued",
+                  "working",
+                  "needs_input",
+                  "pending_approval",
+                  "done",
+                ],
+                "type": "object",
+              },
+            },
+            "required": [
+              "columns",
+              "landing",
+            ],
+            "type": "object",
+          },
+          "previous": {
+            "anyOf": [
+              {
+                "additionalProperties": {},
+                "properties": {
+                  "columns": {
+                    "items": {
+                      "additionalProperties": {},
+                      "properties": {
+                        "arrival": {
+                          "oneOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "action": {
+                                  "const": "none",
+                                  "type": "string",
+                                },
+                              },
+                              "required": [
+                                "action",
+                              ],
+                              "type": "object",
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "action": {
+                                  "const": "run",
+                                  "type": "string",
+                                },
+                                "instructions": {
+                                  "maxLength": 4000,
+                                  "type": "string",
+                                },
+                              },
+                              "required": [
+                                "action",
+                                "instructions",
+                              ],
+                              "type": "object",
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "action": {
+                                  "const": "finish",
+                                  "type": "string",
+                                },
+                              },
+                              "required": [
+                                "action",
+                              ],
+                              "type": "object",
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "action": {
+                                  "const": "stop",
+                                  "type": "string",
+                                },
+                              },
+                              "required": [
+                                "action",
+                              ],
+                              "type": "object",
+                            },
+                          ],
+                        },
+                        "buttons": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "label": {
+                                "anyOf": [
+                                  {
+                                    "maxLength": 20,
+                                    "minLength": 1,
+                                    "type": "string",
+                                  },
+                                  {
+                                    "type": "null",
+                                  },
+                                ],
+                              },
+                              "to": {
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                                "type": "string",
+                              },
+                            },
+                            "required": [
+                              "label",
+                              "to",
+                            ],
+                            "type": "object",
+                          },
+                          "maxItems": 3,
+                          "type": "array",
+                        },
+                        "id": {
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                          "type": "string",
+                        },
+                        "name": {
+                          "maxLength": 30,
+                          "minLength": 1,
+                          "type": "string",
+                        },
+                        "show": {
+                          "enum": [
+                            "always",
+                            "withCards",
+                            "hidden",
+                            "never",
+                          ],
+                          "type": "string",
+                        },
+                        "stacked": {
+                          "type": "boolean",
+                        },
+                        "tone": {
+                          "enum": [
+                            "draft",
+                            "queued",
+                            "working",
+                            "needs_input",
+                            "pending_approval",
+                            "done",
+                          ],
+                          "type": "string",
+                        },
+                        "whenFinished": {
+                          "anyOf": [
+                            {
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                              "type": "string",
+                            },
+                            {
+                              "type": "null",
+                            },
+                          ],
+                        },
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "tone",
+                        "show",
+                        "stacked",
+                        "arrival",
+                        "whenFinished",
+                        "buttons",
+                      ],
+                      "type": "object",
+                    },
+                    "maxItems": 12,
+                    "minItems": 1,
+                    "type": "array",
+                  },
+                  "landing": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "done": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                        "type": "string",
+                      },
+                      "draft": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                        "type": "string",
+                      },
+                      "needs_input": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                        "type": "string",
+                      },
+                      "pending_approval": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                        "type": "string",
+                      },
+                      "queued": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                        "type": "string",
+                      },
+                      "working": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                        "type": "string",
+                      },
+                    },
+                    "required": [
+                      "draft",
+                      "queued",
+                      "working",
+                      "needs_input",
+                      "pending_approval",
+                      "done",
+                    ],
+                    "type": "object",
+                  },
+                },
+                "required": [
+                  "columns",
+                  "landing",
+                ],
+                "type": "object",
+              },
+              {
+                "type": "null",
+              },
+            ],
+          },
+          "problem": {
+            "type": [
+              "string",
+              "null",
+            ],
+          },
+        },
+        "required": [
+          "layout",
+          "previous",
+          "problem",
+        ],
+        "type": "object",
+      },
+    },
     "conversations.current": {
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -680,6 +1834,32 @@ exports[`operation contracts are stable 1`] = `
                         "type": "null",
                       },
                     ],
+                  },
+                  "placement": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "columnId": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                        "type": "string",
+                      },
+                      "status": {
+                        "enum": [
+                          "draft",
+                          "queued",
+                          "working",
+                          "needs_input",
+                          "pending_approval",
+                          "done",
+                        ],
+                        "type": "string",
+                      },
+                    },
+                    "required": [
+                      "columnId",
+                      "status",
+                    ],
+                    "type": "object",
                   },
                   "projectId": {
                     "format": "uuid",
@@ -926,6 +2106,32 @@ exports[`operation contracts are stable 1`] = `
                   },
                 ],
               },
+              "placement": {
+                "additionalProperties": false,
+                "properties": {
+                  "columnId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                    "type": "string",
+                  },
+                  "status": {
+                    "enum": [
+                      "draft",
+                      "queued",
+                      "working",
+                      "needs_input",
+                      "pending_approval",
+                      "done",
+                    ],
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "columnId",
+                  "status",
+                ],
+                "type": "object",
+              },
               "projectId": {
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
@@ -1114,6 +2320,32 @@ exports[`operation contracts are stable 1`] = `
                     "type": "null",
                   },
                 ],
+              },
+              "placement": {
+                "additionalProperties": false,
+                "properties": {
+                  "columnId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                    "type": "string",
+                  },
+                  "status": {
+                    "enum": [
+                      "draft",
+                      "queued",
+                      "working",
+                      "needs_input",
+                      "pending_approval",
+                      "done",
+                    ],
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "columnId",
+                  "status",
+                ],
+                "type": "object",
               },
               "projectId": {
                 "format": "uuid",
@@ -1490,6 +2722,32 @@ exports[`operation contracts are stable 1`] = `
                     "type": "null",
                   },
                 ],
+              },
+              "placement": {
+                "additionalProperties": false,
+                "properties": {
+                  "columnId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                    "type": "string",
+                  },
+                  "status": {
+                    "enum": [
+                      "draft",
+                      "queued",
+                      "working",
+                      "needs_input",
+                      "pending_approval",
+                      "done",
+                    ],
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "columnId",
+                  "status",
+                ],
+                "type": "object",
               },
               "projectId": {
                 "format": "uuid",
@@ -4057,6 +5315,32 @@ exports[`operation contracts are stable 1`] = `
                   },
                 ],
               },
+              "placement": {
+                "additionalProperties": false,
+                "properties": {
+                  "columnId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                    "type": "string",
+                  },
+                  "status": {
+                    "enum": [
+                      "draft",
+                      "queued",
+                      "working",
+                      "needs_input",
+                      "pending_approval",
+                      "done",
+                    ],
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "columnId",
+                  "status",
+                ],
+                "type": "object",
+              },
               "projectId": {
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
@@ -4234,6 +5518,32 @@ exports[`operation contracts are stable 1`] = `
                     "type": "null",
                   },
                 ],
+              },
+              "placement": {
+                "additionalProperties": false,
+                "properties": {
+                  "columnId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                    "type": "string",
+                  },
+                  "status": {
+                    "enum": [
+                      "draft",
+                      "queued",
+                      "working",
+                      "needs_input",
+                      "pending_approval",
+                      "done",
+                    ],
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "columnId",
+                  "status",
+                ],
+                "type": "object",
               },
               "projectId": {
                 "format": "uuid",
@@ -5148,6 +6458,32 @@ exports[`operation contracts are stable 1`] = `
                   },
                 ],
               },
+              "placement": {
+                "additionalProperties": false,
+                "properties": {
+                  "columnId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                    "type": "string",
+                  },
+                  "status": {
+                    "enum": [
+                      "draft",
+                      "queued",
+                      "working",
+                      "needs_input",
+                      "pending_approval",
+                      "done",
+                    ],
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "columnId",
+                  "status",
+                ],
+                "type": "object",
+              },
               "projectId": {
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
@@ -5334,6 +6670,32 @@ exports[`operation contracts are stable 1`] = `
                       "type": "null",
                     },
                   ],
+                },
+                "placement": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "columnId": {
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                      "type": "string",
+                    },
+                    "status": {
+                      "enum": [
+                        "draft",
+                        "queued",
+                        "working",
+                        "needs_input",
+                        "pending_approval",
+                        "done",
+                      ],
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "columnId",
+                    "status",
+                  ],
+                  "type": "object",
                 },
                 "projectId": {
                   "format": "uuid",
@@ -5552,6 +6914,351 @@ exports[`operation contracts are stable 1`] = `
           "unmerged",
           "error",
           "failedCheck",
+        ],
+        "type": "object",
+      },
+    },
+    "tasks.move": {
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "columnId": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string",
+          },
+          "discardUnmerged": {
+            "type": "boolean",
+          },
+          "id": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string",
+          },
+        },
+        "required": [
+          "id",
+          "columnId",
+        ],
+        "type": "object",
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "task": {
+            "additionalProperties": {},
+            "properties": {
+              "body": {
+                "type": "string",
+              },
+              "conversation": {
+                "additionalProperties": false,
+                "properties": {},
+                "type": "object",
+              },
+              "createdAt": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer",
+              },
+              "deletedAt": {
+                "anyOf": [
+                  {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer",
+                  },
+                  {
+                    "type": "null",
+                  },
+                ],
+              },
+              "deviceId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                "type": "string",
+              },
+              "effortLevel": {
+                "anyOf": [
+                  {
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  {
+                    "type": "null",
+                  },
+                ],
+              },
+              "epicId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                "type": "string",
+              },
+              "id": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                "type": "string",
+              },
+              "model": {
+                "anyOf": [
+                  {
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  {
+                    "type": "null",
+                  },
+                ],
+              },
+              "needsInputReason": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "question",
+                      "permission",
+                      "auth",
+                      "budget",
+                    ],
+                    "type": "string",
+                  },
+                  {
+                    "type": "null",
+                  },
+                ],
+              },
+              "placement": {
+                "additionalProperties": false,
+                "properties": {
+                  "columnId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                    "type": "string",
+                  },
+                  "status": {
+                    "enum": [
+                      "draft",
+                      "queued",
+                      "working",
+                      "needs_input",
+                      "pending_approval",
+                      "done",
+                    ],
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "columnId",
+                  "status",
+                ],
+                "type": "object",
+              },
+              "projectId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                "type": "string",
+              },
+              "provider": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "claude",
+                      "codex",
+                      "grok",
+                      "antigravity",
+                      "opencode",
+                      "custom",
+                    ],
+                    "type": "string",
+                  },
+                  {
+                    "type": "null",
+                  },
+                ],
+              },
+              "status": {
+                "enum": [
+                  "draft",
+                  "queued",
+                  "working",
+                  "needs_input",
+                  "pending_approval",
+                  "done",
+                ],
+                "type": "string",
+              },
+              "tags": {
+                "default": [],
+                "items": {
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "type": "array",
+              },
+              "title": {
+                "minLength": 1,
+                "type": "string",
+              },
+              "updatedAt": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer",
+              },
+            },
+            "required": [
+              "id",
+              "createdAt",
+              "updatedAt",
+              "deletedAt",
+              "deviceId",
+              "projectId",
+              "title",
+              "body",
+              "status",
+              "needsInputReason",
+              "provider",
+              "model",
+              "effortLevel",
+              "tags",
+            ],
+            "type": "object",
+          },
+          "workspace": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "branch": {
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "directories": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "branch": {
+                          "type": "string",
+                        },
+                        "directory": {
+                          "anyOf": [
+                            {
+                              "minLength": 1,
+                              "type": "string",
+                            },
+                            {
+                              "type": "null",
+                            },
+                          ],
+                        },
+                        "merged": {
+                          "type": "boolean",
+                        },
+                        "targetBranch": {
+                          "type": "string",
+                        },
+                        "unmerged": {
+                          "type": "boolean",
+                        },
+                      },
+                      "required": [
+                        "directory",
+                        "branch",
+                        "targetBranch",
+                        "merged",
+                        "unmerged",
+                      ],
+                      "type": "object",
+                    },
+                    "type": "array",
+                  },
+                  "error": {
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "failedCheck": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "command": {
+                            "minLength": 1,
+                            "type": "string",
+                          },
+                          "directory": {
+                            "minLength": 1,
+                            "type": "string",
+                          },
+                          "output": {
+                            "type": "string",
+                          },
+                        },
+                        "required": [
+                          "command",
+                          "output",
+                        ],
+                        "type": "object",
+                      },
+                      {
+                        "type": "null",
+                      },
+                    ],
+                  },
+                  "phase": {
+                    "enum": [
+                      "none",
+                      "preparing",
+                      "ready",
+                      "merging",
+                      "checking",
+                      "merged",
+                    ],
+                    "type": "string",
+                  },
+                  "targetBranch": {
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "taskId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                    "type": "string",
+                  },
+                  "unmerged": {
+                    "type": "boolean",
+                  },
+                  "worktree": {
+                    "type": "boolean",
+                  },
+                },
+                "required": [
+                  "taskId",
+                  "worktree",
+                  "directories",
+                  "branch",
+                  "targetBranch",
+                  "phase",
+                  "unmerged",
+                  "error",
+                  "failedCheck",
+                ],
+                "type": "object",
+              },
+              {
+                "type": "null",
+              },
+            ],
+          },
+        },
+        "required": [
+          "task",
+          "workspace",
         ],
         "type": "object",
       },
@@ -6288,6 +7995,32 @@ exports[`operation contracts are stable 1`] = `
                   },
                 ],
               },
+              "placement": {
+                "additionalProperties": false,
+                "properties": {
+                  "columnId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                    "type": "string",
+                  },
+                  "status": {
+                    "enum": [
+                      "draft",
+                      "queued",
+                      "working",
+                      "needs_input",
+                      "pending_approval",
+                      "done",
+                    ],
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "columnId",
+                  "status",
+                ],
+                "type": "object",
+              },
               "projectId": {
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
@@ -6967,6 +8700,32 @@ exports[`operation contracts are stable 1`] = `
                     "type": "null",
                   },
                 ],
+              },
+              "placement": {
+                "additionalProperties": false,
+                "properties": {
+                  "columnId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                    "type": "string",
+                  },
+                  "status": {
+                    "enum": [
+                      "draft",
+                      "queued",
+                      "working",
+                      "needs_input",
+                      "pending_approval",
+                      "done",
+                    ],
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "columnId",
+                  "status",
+                ],
+                "type": "object",
               },
               "projectId": {
                 "format": "uuid",

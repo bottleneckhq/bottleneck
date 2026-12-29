@@ -4,7 +4,8 @@ A terminal board for your coding agents. It shows what needs you across every
 project, runs Claude Code and Codex in the background, and moves each card as its
 agent works.
 
-It shares one local database with the desktop app. Neither needs the other.
+It shares one local database with the desktop app. Neither needs the other. This board
+has its own five columns. Columns you customize in the desktop app don't show here.
 
 ## Install
 

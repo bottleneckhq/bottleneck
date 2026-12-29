@@ -1,0 +1,151 @@
+import {
+  MAX_BOARD_COLUMNS,
+  MAX_COLUMN_BUTTONS,
+  uuidv7,
+  type BoardColumn,
+  type BoardLayout,
+  type Task,
+} from "#schema";
+
+import {
+  checkLayout,
+  findColumn,
+  relocateCards,
+  resolveColumn,
+  type LayoutIssue,
+} from "../../../shared/board-layout";
+
+/** Unsaved changes to the board. */
+export interface BoardDraft {
+  layout: BoardLayout;
+  /** Where the cards of each removed column go. */
+  moves: Readonly<Record<string, string>>;
+}
+
+/** Preselect a move when all cards in a removed column have the same preset destination. */
+export function draftFromPreset(
+  saved: BoardLayout,
+  layout: BoardLayout,
+  tasks: readonly Pick<Task, "status" | "placement">[],
+): BoardDraft {
+  const destinations = new Map<string, string | null>();
+  for (const task of tasks) {
+    const { id } = resolveColumn(saved, task);
+    if (findColumn(layout, id)) continue;
+    const to = layout.landing[task.status];
+    const previous = destinations.get(id);
+    destinations.set(id, previous === undefined || previous === to ? to : null);
+  }
+  const moves: Record<string, string> = {};
+  for (const [from, to] of destinations) {
+    if (to !== null) moves[from] = to;
+  }
+  return { layout, moves };
+}
+
+export function updateColumn(
+  layout: BoardLayout,
+  id: string,
+  changes: Partial<BoardColumn>,
+): BoardLayout {
+  return {
+    ...layout,
+    columns: layout.columns.map((item) => (item.id === id ? { ...item, ...changes } : item)),
+  };
+}
+
+/** Moves a column to a position in the list. The first column has nothing to be stacked under. */
+export function moveColumn(layout: BoardLayout, id: string, index: number): BoardLayout {
+  const moving = findColumn(layout, id);
+  if (!moving) return layout;
+  const columns = layout.columns.filter((item) => item !== moving);
+  columns.splice(Math.max(0, Math.min(index, columns.length)), 0, moving);
+  return { ...layout, columns: unstackFirst(columns) };
+}
+
+const unstackFirst = (columns: BoardColumn[]) =>
+  columns.map((item, index) => (index === 0 && item.stacked ? { ...item, stacked: false } : item));
+
+/**
+ * Adds a column after another one, or before the last column. It starts with a button to the next
+ * column, so its cards aren't stuck.
+ */
+export function addColumn(
+  layout: BoardLayout,
+  afterId: string | null,
+): { layout: BoardLayout; id: string } | null {
+  if (layout.columns.length >= MAX_BOARD_COLUMNS) return null;
+  const names = new Set(layout.columns.map(({ name }) => name.trim().toLocaleLowerCase()));
+  let name = "New column";
+  for (let count = 2; names.has(name.toLocaleLowerCase()); count++) name = `New column ${count}`;
+  const last = layout.columns.length - 1;
+  const after = layout.columns.findIndex(({ id }) => id === afterId);
+  const index = after < 0 || after >= last ? last : after + 1;
+  const next = layout.columns[index];
+  const id = uuidv7();
+  const columns = [...layout.columns];
+  columns.splice(index, 0, {
+    id,
+    name,
+    tone: "draft",
+    show: "always",
+    // Between two stacked columns, joining the stack keeps it together.
+    stacked: next?.stacked ?? false,
+    arrival: { action: "none" },
+    whenFinished: null,
+    buttons: next ? [{ label: null, to: next.id }] : [],
+  });
+  return { layout: { ...layout, columns }, id };
+}
+
+/** Removes a column with the buttons and rules that lead to it. */
+export function removeColumn(layout: BoardLayout, id: string): BoardLayout {
+  return {
+    ...layout,
+    columns: unstackFirst(
+      layout.columns
+        .filter((item) => item.id !== id)
+        .map((item) => ({
+          ...item,
+          whenFinished: item.whenFinished === id ? null : item.whenFinished,
+          buttons: item.buttons.filter(({ to }) => to !== id),
+        })),
+    ),
+  };
+}
+
+/** Adds a button to the first column that has none yet, or null when the column is full. */
+export function addButton(layout: BoardLayout, column: BoardColumn): BoardColumn["buttons"] | null {
+  if (column.buttons.length >= MAX_COLUMN_BUTTONS) return null;
+  const used = new Set([column.id, ...column.buttons.map(({ to }) => to)]);
+  const target = layout.columns.find(({ id }) => !used.has(id));
+  return target ? [...column.buttons, { label: null, to: target.id }] : null;
+}
+
+export interface DraftReview {
+  errors: LayoutIssue[];
+  warnings: LayoutIssue[];
+  /** Removed columns that still have cards, with how many. */
+  removed: { column: BoardColumn; count: number }[];
+  counts: ReadonlyMap<string, number>;
+}
+
+/** Everything the editor shows about a draft. `tasks` are the cards on the saved board. */
+export function reviewDraft(
+  saved: BoardLayout,
+  draft: BoardDraft,
+  tasks: readonly Pick<Task, "id" | "status" | "placement">[],
+): DraftReview {
+  const counts = new Map<string, number>();
+  for (const task of tasks) {
+    const { id } = resolveColumn(saved, task);
+    counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  const removed = saved.columns.flatMap((column) => {
+    const count = counts.get(column.id);
+    return count && !findColumn(draft.layout, column.id) ? [{ column, count }] : [];
+  });
+  const { errors, warnings } = checkLayout(draft.layout);
+  const cards = relocateCards(saved, draft.layout, new Map(Object.entries(draft.moves)), tasks);
+  return { errors: [...errors, ...cards.errors], warnings, removed, counts };
+}

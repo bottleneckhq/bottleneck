@@ -37,6 +37,26 @@ export type {
 } from "./enums.js";
 
 export {
+  BOARD_COLUMN_IDS,
+  MAX_BOARD_COLUMNS,
+  MAX_COLUMN_BUTTONS,
+  MAX_COLUMN_INSTRUCTIONS_LENGTH,
+  MAX_COLUMN_NAME_LENGTH,
+  boardColumnSchema,
+  boardLayoutSchema,
+  columnArrivalSchema,
+  columnButtonSchema,
+  taskPlacementSchema,
+} from "./board.js";
+export type {
+  BoardColumn,
+  BoardLayout,
+  ColumnArrival,
+  ColumnButton,
+  TaskPlacement,
+} from "./board.js";
+
+export {
   artifactSchema,
   attachmentArtifactSchema,
   effortBudgetSchema,

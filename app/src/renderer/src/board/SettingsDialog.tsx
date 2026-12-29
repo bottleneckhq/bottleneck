@@ -10,12 +10,14 @@ import { ShortcutsPanel } from "./ShortcutsPanel";
 import { AboutPanel } from "./AboutPanel";
 import { AgentsSettings } from "./AgentsSettings";
 import { FeedbackPanel } from "./FeedbackPanel";
+import { BoardSettings } from "./BoardSettings";
 import { GeneralSettings } from "./GeneralSettings";
 import { errorMessage } from "./task-display";
 import type { BoardState } from "./use-board";
 
 const settingsPages = [
   ["general", "General"],
+  ["board", "Board"],
   ["agents", "Models"],
   ["appearance", "Appearance"],
   ["mods", "Mods"],
@@ -34,6 +36,7 @@ export function SettingsDialog({
   page,
   onPageChange,
   onOpenDocumentation,
+  onEditBoard,
   onClose,
 }: {
   board: BoardState;
@@ -42,6 +45,7 @@ export function SettingsDialog({
   page: SettingsPage;
   onPageChange: (page: SettingsPage) => void;
   onOpenDocumentation: (() => Promise<void>) | undefined;
+  onEditBoard: () => void;
   onClose: () => void;
 }) {
   const [openingDocumentation, setOpeningDocumentation] = useState(false);
@@ -116,6 +120,7 @@ export function SettingsDialog({
         >
           <h3 className={styles.settingsPageTitle}>{settingsPages[pageIndex]?.[1]}</h3>
           {page === "general" && <GeneralSettings />}
+          {page === "board" && <BoardSettings layout={board.layout} onEdit={onEditBoard} />}
           {page === "agents" && <AgentsSettings board={board} />}
           {page === "appearance" && <Appearance theme={theme} />}
           {page === "mods" && (

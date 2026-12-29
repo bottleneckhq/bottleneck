@@ -126,6 +126,44 @@ func TestTasksLeavesOutTheAgentConversation(t *testing.T) {
 	}
 }
 
+func TestStatusChangesClearTheBoardColumn(t *testing.T) {
+	s, err := OpenPath(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	project, err := s.CreateProject("repo", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := s.CreateTask(project.ID, "Task", "", "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetStatus(task, NeedsYou, Question); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`UPDATE tasks SET extra = '{"placement":{"columnId":"c","status":"needs_input"},"epicId":"e"}'`); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct{ status, reason, extra string }{
+		// Only the reason changed, so the card stays where the user put it.
+		{NeedsYou, Approval, `{"placement":{"columnId":"c","status":"needs_input"},"epicId":"e"}`},
+		{Working, "", `{"epicId":"e"}`},
+	} {
+		if err := s.SetStatus(task, step.status, step.reason); err != nil {
+			t.Fatal(err)
+		}
+		var extra string
+		if err := s.db.QueryRow("SELECT extra FROM tasks").Scan(&extra); err != nil {
+			t.Fatal(err)
+		}
+		if extra != step.extra {
+			t.Errorf("%s: got %s, want %s", step.status, extra, step.extra)
+		}
+	}
+}
+
 func TestNewerDatabases(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "test.db")
 	s, err := OpenPath(path)

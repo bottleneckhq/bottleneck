@@ -1,10 +1,34 @@
-import type { TaskStatus } from "#schema";
+import type { WorkspaceState } from "#api";
+import type { Task, TaskStatus } from "#schema";
 
 /** A stopped task, or one that needs input, can still merge changes saved in its worktree. */
 export const canMergeWorktree = (status: TaskStatus, unmerged: boolean) =>
   status === "pending_approval" ||
   status === "done" ||
   ((status === "draft" || status === "needs_input") && unmerged);
+
+type FinishingTask = Pick<Task, "status"> & Partial<Pick<Task, "needsInputReason">>;
+
+/**
+ * Finishing this task first merges its worktree; other tasks are simply marked done. A task
+ * waiting on a permission still has a live run, which must end before it can merge.
+ */
+export const mergesWhenDone = (task: FinishingTask, workspace: WorkspaceState | null | undefined) =>
+  task.status !== "done" &&
+  task.needsInputReason !== "permission" &&
+  workspace?.phase === "ready" &&
+  canMergeWorktree(task.status, workspace.unmerged);
+
+/**
+ * Whether marking the task done now would lose work: saved changes, ones that couldn't be saved,
+ * or ones an agent waiting on a permission hasn't saved yet.
+ */
+export const discardsWork = (task: FinishingTask, workspace: WorkspaceState | null | undefined) =>
+  task.status !== "done" &&
+  workspace != null &&
+  (workspace.unmerged ||
+    (workspace.phase === "ready" &&
+      (workspace.error !== null || task.needsInputReason === "permission")));
 
 /** Project setting: whether its tasks use Git worktrees, and how to prepare and check one. */
 export const worktreeConfigKey = "execution.worktree";

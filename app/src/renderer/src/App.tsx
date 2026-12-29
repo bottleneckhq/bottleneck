@@ -1,4 +1,4 @@
-import { GENERAL_PROJECT_ID, type Task, type TaskStatus } from "#schema";
+import { GENERAL_PROJECT_ID, type Task } from "#schema";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { modDocsUrl } from "../../shared/browser";
@@ -61,8 +61,10 @@ import {
   BottleneckMark,
 } from "./board/icons";
 import { ProjectFilter, type ProjectFilterHandle } from "./board/ProjectFilter";
+import { BoardEditor } from "./board/BoardEditor";
 import { StatusCounter } from "./board/StatusCounter";
 import { epicTitlesById, errorMessage } from "./board/task-display";
+import { findColumn } from "../../shared/board-layout";
 import { useBoard } from "./board/use-board";
 import { useTheme } from "./theme/use-theme";
 import { UsageDialog } from "./usage/UsageDialog";
@@ -73,7 +75,7 @@ import { browserContent, tabLayoutSetting, taskLayoutSetting } from "./workspace
 import { TabNameInput } from "./workspace/TabNameInput";
 import { tabName, useWorkspaceTabs } from "./workspace/use-workspace-tabs";
 import { ToastHost } from "./toasts/ToastHost";
-import { batchToast, statusOutcome, type TaskOutcome } from "./toasts/task-toasts";
+import { batchToast, columnMoveOutcome, type TaskOutcome } from "./toasts/task-toasts";
 import { ToastPublisher, useToasts } from "./toasts/use-toasts";
 
 export function App() {
@@ -104,6 +106,7 @@ export function App() {
   /** The open epic, which closes back to the project page under it or the board. */
   const [epicPageId, setEpicPageId] = useState<string | null>(null);
   const [view, setView] = useState("board");
+  const [boardEditor, setBoardEditor] = useState<{ columnId: string | null } | null>(null);
   const [openedViews, setOpenedViews] = useState<string[]>([]);
   const [taskWorkspaces, setTaskWorkspaces] = useState<{ id: string; taskId: string }[]>([]);
   const [openTerminalTaskIds, setOpenTerminalTaskIds] = useState<ReadonlySet<string>>(
@@ -134,8 +137,10 @@ export function App() {
   );
   const journalOpen = view === "journal" && journalPage !== undefined;
   const [journalFrom, setJournalFrom] = useState("");
-  const activeView = journalOpen || taskWorkspaceActive || pages.includes(view) ? view : "board";
-  const inWorkspace = activeView !== "board" && !journalOpen;
+  const editingBoard = view === "board-editor" && boardEditor !== null;
+  const activeView =
+    editingBoard || journalOpen || taskWorkspaceActive || pages.includes(view) ? view : "board";
+  const inWorkspace = activeView !== "board" && !editingBoard && !journalOpen;
   const workspace = useRef<WorkspaceHandle>(null);
   const currentTab = useRef<HTMLSpanElement>(null);
   const [modal, setModal] = useState<
@@ -398,7 +403,7 @@ export function App() {
     setProjectPageId(null);
     setEpicPageId(null);
     setView(next);
-    if (next !== "board")
+    if (next !== "board" && next !== "board-editor")
       setOpenedViews((current) => (current.includes(next) ? current : [...current, next]));
   }
   function openNewWorkspace() {
@@ -493,7 +498,12 @@ export function App() {
     else if (kind === "epic") openEpic(id);
     else selectTask(id);
   }
-  async function moveTasks(tasks: Task[], status: TaskStatus) {
+  async function moveTasks(tasks: Task[], columnId: string) {
+    const column = findColumn(board.layout, columnId);
+    if (!column) return;
+    const runs = column.arrival.action === "run";
+    const starting = tasks.filter(({ status }) => status !== "queued" && status !== "working");
+    if (runs && starting.length > 1 && !window.confirm(`Start ${starting.length} agents?`)) return;
     setMovingCards(true);
     const failures: string[] = [];
     const outcomes: TaskOutcome[] = [];
@@ -502,27 +512,20 @@ export function App() {
       for (const task of tasks) {
         const { id } = task;
         try {
-          if (dirty && id === selectedId && (status === "queued" || status === "working"))
+          if (dirty && id === selectedId && runs)
             throw new Error("Save your changes before queuing this task.");
-          // A worktree task merges first and stays in review to verify. Moving it again finishes it.
-          if (status === "done" && (await board.shouldMerge(task))) {
-            const { phase } =
-              tasks.length > 1
-                ? await board.mergeTask(task, (outcome) => outcomes.push(outcome))
-                : await board.mergeTask(task);
-            if (phase !== "merged") continue;
-          } else {
-            if (status === "done" && !(await board.confirmDone(task, tasks.length > 1))) continue;
-            const saved = await board.updateTask({
-              id,
-              status,
-              // Moving a card by hand doesn't mean the agent asked anything.
-              needsInputReason: status === "needs_input" ? task.needsInputReason : null,
-            });
-            const outcome = statusOutcome(task, saved);
+          // A worktree task merges first and stays put to verify. Moving it again finishes it.
+          const moved =
+            tasks.length > 1 && column.arrival.action === "finish"
+              ? await board.moveTask(task, columnId, true, (outcome) => outcomes.push(outcome))
+              : await board.moveTask(task, columnId, tasks.length > 1);
+          if (!moved) continue;
+          if (!moved.workspace) {
+            const outcome = columnMoveOutcome(board.layout, task, moved.task);
             if (outcome) outcomes.push(outcome);
           }
-          if (status === "done") setSelectedId((current) => (current === id ? null : current));
+          if (moved.task.status === "done")
+            setSelectedId((current) => (current === id ? null : current));
         } catch (reason) {
           const message = errorMessage(reason);
           failures.push(tasks.length > 1 ? `${task.title}: ${message}` : message);
@@ -534,6 +537,17 @@ export function App() {
     } finally {
       setMovingCards(false);
     }
+  }
+  function editBoard(columnId: string | null = null) {
+    if (dirty && !window.confirm("Discard unsaved changes?")) return;
+    setModal(null);
+    showView("board-editor");
+    // Keeps unsaved edits when the editor is already open.
+    setBoardEditor((current) => current ?? { columnId });
+  }
+  function closeBoardEditor() {
+    setBoardEditor(null);
+    setView((current) => (current === "board-editor" ? "board" : current));
   }
 
   const shell = (
@@ -692,8 +706,17 @@ export function App() {
         ) : (
           <div className={styles.workspace}>
             <section className={styles.boardPane} hidden={!boardVisible}>
+              {board.problem && (
+                <p className={styles.boardProblem} role="status">
+                  {board.problem}
+                  <button type="button" onClick={() => editBoard()}>
+                    Edit board
+                  </button>
+                </p>
+              )}
               <Board
                 key={filterId}
+                layout={board.layout}
                 tasks={visible}
                 projects={board.projects}
                 epicTitles={epicTitles}
@@ -708,8 +731,23 @@ export function App() {
                 onSelect={openTaskWorkspace}
                 onMove={moveTasks}
                 onCreate={() => setModal("task")}
+                onEditColumn={editBoard}
               />
             </section>
+            {boardEditor && (
+              <section className={styles.boardPane} hidden={!editingBoard || !!selected}>
+                <BoardEditor
+                  layout={board.layout}
+                  previous={board.previous}
+                  replaces={board.problem !== null}
+                  tasks={board.tasks}
+                  initialColumnId={boardEditor.columnId}
+                  busy={board.busy || movingCards}
+                  onSave={board.saveLayout}
+                  onClose={closeBoardEditor}
+                />
+              </section>
+            )}
             {tabs
               .filter(({ id }) => openedViews.includes(id))
               .map(({ id }) => (
@@ -987,6 +1025,7 @@ export function App() {
             page={settingsPage}
             onPageChange={setSettingsPage}
             onOpenDocumentation={workspaceTabs.tabs ? openModDocumentation : undefined}
+            onEditBoard={() => editBoard()}
             onClose={() => setModal(null)}
           />
         )}

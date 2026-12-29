@@ -135,8 +135,22 @@ project ID. A missing setting returns `{ setting: null }`, distinct from an
 existing setting whose `value` is JSON null. Updates preserve the setting's
 identity and origin device, and commit the value and outbox entry together.
 
-`tasks.update` handles board status changes; the live dispatcher treats a manual
-move to Working as a queue request under concurrency limits. Defaults are
+`board.get({})` returns the board's `layout`, the `previous` one for undoing the last
+save, and a `problem` when the saved layout can't be read, in which case `layout` is the
+standard board. `board.save({ layout, moves })` replaces it and returns the same fields.
+`moves` says where the cards of each removed column go. It rejects a layout that would
+strand cards, loop agents, or finish tasks without the user. Saving never starts or stops
+an agent. Mods cannot call it, and `settings.update` rejects the layout's keys.
+
+`tasks.move({ id, columnId, discardUnmerged? })` moves a card to a column and does what
+that column does when a card arrives: nothing, run the agent, finish the task, or stop
+the agent. It returns the task, and the state of the merge it started or null. A card
+with work to merge stays where it is. Finishing a task whose unmerged work would be
+deleted fails without `discardUnmerged: true`.
+
+`tasks.update` changes a task's status directly, and its card goes to the column for that
+status; the live dispatcher treats a manual change to Working as a queue request under
+concurrency limits. Defaults are
 captured at first queue entry. The optional `projectId` input moves an unstarted
 task to another live project, preserving its identity and timeline. Project and
 provider cannot change after a run has started, even after restart. Model and

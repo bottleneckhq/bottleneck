@@ -1,5 +1,7 @@
 import type { WorkspaceState } from "#api";
-import type { Task } from "#schema";
+import type { BoardLayout, Task } from "#schema";
+
+import { resolveColumn } from "../../../shared/board-layout";
 
 import { statusLabels } from "../board/task-display";
 
@@ -24,6 +26,19 @@ export function statusOutcome(previous: Task, saved: Task, retry = false): TaskO
         : "queued"
       : `moved to ${statusLabels[saved.status]}`;
   return { task: saved, action };
+}
+
+/** Reports the actual column after an arrival action, including moves that kept the same status. */
+export function columnMoveOutcome(
+  layout: BoardLayout,
+  previous: Task,
+  saved: Task,
+): TaskOutcome | undefined {
+  if (previous.status !== "queued" && saved.status === "queued")
+    return statusOutcome(previous, saved);
+  const column = resolveColumn(layout, saved);
+  if (resolveColumn(layout, previous).id === column.id) return;
+  return { task: saved, action: `moved to ${column.name}` };
 }
 
 export function mergeOutcome(previous: Task, saved: Task, workspace: WorkspaceState): TaskOutcome {

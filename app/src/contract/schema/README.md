@@ -32,6 +32,12 @@ After release, do not rename or remove a field in place. Add fields, then bump `
 
 Task status is `draft`, `queued`, `working`, `needs_input`, `pending_approval`, or `done`. `needs_input` can carry a reason: `question`, `permission`, `auth`, or `budget`. The reason is null when a person moves the task there by hand. A run status is `pending`, `running`, `needs_input`, or `exited`. `exited` carries an exit reason. Event `kind` is an open dotted string so new timeline entries are not a break.
 
+Board columns are separate from status. `boardLayoutSchema` describes the columns and
+their rules, saved as an app setting. A task's optional `placement` is
+`{ columnId, status }`. It counts only while the task still has that status; otherwise the
+card is in the layout's `landing` column for its status. The standard columns have fixed
+IDs in `BOARD_COLUMN_IDS`.
+
 Task `projectId` is required; tasks outside a repository use the General project.
 An epic is a separate record with a title and notes. Its tasks name it in `epicId`.
 Draft null provider/model/effort preferences inherit settings at first queue

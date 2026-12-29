@@ -1,7 +1,14 @@
 import { MAX_ATTACHMENTS, type Operations } from "#api";
-import { taskSchema, uuidv7, type Task } from "#schema";
+import { taskSchema, uuidv7, type BoardLayout, type Task } from "#schema";
 import type { z } from "zod";
 
+import {
+  boardLayoutKey,
+  landingColumnId,
+  placeTask,
+  readLayout,
+  resolveColumn,
+} from "../../shared/board-layout.js";
 import { executionKey, permissionModeKey } from "../../shared/execution.js";
 import { cleanTags } from "../../shared/task-tags.js";
 import { taskWorktreeKey } from "../../shared/worktrees.js";
@@ -109,6 +116,19 @@ export function createTasksService(
       log.run("event", event.id, timestamp);
       return task;
     });
+  }
+
+  function boardLayout(): BoardLayout {
+    const saved = savedSettings.find({ scope: "app", projectId: null, key: boardLayoutKey });
+    return readLayout(saved?.deletedAt === null ? saved.value : null).layout;
+  }
+
+  /** Moves the card along with a status change, following the board's rules. */
+  function withColumn(previous: Task, next: Task): Task {
+    if (previous.status === next.status || next.conversation) return next;
+    const layout = boardLayout();
+    const from = resolveColumn(layout, previous);
+    return placeTask(layout, next, landingColumnId(layout, from, next.status));
   }
 
   /** A task's own settings are saved under its project, so they move with the task. */
@@ -263,7 +283,7 @@ export function createTasksService(
           : previous[field] !== validated[field],
       );
       if (changed.length === 0 && uploads.length === 0) return previous;
-      const task = touch(previous, validated);
+      const task = touch(previous, withColumn(previous, validated));
       return transaction(db, () => {
         if (task.projectId !== previous.projectId)
           moveSettings(task.id, previous.projectId, task.projectId);
@@ -281,6 +301,30 @@ export function createTasksService(
         }
         if (uploads.length > 0) attachments?.send(task.id, null, uploads, now());
         return task;
+      });
+    },
+    /** Records that a card moved to a column. The caller does what the column asks for. */
+    move(
+      id: string,
+      columnId: string,
+      data: { from: string; by: "user" | "agent"; ran: boolean },
+    ): Task {
+      const previous = requireTask(id);
+      const next = { ...previous, updatedAt: Math.max(now(), previous.updatedAt + 1) };
+      return commit(placeTask(boardLayout(), next, columnId), "task.moved", "Card moved", {
+        ...data,
+        to: columnId,
+      });
+    },
+    /**
+     * Keeps a card's column correct under a new layout. The user didn't edit the task, so it
+     * keeps its place and age on the board.
+     */
+    relocate(previous: Task, layout: BoardLayout, columnId: string) {
+      const next = placeTask(layout, previous, columnId);
+      if (JSON.stringify(next.placement) === JSON.stringify(previous.placement)) return;
+      commit({ ...next, updatedAt: previous.updatedAt + 1 }, "task.updated", "Board changed", {
+        fields: ["placement"],
       });
     },
     /**

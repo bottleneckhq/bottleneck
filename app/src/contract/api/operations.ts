@@ -2,6 +2,7 @@ import {
   MAX_TAG_LENGTH,
   agentProviderSchema,
   attachmentArtifactSchema,
+  boardLayoutSchema,
   epicSchema,
   eventSchema,
   projectSchema,
@@ -84,6 +85,14 @@ function checkSettingScope(
     });
   }
 }
+
+const boardStateSchema = z.object({
+  layout: boardLayoutSchema,
+  /** The layout before the last save, for undoing it; null before the first save. */
+  previous: boardLayoutSchema.nullable(),
+  /** Why the saved layout can't be used, in which case `layout` is the standard one. */
+  problem: z.string().nullable(),
+});
 
 const usageWindow = z.object({
   usedPercent: z.number().min(0).max(100),
@@ -365,6 +374,21 @@ export const operations = {
       }),
     z.object({ task: taskSchema }),
   ),
+  /** The board's columns and rules, shared by every project. */
+  "board.get": operation("board.get", z.object({}), boardStateSchema),
+  /**
+   * Replaces the board's columns and rules. Rejects a layout that would strand cards or run agents
+   * in a loop. Cards stay in their columns and no agent starts. Mods cannot call it.
+   */
+  "board.save": operation(
+    "board.save",
+    z.object({
+      layout: boardLayoutSchema,
+      /** Where the cards of each removed column go. Required when it has cards. */
+      moves: z.array(z.object({ from: uuidV7Schema, to: uuidV7Schema })),
+    }),
+    boardStateSchema,
+  ),
   /** Lists tasks, without the agent conversation. */
   "tasks.list": operation(
     "tasks.list",
@@ -414,6 +438,18 @@ export const operations = {
     z.object({
       task: taskSchema,
     }),
+  ),
+  // Moves a card to a board column and does what the column does when a card arrives. A card with
+  // work to merge stays where it is while the merge runs; `workspace` is that merge's state.
+  "tasks.move": operation(
+    "tasks.move",
+    z.object({
+      id: uuidV7Schema,
+      columnId: uuidV7Schema,
+      /** Required to finish a task whose unmerged work can't be merged and would be deleted. */
+      discardUnmerged: z.exactOptional(z.boolean()),
+    }),
+    z.object({ task: taskSchema, workspace: workspaceStateSchema.nullable() }),
   ),
   "tasks.delete": operation(
     "tasks.delete",

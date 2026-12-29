@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { uuidv7, type Project, type Task, type TaskStatus } from "#schema";
 
+import { standardLayout } from "../../../shared/board-layout";
 import { TaskDetail } from "./TaskDetail";
 import type { BoardState } from "./use-board";
 
@@ -47,9 +48,12 @@ const board: BoardState = {
   updateTask: vi.fn(async () => task),
   respondTask: vi.fn(async () => task),
   mergeTask: vi.fn(),
-  shouldMerge: vi.fn(async () => false),
+  moveTask: vi.fn(async () => ({ task, workspace: null })),
+  saveLayout: vi.fn(async () => {}),
+  layout: standardLayout,
+  previous: null,
+  problem: null,
   archiveTask: vi.fn(async () => task),
-  confirmDone: vi.fn(async () => true),
   createEpic: vi.fn(),
   updateEpic: vi.fn(),
   addEpicTask: vi.fn(async () => task),

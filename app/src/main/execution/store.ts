@@ -87,6 +87,11 @@ export function createExecutionStore(
   attachments?: AttachmentsService,
   /** Where conversations run, with access to General's folder. Without it they run in General's. */
   botFolder: string | null = null,
+  /**
+   * Called when an agent finishes its work, with the task before and after. Returns whether the
+   * card's new column put the agent back to work.
+   */
+  onFinished?: (before: Task, after: Task) => boolean,
 ) {
   const runs = createRunsRepository(db);
   const events = createEventsRepository(db);
@@ -460,6 +465,7 @@ export function createExecutionStore(
         });
         const task = taskRecords.get(previous.taskId);
         let notify: TaskNotice | null = null;
+        let finished: Task | null = null;
         if (task?.status === "working") {
           const needsInput = reason(result.message);
           const status = result.cancelled
@@ -469,11 +475,12 @@ export function createExecutionStore(
                 ? "queued"
                 : "pending_approval"
               : "needs_input";
-          tasks.update({
+          const updated = tasks.update({
             id: task.id,
             status,
             needsInputReason: result.cancelled || result.ok ? null : needsInput,
           });
+          if (!crashed && status === "pending_approval") finished = updated;
           // Crashes found at startup show on the board; they aren't news worth a toast.
           // A conversation has nothing to review; its icon shows the unread reply.
           if (!crashed && status === "pending_approval" && !task.conversation)
@@ -492,6 +499,8 @@ export function createExecutionStore(
           commitMessage ? { commitMessage } : {},
         );
         db.prepare("DELETE FROM meta WHERE key = ?").run(processKey(runId));
+        // After the exit event, so instructions the column sends follow this run's reply.
+        if (task && finished && onFinished?.(task, finished)) return null;
         return notify;
       });
     },

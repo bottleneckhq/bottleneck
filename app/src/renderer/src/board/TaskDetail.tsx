@@ -10,6 +10,7 @@ import {
 } from "react";
 
 import styles from "../App.module.css";
+import { buttonLabel, resolveColumn } from "../../../shared/board-layout";
 import type { BoardState } from "./use-board";
 import { dialogOpen, hasCommand, isFocusInput } from "./shortcuts";
 import { draftFor, type AgentDraft } from "./task-draft";
@@ -65,7 +66,7 @@ import {
   nextPermissionMode,
   permissionModes,
 } from "../../../shared/permission-modes";
-import { statusOutcome, taskToast } from "../toasts/task-toasts";
+import { columnMoveOutcome, statusOutcome, taskToast } from "../toasts/task-toasts";
 import { ToastPublisher } from "../toasts/use-toasts";
 
 const promptDraftFor = (task: Task): ComposerDraft => ({
@@ -149,6 +150,7 @@ export function TaskDetail({
     board.busy || !editableDraft,
   );
   const canEdit = task.status !== "working" && task.status !== "queued";
+  const column = resolveColumn(board.layout, task);
   const canChangePreferences = canEdit || !agentLocked;
   const canComplete =
     isDraft || task.status === "pending_approval" || task.status === "needs_input";
@@ -577,6 +579,22 @@ export function TaskDetail({
     if (canFinish) void (mergeable ? merge(true) : changeStatus("done"));
   }
 
+  async function moveToColumn(columnId: string) {
+    setError(null);
+    try {
+      const moved = await board.moveTask(task, columnId);
+      if (!moved) return;
+      if (moved.workspace) setWorkspace(moved.workspace);
+      else {
+        const outcome = columnMoveOutcome(board.layout, task, moved.task);
+        if (outcome) publishToast?.(taskToast(outcome));
+      }
+      if (moved.task.status === "done" && task.status !== "done") onClose("done");
+    } catch (reason) {
+      setError(errorMessage(reason));
+    }
+  }
+
   async function changeWorktree(worktree: boolean) {
     setError(null);
     try {
@@ -884,6 +902,49 @@ export function TaskDetail({
                   >
                     Archive task
                   </button>
+                  {!task.conversation && canEdit && column.buttons.length > 0 && (
+                    <div
+                      role="group"
+                      aria-label="Column actions"
+                      className={styles.detailMenuGroup}
+                    >
+                      <span aria-hidden="true">Column actions</span>
+                      {column.buttons.map((button, index) => (
+                        <button
+                          key={index}
+                          type="button"
+                          role="menuitem"
+                          disabled={board.busy || editsDirty || merging}
+                          onClick={() => {
+                            setActionsOpen(false);
+                            void moveToColumn(button.to);
+                          }}
+                        >
+                          {buttonLabel(board.layout, button, workspace?.unmerged)}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {!task.conversation && (
+                    <div role="group" aria-label="Move to" className={styles.detailMenuGroup}>
+                      <span aria-hidden="true">Move to</span>
+                      {board.layout.columns
+                        .filter(({ id }) => id !== column.id)
+                        .map(({ id, name }) => (
+                          <button
+                            key={id}
+                            role="menuitem"
+                            disabled={board.busy || editsDirty || merging}
+                            onClick={() => {
+                              setActionsOpen(false);
+                              void moveToColumn(id);
+                            }}
+                          >
+                            {name}
+                          </button>
+                        ))}
+                    </div>
+                  )}
                 </div>
               )}
             </div>

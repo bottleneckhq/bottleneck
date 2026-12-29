@@ -460,6 +460,7 @@ status or needs-input change. Other edits, such as a new title, add only 1 ms.
 | `projects.diff`      | `{ id, compare? }`                                                                                      | `{ projectId, branch, files, truncated }`: its folder's diff, by default uncommitted |
 | `projects.diffFile`  | `{ id, path, compare? }`                                                                                | `{ projectId, file }`: one file of that diff with every unchanged line              |
 | `projects.diffOptions` | `{ id }`                                                                                                | `{ projectId, branch, branches, commits }` for `compare`                            |
+| `board.get`          | `{}`                                                                                                    | `{ layout, previous, problem }`: the board's columns and rules                      |
 | `epics.list`         | `{ projectId? }`                                                                                        | `{ epics: Epic[] }`, oldest first                                                   |
 | `epics.create`       | `{ projectId, title, body }`                                                                            | `{ epic: Epic }`; General cannot have epics                                         |
 | `epics.update`       | `{ id, title, body }`                                                                                   | `{ epic: Epic }`                                                                    |
@@ -472,6 +473,7 @@ status or needs-input change. Other edits, such as a new title, add only 1 ms.
 | `tasks.diffOptions`  | `{ id, directory? }`                                                                                    | `{ taskId, branch, targetBranch, branches, latestTurn, commits }` for `compare`     |
 | `tasks.create`       | `{ projectId, title, body, provider?, model?, effortLevel?, tags?, attachments? }`                      | `{ task: Task }` with status `draft`                                                |
 | `tasks.update`       | `{ id, projectId?, title?, body?, status?, needsInputReason?, provider?, model?, effortLevel?, tags?, attachments? }` | `{ task: Task }` |
+| `tasks.move`         | `{ id, columnId, discardUnmerged? }`                                                                    | `{ task: Task, workspace }`: the merge it started, or null                          |
 | `tasks.delete`       | `{ id }`                                                                                                | `{ task: Task }`, now archived                                                      |
 | `tasks.respond`      | `{ id, message, attachments?, comments? }`                                                              | `{ task: Task }`                                                                    |
 | `attachments.create` | `{ filename, dataUrl }` (PNG or JPEG)                                                                   | `{ attachment: { id, filename, mediaType, byteSize } }` to pass in `attachments`    |
@@ -492,7 +494,7 @@ Entity fields:
 - **Epic:** `projectId`, `title`, `body` (notes on the plan and goal). Its tasks are the
   ones with its ID in `epicId`.
 - **Task:** `projectId`, `epicId` (absent when the task has no epic), `title`, `body`, `status`, `needsInputReason`,
-  `provider`, `model`, `effortLevel`, `tags`. `status` is one of `draft`, `queued`,
+  `provider`, `model`, `effortLevel`, `tags`, and optional `placement`. `status` is one of `draft`, `queued`,
   `working`, `needs_input`, `pending_approval`, or `done`.
   When status is `needs_input`, `needsInputReason` is `question`, `permission`,
   `auth`, `budget`, or null if someone moved the task there by hand. It is null
@@ -533,8 +535,16 @@ Entity fields:
   has them in `data.comments`, without `id`, and its `message` can be empty.
 - **Provider:** `claude`, `codex`, `grok`, `antigravity`, `opencode`, or `custom`.
 
+Board columns belong to the user and are separate from `status`. Read them with
+`board.get`. A card is in `placement.columnId` when `placement.status` equals the task's
+`status` and that column exists; otherwise it is in `layout.landing[status]`. Don't assume
+a column's name or that the standard columns exist. A mod cannot call `board.save`.
+
 Some operations change real work. Setting a task's status to `queued` starts
-an agent. `tasks.respond` sends a reply to a waiting agent. `tasks.delete`
+an agent. `tasks.move` does what the column's `arrival.action` says: `run` starts an
+agent, `finish` merges or marks the task done, and `stop` stops the agent. Finishing can
+delete unmerged work, so pass `discardUnmerged: true` only after the user agrees.
+`tasks.respond` sends a reply to a waiting agent. `tasks.delete`
 archives a task and returns it with `deletedAt` set. Its history and files are kept.
 Make actions like these explicit buttons. Ask for confirmation in the page
 before archiving.

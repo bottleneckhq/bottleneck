@@ -50,7 +50,7 @@ started in the folder.
 5. **Verify.** Test the change in the project folder as you normally would. Then
    mark the task done, or reply to have the agent fix it.
 
-⌘⇧↵ and dragging to Done follow the same two steps for
+⌘⇧↵ and moving a card to a column that finishes tasks, such as Done, follow the same two steps for
 worktrees with changes to merge. The first merges, and the second marks the task
 done. A clean worktree whose commits are already in the target branch goes
 straight to Done and is cleaned up without a merge dialog, check command,
@@ -209,7 +209,7 @@ as a reply and starts a turn, and **Dismiss**. Replying yourself, changing the
 target branch, or merging again also clears it. The choice is kept in memory,
 so it is gone after Bottleneck restarts, while the reason stays in activity.
 
-Cards show **Unmerged** in Review and Done while the task has
+Cards show **Unmerged** while a finished or done task has
 saved worktree changes to merge into its local target branch.
 
 **Settings → Experimental → Show merge status** adds a branch icon to worktree
@@ -219,7 +219,7 @@ color. The setting defaults to off.
 
 Marking a task **done without merging** deletes its worktrees and task branches,
 while the task stays on the board. This covers **Done without
-merging** in the task actions menu, dragging to Done, `tasks.update` from a
+merging** in the task actions menu, moving to a column that finishes tasks, `tasks.update` from a
 mod, and `d` in the CLI. The app and CLI ask first when work would be lost; a mod has
 to ask itself. The CLI has its own copy of the merge and removal rules (`internal/worktree`), so change both together. A reply later starts a new worktree from the latest target.
 Tasks finished this way before 2026-12-22 keep their worktrees, and can still be

@@ -1,0 +1,275 @@
+import { BOARD_COLUMN_IDS as ids, uuidv7, type BoardColumn, type BoardLayout } from "#schema";
+import { describe, expect, test } from "vitest";
+
+import {
+  agentReviewInstructions,
+  arrangeByWorkflow,
+  buttonLabel,
+  checkLayout,
+  describeColumn,
+  landingColumnId,
+  layoutPresets,
+  placeTask,
+  presetLayout,
+  readLayout,
+  relocateCards,
+  resolveColumn,
+  standardLayout,
+} from "./board-layout.js";
+
+const card = (status: "draft" | "working" | "pending_approval" | "done", columnId?: string) => ({
+  id: uuidv7(),
+  status,
+  ...(columnId && { placement: { columnId, status } }),
+});
+
+function edit(id: string, changes: Partial<BoardColumn>, layout = standardLayout): BoardLayout {
+  return {
+    ...layout,
+    columns: layout.columns.map((item) => (item.id === id ? { ...item, ...changes } : item)),
+  };
+}
+function add(item: Partial<BoardColumn> & { id: string; name: string }, layout = standardLayout) {
+  const column: BoardColumn = {
+    tone: "draft",
+    show: "always",
+    stacked: false,
+    arrival: { action: "none" },
+    whenFinished: null,
+    buttons: [],
+    ...item,
+  };
+  return { ...layout, columns: [...layout.columns.slice(0, -1), column, layout.columns.at(-1)!] };
+}
+const errors = (layout: BoardLayout) => checkLayout(layout).errors.map(({ message }) => message);
+const warnings = (layout: BoardLayout) =>
+  checkLayout(layout).warnings.map(({ message }) => message);
+const names = (layout: BoardLayout) => layout.columns.map(({ name }) => name);
+
+test.each(layoutPresets)("the $name preset has no errors or warnings", ({ id }) => {
+  expect(checkLayout(presetLayout(id, uuidv7))).toEqual({ errors: [], warnings: [] });
+});
+
+test("reads saved layouts, and falls back when one can't be used", () => {
+  expect(readLayout(undefined)).toEqual({ layout: standardLayout, problem: null });
+  const future = { ...edit(ids.review, { name: "Verify" }), future: 1 };
+  expect(readLayout(future)).toEqual({ layout: future, problem: null });
+  for (const broken of [
+    {},
+    { ...standardLayout, columns: [] },
+    { ...standardLayout, columns: standardLayout.columns.slice(1) },
+    { ...standardLayout, columns: [...standardLayout.columns, standardLayout.columns[0]] },
+  ])
+    expect(readLayout(broken)).toEqual({ layout: standardLayout, problem: expect.any(String) });
+});
+
+describe("finding a card's column", () => {
+  const qa = uuidv7();
+  const layout = add({ id: qa, name: "QA", buttons: [{ label: null, to: ids.done }] });
+
+  test("uses its placement only while the status and column still match", () => {
+    expect(resolveColumn(layout, card("pending_approval")).name).toBe("Review");
+    expect(resolveColumn(layout, card("pending_approval", qa)).name).toBe("QA");
+    expect(resolveColumn(standardLayout, card("pending_approval", qa)).name).toBe("Review");
+    expect(
+      resolveColumn(layout, {
+        status: "working",
+        placement: { columnId: qa, status: "pending_approval" },
+      }).name,
+    ).toBe("Working");
+  });
+
+  test("stores a placement only when it differs from the status's column", () => {
+    const task = { ...card("pending_approval", qa) } as unknown as Parameters<typeof placeTask>[1];
+    expect(placeTask(layout, task, ids.review)).not.toHaveProperty("placement");
+    expect(placeTask(layout, task, ids.done).placement).toEqual({
+      columnId: ids.done,
+      status: "pending_approval",
+    });
+  });
+});
+
+test("a column's own agent keeps its card there until it finishes", () => {
+  const layout = presetLayout("agentReview", uuidv7);
+  const review = layout.columns.find(({ name }) => name === "Agent review")!;
+  const working = layout.columns.find(({ id }) => id === ids.working)!;
+  for (const status of ["queued", "working", "needs_input"] as const)
+    expect(landingColumnId(layout, review, status)).toBe(review.id);
+  expect(landingColumnId(layout, working, "needs_input")).toBe(ids.needsInput);
+  expect(landingColumnId(layout, working, "pending_approval")).toBe(review.id);
+  expect(landingColumnId(layout, review, "pending_approval")).toBe(ids.review);
+  expect(landingColumnId(layout, review, "draft")).toBe(ids.drafts);
+});
+
+describe("what blocks saving", () => {
+  test("a column that cards can't leave", () => {
+    expect(errors(add({ id: uuidv7(), name: "Parking" }))).toEqual([
+      "Cards in “Parking” are stuck. Add a button that moves them on.",
+    ]);
+    expect(errors(edit(ids.review, { buttons: [] }))).toContain(
+      "Cards in “Review” are stuck. Add a button that moves them on.",
+    );
+    const [a, b] = [uuidv7(), uuidv7()];
+    const circle = add(
+      { id: a, name: "A", buttons: [{ label: null, to: b }] },
+      add({ id: b, name: "B", buttons: [{ label: null, to: a }] }),
+    );
+    expect(errors(circle)).toHaveLength(2);
+    expect(errors(circle)[0]).toContain("can never be finished");
+  });
+
+  test("agents that would run forever", () => {
+    const fix = uuidv7();
+    const layout = presetLayout("agentReview", uuidv7);
+    const review = layout.columns.find(({ name }) => name === "Agent review")!;
+    const arrival = { action: "run", instructions: "Fix it." } as const;
+    const loop = add(
+      { id: fix, name: "Fix", arrival, whenFinished: review.id },
+      edit(review.id, { whenFinished: fix }, layout),
+    );
+    expect(errors(loop).join()).toMatch(/run forever: (Agent review → Fix → Agent review|Fix → )/);
+    const backToWork = edit(review.id, { whenFinished: ids.working }, layout);
+    expect(errors(backToWork).join()).toContain("Agents would run forever");
+  });
+
+  test("but not an agent column whose cards stay", () => {
+    const arrival = { action: "run", instructions: "Check it." } as const;
+    expect(errors(edit(ids.review, { arrival }))).toEqual([]);
+  });
+
+  test("an automatic agent without instructions, which would repeat the whole task", () => {
+    expect(errors(edit(ids.review, { arrival: { action: "run", instructions: " " } }))).toEqual([
+      "“Review” runs an agent on work another agent finished. Tell it what to do.",
+    ]);
+  });
+
+  test("finishing without the user", () => {
+    expect(errors(edit(ids.working, { whenFinished: ids.done })).join()).toContain(
+      "“Working” can't finish tasks by itself",
+    );
+    const landing = { ...standardLayout.landing, pending_approval: ids.done };
+    expect(errors({ ...standardLayout, landing }).join()).toContain("Only you can finish a task");
+  });
+
+  test("no way to run or finish", () => {
+    const none = { arrival: { action: "none" } } as const;
+    expect(errors(edit(ids.done, none))).toContain(
+      "No column finishes tasks. Set one to “Finish” when a card arrives.",
+    );
+    expect(errors(edit(ids.working, none, edit(ids.queued, none)))).toContain(
+      "No column runs an agent. Set one to “Run agent” when a card arrives.",
+    );
+  });
+
+  test("missing columns, bad names, and buttons that go nowhere", () => {
+    const columns = standardLayout.columns.filter(({ id }) => id !== ids.review);
+    expect(errors({ ...standardLayout, columns })).toEqual([
+      "Choose a column for: cards whose agent finished.",
+    ]);
+    expect(errors(edit(ids.review, { buttons: [{ label: null, to: uuidv7() }] }))).toEqual([
+      "“Review” sends cards to a column that isn't on the board.",
+    ]);
+    expect(errors(edit(ids.review, { name: " " }))).toEqual(["Name this column."]);
+    expect(errors(edit(ids.review, { name: "done" }))).toEqual([
+      "Two columns are named “Done”. Rename one.",
+    ]);
+    expect(
+      errors(
+        edit(ids.review, { buttons: [ids.review, ids.done].map((to) => ({ label: null, to })) }),
+      ),
+    ).toEqual(["A button in “Review” goes to its own column."]);
+    expect(errors(edit(ids.review, { name: "x".repeat(31) }))).toHaveLength(1);
+  });
+});
+
+describe("column order", () => {
+  test("warns about backwards orders without blocking them", () => {
+    const backwards = { ...standardLayout, columns: [...standardLayout.columns].reverse() };
+    expect(errors(backwards)).toEqual([]);
+    expect(warnings(backwards)).toEqual(
+      expect.arrayContaining([
+        "The main button in “Review” moves cards left, to “Done”.",
+        "New cards don't start in the first column.",
+        "“Done” isn't the last column.",
+      ]),
+    );
+  });
+
+  test.each(layoutPresets)("arranges a shuffled $name board without warnings", ({ id }) => {
+    const layout = presetLayout(id, uuidv7);
+    expect(names(arrangeByWorkflow(layout))).toEqual(names(layout));
+    const shuffled = { ...layout, columns: [...layout.columns].reverse() };
+    const arranged = arrangeByWorkflow(shuffled);
+    expect([...names(arranged)].sort()).toEqual([...names(layout)].sort());
+    expect(checkLayout(arranged)).toEqual({ errors: [], warnings: [] });
+  });
+
+  test("warns when a column that waits for the user is hidden", () => {
+    for (const show of ["hidden", "never"] as const)
+      expect(warnings(edit(ids.needsInput, { show }))).toEqual([
+        "“Needs input” is hidden, so it is easy to miss cards that are waiting for you.",
+      ]);
+    expect(warnings(edit(ids.drafts, { show: "hidden" }))).toEqual([]);
+  });
+});
+
+describe("cards under a new layout", () => {
+  const qa = uuidv7();
+  const layout = add({ id: qa, name: "QA", buttons: [{ label: null, to: ids.done }] });
+
+  test("stay put when only the rules change", () => {
+    const draft = card("draft");
+    const next = { ...layout, landing: { ...layout.landing, draft: qa } };
+    const { cards, errors } = relocateCards(standardLayout, next, new Map(), [draft]);
+    expect(errors).toEqual([]);
+    expect(cards.map(({ to }) => to.name)).toEqual(["Drafts"]);
+  });
+
+  test("need a destination when their column is removed", () => {
+    const task = card("pending_approval", qa);
+    const missing = relocateCards(layout, standardLayout, new Map(), [task]);
+    expect(missing.errors.map(({ message }) => message)).toEqual([
+      "Choose where the cards in “QA” go.",
+    ]);
+    const moved = relocateCards(layout, standardLayout, new Map([[qa, ids.review]]), [task]);
+    expect(moved).toMatchObject({ errors: [], cards: [{ to: { id: ids.review } }] });
+  });
+
+  test("can't be finished or reopened by a layout change", () => {
+    const task = card("pending_approval", qa);
+    const finishing = relocateCards(layout, standardLayout, new Map([[qa, ids.done]]), [task]);
+    expect(finishing.errors).toHaveLength(1);
+    const changed = edit(qa, { arrival: { action: "finish" } }, layout);
+    expect(relocateCards(layout, changed, new Map(), [task]).errors).toHaveLength(1);
+    const reopened = edit(ids.done, { arrival: { action: "none" } }, layout);
+    expect(relocateCards(layout, reopened, new Map(), [card("done")]).errors).toHaveLength(1);
+  });
+});
+
+test("names buttons after what they do", () => {
+  const layout = presetLayout("agentReview", uuidv7);
+  const review = layout.columns.find(({ name }) => name === "Agent review")!;
+  const label = (to: string, unmerged = false) =>
+    buttonLabel(layout, { label: null, to }, unmerged);
+  expect(label(ids.queued)).toBe("Queue");
+  expect(label(ids.done)).toBe("Done");
+  expect(label(ids.done, true)).toBe("Merge");
+  expect(label(review.id)).toBe("Agent review");
+  expect(buttonLabel(layout, { label: "Ship", to: ids.done })).toBe("Ship");
+  expect(agentReviewInstructions).not.toBe("");
+});
+
+test("describes what a column does", () => {
+  const layout = presetLayout("agentReview", uuidv7);
+  const describeNamed = (name: string) =>
+    describeColumn(
+      layout,
+      layout.columns.find((item) => item.name === name)!,
+    );
+  expect(describeNamed("Working")).toBe(
+    "Cards an agent is working on go here. Moving a card here starts its agent. When the agent finishes, the card goes to “Agent review”.",
+  );
+  expect(describeNamed("Agent review")).toBe(
+    "Moving a card here runs its agent with your instructions. When the agent finishes, the card goes to “Review”. The Skip button sends a card to “Review”.",
+  );
+});

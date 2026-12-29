@@ -2,7 +2,12 @@ import type { Event } from "#schema";
 import type { ReactNode } from "react";
 
 import styles from "../App.module.css";
-import { workedFor, type ActivityStep, type TaskActivityRow } from "./activity-events";
+import {
+  workedFor,
+  type ActivityStep,
+  type TaskActivityRow,
+  messageSender,
+} from "./activity-events";
 import { CommentCards, eventComments } from "./DiffComments";
 import { Markdown } from "./Markdown";
 import { ReferenceText } from "./TaskReferences";
@@ -138,7 +143,7 @@ function ActivityEvent({
         <p title={event.kind === "agent.files" ? (event.message ?? undefined) : undefined}>
           {fromUser ? (
             <>
-              <strong>You: </strong>
+              <strong>{messageSender(event)}: </strong>
               <ReferenceText text={event.message ?? event.kind} />
             </>
           ) : (

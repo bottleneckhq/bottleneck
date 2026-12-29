@@ -11,6 +11,10 @@ export interface CardWorkspace {
   label: string | null;
   /** Null hides the branch icon. */
   merged: boolean | null;
+  /** Finishing the task merges saved changes first. */
+  unmerged?: boolean;
+  /** A merge is running, so the task can't be finished yet. */
+  merging?: boolean;
 }
 
 interface Cached {
@@ -114,7 +118,10 @@ export function useWorkspaceCards(tasks: readonly Task[], showMergeStatus: boole
           : null;
       const merged =
         showMergeStatus && cached.state.worktree ? cached.state.phase === "merged" : null;
-      if (label || merged !== null) cards.set(task.id, { label, merged });
+      if (label || merged !== null) {
+        const { unmerged } = cached.state;
+        cards.set(task.id, { label, merged, unmerged, merging: isMerging(cached.state) });
+      }
     }
     return cards;
   }, [cache, merging, showMergeStatus, tasks]);

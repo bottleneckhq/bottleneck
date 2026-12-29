@@ -1,8 +1,9 @@
 import { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
-import { uuidv7, type Task } from "#schema";
+import { BOARD_COLUMN_IDS, uuidv7, type BoardLayout, type Task } from "#schema";
 
+import { presetLayout, standardLayout } from "../../../shared/board-layout";
 import { Board } from "./Board";
 import { useResumeEstimate } from "./ResumeGauge";
 
@@ -28,6 +29,7 @@ const task: Task = {
 function render(tasks: Task[], options: Partial<ComponentProps<typeof Board>> = {}) {
   return renderToStaticMarkup(
     createElement(Board, {
+      layout: standardLayout,
       tasks,
       projects: [],
       runningTaskIds: new Set<string>(),
@@ -38,6 +40,7 @@ function render(tasks: Task[], options: Partial<ComponentProps<typeof Board>> = 
       onSelect: vi.fn(),
       onMove: vi.fn(),
       onCreate: vi.fn(),
+      onEditColumn: vi.fn(),
       ...options,
     }),
   );
@@ -173,4 +176,72 @@ test("says CLI next to the provider of a task whose latest run was in the CLI", 
   expect(render([task], { cliTaskIds: new Set([task.id]) })).toMatch(
     /aria-label="Codex".*<\/span><span[^>]*>CLI · <span[^>]*>assigned-model/,
   );
+});
+
+const columnNames = (html: string) =>
+  [...html.matchAll(/<section[^>]*aria-label="([^"]*)"/g)].map(([, name]) => name);
+
+test("the standard board shows Queued below Working only while tasks wait", () => {
+  expect(columnNames(render([]))).toEqual(["Drafts", "Working", "Needs input", "Review", "Done"]);
+  expect(columnNames(render([task]))).toEqual([
+    "Drafts",
+    "Working",
+    "Queued",
+    "Needs input",
+    "Review",
+    "Done",
+  ]);
+});
+
+test("board cards open the task without showing column actions", () => {
+  const draft = { ...task, status: "draft" } satisfies Task;
+  const review = { ...task, id: uuidv7(), title: "Ready", status: "pending_approval" } as Task;
+  const html = render([draft, review]);
+  expect(html).toContain(draft.title);
+  expect(html).toContain(review.title);
+  expect(html).not.toContain(`aria-label="Queue: ${draft.title}"`);
+  expect(html).not.toContain(`aria-label="Done: ${review.title}"`);
+});
+
+test("shows what the agent is doing when the column doesn't say it", () => {
+  const layout = presetLayout("agentReview", uuidv7);
+  const review = layout.columns.find(({ name }) => name === "Agent review")!;
+  const working = {
+    ...task,
+    status: "working",
+    placement: { columnId: review.id, status: "working" },
+  } satisfies Task;
+  const html = render([working], { layout });
+  const section = html.slice(html.indexOf('aria-label="Agent review"'));
+  expect(section.slice(0, section.indexOf("</section>"))).toContain(">Working</span>");
+  expect(html).toContain("Runs an agent when a card arrives");
+  expect(render([{ ...task, status: "working" }]).match(/>Working<\/span>/g)).toHaveLength(1);
+});
+
+test("a hidden column still counts its cards", () => {
+  const layout: BoardLayout = {
+    ...standardLayout,
+    columns: standardLayout.columns.map((item) =>
+      item.id === BOARD_COLUMN_IDS.done ? { ...item, show: "hidden" } : item,
+    ),
+  };
+  const done = { ...task, title: "Shipped", status: "done" } satisfies Task;
+  expect(columnNames(render([], { layout }))).not.toContain("Done");
+  const html = render([done], { layout });
+  expect(html).toContain('aria-label="Show Done, 1 card"');
+  expect(html).not.toContain("Shipped");
+});
+
+test("a column that never shows leaves out its cards and their count", () => {
+  const layout: BoardLayout = {
+    ...standardLayout,
+    columns: standardLayout.columns.map((item) =>
+      item.id === BOARD_COLUMN_IDS.done ? { ...item, show: "never" } : item,
+    ),
+  };
+  const done = { ...task, title: "Shipped", status: "done" } satisfies Task;
+  const html = render([done], { layout });
+  expect(columnNames(html)).toEqual(["Drafts", "Working", "Needs input", "Review"]);
+  expect(html).not.toContain("Show Done");
+  expect(html).not.toContain("Shipped");
 });

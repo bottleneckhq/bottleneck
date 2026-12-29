@@ -1,4 +1,4 @@
-import type { Task } from "#schema";
+import { BOARD_COLUMN_IDS, type Task } from "#schema";
 import type * as ReactModule from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -8,6 +8,7 @@ import { JournalPane } from "./board/JournalPane";
 import { SearchDialog } from "./board/SearchDialog";
 import type { AgentCatalog } from "./board/agent-catalog";
 import type * as CatalogModule from "./board/agent-catalog";
+import { standardLayout } from "../../shared/board-layout";
 import type * as TabsModule from "./workspace/use-workspace-tabs";
 import type { Toast } from "./toasts/use-toasts";
 
@@ -25,10 +26,9 @@ const mocks = vi.hoisted(() => ({
     journalEnabled: false,
     saveDefaults: vi.fn().mockResolvedValue(undefined),
     setError: vi.fn(),
-    updateTask: vi.fn(),
-    shouldMerge: vi.fn(),
-    mergeTask: vi.fn(),
-    confirmDone: vi.fn(),
+    layout: null as unknown,
+    problem: null,
+    moveTask: vi.fn(),
   },
   loadCatalog: vi.fn(),
   setState: vi.fn(),
@@ -106,6 +106,7 @@ class Element {
 }
 
 beforeEach(() => {
+  mocks.board.layout = standardLayout;
   vi.clearAllMocks();
   mocks.view = "board";
   mocks.modal = null;
@@ -423,23 +424,17 @@ it("opens a search result in the same task workspace as its board card", () => {
 });
 
 it("waits for each card move and reports individual failures after moving the rest", async () => {
-  mocks.board.updateTask
-    .mockRejectedValueOnce(new Error("Could not move"))
-    .mockResolvedValueOnce(card("b", "needs_input"));
-
-  const moving = moveCards()([card("a"), card("b")], "needs_input");
-  expect(mocks.board.updateTask).toHaveBeenCalledExactlyOnceWith({
-    id: "a",
-    status: "needs_input",
-    needsInputReason: null,
+  const { needsInput } = BOARD_COLUMN_IDS;
+  mocks.board.moveTask.mockRejectedValueOnce(new Error("Could not move")).mockResolvedValueOnce({
+    task: { ...card("b"), placement: { columnId: needsInput, status: "draft" } },
+    workspace: null,
   });
+
+  const moving = moveCards()([card("a"), card("b")], needsInput);
+  expect(mocks.board.moveTask).toHaveBeenCalledExactlyOnceWith(card("a"), needsInput, true);
   await moving;
 
-  expect(mocks.board.updateTask).toHaveBeenLastCalledWith({
-    id: "b",
-    status: "needs_input",
-    needsInputReason: null,
-  });
+  expect(mocks.board.moveTask).toHaveBeenLastCalledWith(card("b"), needsInput, true);
   expect(mocks.board.setError).toHaveBeenCalledWith("Task a: Could not move");
   expect(publishedToasts()).toEqual([
     expect.objectContaining({
@@ -449,33 +444,58 @@ it("waits for each card move and reports individual failures after moving the re
   ]);
 });
 
-it("checks merge and discard rules per card when moving a group to Done", async () => {
-  const [review, canceled, done] = [card("review"), card("canceled"), card("done")] as const;
-  mocks.board.shouldMerge.mockResolvedValueOnce(true).mockResolvedValue(false);
-  mocks.board.mergeTask.mockResolvedValueOnce({ phase: "ready" });
-  mocks.board.confirmDone.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
-  mocks.board.updateTask.mockResolvedValueOnce({ ...done, status: "done" });
+it("asks before one move starts several agents", async () => {
+  const confirm = vi.fn(() => false);
+  vi.stubGlobal("window", { ...window, confirm });
+  const { queued } = BOARD_COLUMN_IDS;
+  await moveCards()([card("a"), card("b")], queued);
+  expect(confirm).toHaveBeenCalledExactlyOnceWith("Start 2 agents?");
+  expect(mocks.board.moveTask).not.toHaveBeenCalled();
+  // Cards that are already running don't count.
+  mocks.board.moveTask.mockResolvedValue(null);
+  await moveCards()([card("a"), card("b", "working")], queued);
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(mocks.board.moveTask).toHaveBeenCalledTimes(2);
+});
 
-  await moveCards()([review, canceled, done], "done");
+it("reports confirmed merges and moves in a group dropped on Done", async () => {
+  const [review, canceled, done] = [
+    card("review", "pending_approval"),
+    card("canceled"),
+    card("done"),
+  ] as const;
+  mocks.board.moveTask
+    .mockImplementationOnce((task, _to, _showTitle, report) => {
+      report({ task, action: "merge started" });
+      return Promise.resolve({ task, workspace: { phase: "ready" } });
+    })
+    .mockResolvedValueOnce(null)
+    .mockResolvedValueOnce({ task: { ...done, status: "done" }, workspace: null });
 
-  expect(mocks.board.mergeTask).toHaveBeenCalledExactlyOnceWith(review, expect.any(Function));
-  expect(mocks.board.confirmDone.mock.calls).toEqual([
-    [canceled, true],
-    [done, true],
+  await moveCards()([review, canceled, done], BOARD_COLUMN_IDS.done);
+
+  for (const [index, task] of [review, canceled, done].entries())
+    expect(mocks.board.moveTask).toHaveBeenNthCalledWith(
+      index + 1,
+      task,
+      BOARD_COLUMN_IDS.done,
+      true,
+      expect.any(Function),
+    );
+  expect(publishedToasts()).toEqual([
+    expect.objectContaining({ message: "1 merge started · 1 task moved to Done" }),
   ]);
-  expect(mocks.board.updateTask).toHaveBeenCalledExactlyOnceWith({
-    id: done.id,
-    status: "done",
-    needsInputReason: null,
-  });
 });
 
 it("reports the returned status for a Working drop", async () => {
   const task = card("abc");
   mocks.board.tasks = [task];
-  mocks.board.updateTask.mockResolvedValueOnce({ ...task, title: "Saved title", status: "queued" });
+  mocks.board.moveTask.mockResolvedValueOnce({
+    task: { ...task, title: "Saved title", status: "queued" },
+    workspace: null,
+  });
 
-  await moveCards()([task], "working");
+  await moveCards()([task], BOARD_COLUMN_IDS.working);
 
   expect(publishedToasts()).toEqual([
     expect.objectContaining({
@@ -486,13 +506,14 @@ it("reports the returned status for a Working drop", async () => {
 });
 
 it("publishes one summary for confirmed batch outcomes", async () => {
+  vi.stubGlobal("window", { ...window, confirm: vi.fn(() => true) });
   const [first, second, third] = [card("a"), card("b"), card("c")] as const;
-  mocks.board.updateTask
-    .mockResolvedValueOnce({ ...first, status: "queued" })
-    .mockResolvedValueOnce({ ...second, status: "queued" })
-    .mockResolvedValueOnce({ ...third, status: "working" });
+  mocks.board.moveTask
+    .mockResolvedValueOnce({ task: { ...first, status: "queued" }, workspace: null })
+    .mockResolvedValueOnce({ task: { ...second, status: "queued" }, workspace: null })
+    .mockResolvedValueOnce({ task: { ...third, status: "working" }, workspace: null });
 
-  await moveCards()([first, second, third], "working");
+  await moveCards()([first, second, third], BOARD_COLUMN_IDS.working);
 
   expect(publishedToasts()).toEqual([
     expect.objectContaining({ message: "2 tasks queued · 1 task moved to Working" }),

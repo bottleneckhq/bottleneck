@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { taskPlacementSchema } from "./board.js";
 import {
   agentProviderSchema,
   runExitReasonSchema,
@@ -41,6 +42,8 @@ export const taskSchema = syncableObject({
   projectId: uuidV7Schema,
   /** The epic this task belongs to. */
   epicId: z.exactOptional(uuidV7Schema),
+  /** The board column it was put in. Absent, it is in the layout's column for its status. */
+  placement: z.exactOptional(taskPlacementSchema),
   /**
    * Present on the conversation with Bottleneck's own agent. It runs and takes replies like a
    * task, but `tasks.list` leaves it out, so it never appears on the board.

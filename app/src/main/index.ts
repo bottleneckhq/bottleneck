@@ -18,6 +18,7 @@ import { createEventsRepository } from "./repositories/events.js";
 import { createProjectsService } from "./services/projects.js";
 import { createSettingsService } from "./services/settings.js";
 import { createTasksService } from "./services/tasks.js";
+import { createBoardService } from "./services/board.js";
 import { createTaskRepliesService } from "./services/task-replies.js";
 import { createAttachmentsService } from "./services/attachments.js";
 import { prepareImage } from "./attachment-images.js";
@@ -160,6 +161,8 @@ async function start(): Promise<void> {
   } catch (error) {
     console.error("Could not replace saved Claude aliases with exact versions", error);
   }
+  const replies = createTaskRepliesService(db, deviceId, tasks, Date.now, attachments);
+  const board = createBoardService(db, deviceId, settings, tasks, replies);
   const execution = createExecutionStore(
     db,
     deviceId,
@@ -168,6 +171,7 @@ async function start(): Promise<void> {
     Date.now,
     attachments,
     botFolder,
+    board.agentFinished,
   );
   const notifyTask = createTaskNotifier({
     isSupported: () => Notification.isSupported(),
@@ -191,7 +195,6 @@ async function start(): Promise<void> {
       reason: "permission",
     });
   });
-  const replies = createTaskRepliesService(db, deviceId, tasks, Date.now, attachments);
   const workspaces = createWorkspaces({
     db,
     deviceId,
@@ -246,6 +249,7 @@ async function start(): Promise<void> {
     replies,
     attachments,
     workspaces,
+    board,
     epics: createEpicsService(db, deviceId, tasks),
     conversations: createConversationsService(db, tasks, replies),
     usageReports,

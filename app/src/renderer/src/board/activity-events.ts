@@ -1,5 +1,11 @@
 import type { Event, Run } from "#schema";
 
+/** Who sent a message: the user, or a board column with instructions for the agent. */
+export function messageSender(event: Event | undefined): string {
+  const column = event?.data["boardColumn"];
+  return typeof column === "string" ? column : "You";
+}
+
 export function visibleActivityEvents(events: readonly Event[]): Event[] {
   const finalMessages = new Map<string, string>();
   for (const event of events) {
@@ -43,6 +49,7 @@ const hiddenTaskActivityKinds = new Set([
   "task.created",
   "task.updated",
   "task.status_changed",
+  "task.moved",
   "run.started",
   "run.session",
   "permission.selected",

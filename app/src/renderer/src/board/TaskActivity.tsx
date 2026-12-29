@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 
 import { api } from "../api";
 import styles from "../App.module.css";
-import { taskActivityRows } from "./activity-events";
+import { taskActivityRows, messageSender } from "./activity-events";
 import { AttachmentList, type ImagePreview } from "./Attachments";
 import { commentCount, eventComments } from "./DiffComments";
 import { openTaskFileLink, type TaskFilePreview } from "./links";
@@ -286,7 +286,7 @@ export function TaskActivity({
             )}
           </div>
           <div className={styles.feedUser}>
-            <strong>You:</strong>
+            <strong>{messageSender(latestReply)}:</strong>
             <p>
               <ReferenceText text={latestPrompt} />
             </p>

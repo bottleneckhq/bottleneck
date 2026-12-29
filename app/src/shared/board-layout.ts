@@ -1,0 +1,552 @@
+import {
+  BOARD_COLUMN_IDS,
+  boardLayoutSchema,
+  type BoardColumn,
+  type BoardLayout,
+  type Task,
+  type TaskStatus,
+} from "#schema";
+
+/** App settings. Only the board service writes them, so an unchecked layout is never saved. */
+export const boardLayoutKey = "board.layout";
+export const previousBoardLayoutKey = "board.previousLayout";
+
+const column = (
+  fields: Pick<BoardColumn, "id" | "name" | "tone"> & Partial<BoardColumn>,
+): BoardColumn => ({
+  show: "always",
+  stacked: false,
+  arrival: { action: "none" },
+  whenFinished: null,
+  buttons: [],
+  ...fields,
+});
+
+const run = (instructions = ""): BoardColumn["arrival"] => ({ action: "run", instructions });
+
+const ids = BOARD_COLUMN_IDS;
+
+/** The board before it is customized. */
+export const standardLayout: BoardLayout = {
+  columns: [
+    column({
+      id: ids.drafts,
+      name: "Drafts",
+      tone: "draft",
+      arrival: { action: "stop" },
+      buttons: [{ label: null, to: ids.queued }],
+    }),
+    column({ id: ids.working, name: "Working", tone: "working", arrival: run() }),
+    column({
+      id: ids.queued,
+      name: "Queued",
+      tone: "queued",
+      show: "withCards",
+      stacked: true,
+      arrival: run(),
+    }),
+    column({
+      id: ids.needsInput,
+      name: "Needs input",
+      tone: "needs_input",
+      buttons: [{ label: "Retry", to: ids.queued }],
+    }),
+    column({
+      id: ids.review,
+      name: "Review",
+      tone: "pending_approval",
+      buttons: [{ label: null, to: ids.done }],
+    }),
+    column({ id: ids.done, name: "Done", tone: "done", arrival: { action: "finish" } }),
+  ],
+  landing: {
+    draft: ids.drafts,
+    queued: ids.queued,
+    working: ids.working,
+    needs_input: ids.needsInput,
+    pending_approval: ids.review,
+    done: ids.done,
+  },
+};
+
+/** Falls back to the standard board, saying why, when the saved layout can't be used. */
+export function readLayout(value: unknown): { layout: BoardLayout; problem: string | null } {
+  if (value === undefined || value === null) return { layout: standardLayout, problem: null };
+  const parsed = boardLayoutSchema.safeParse(value);
+  const known = parsed.success ? new Set(parsed.data.columns.map(({ id }) => id)) : null;
+  if (
+    !parsed.success ||
+    known?.size !== parsed.data.columns.length ||
+    Object.values(parsed.data.landing).some((id) => !known.has(id))
+  )
+    return {
+      layout: standardLayout,
+      problem:
+        "Your saved board columns can't be read, so the standard board is shown. Edit the board to replace them.",
+    };
+  return { layout: parsed.data, problem: null };
+}
+
+export const findColumn = (layout: BoardLayout, id: string | null) =>
+  layout.columns.find((item) => item.id === id);
+
+/** The column a card is in. */
+export function resolveColumn(
+  layout: BoardLayout,
+  task: Pick<Task, "status" | "placement">,
+): BoardColumn {
+  const placed =
+    task.placement?.status === task.status
+      ? findColumn(layout, task.placement.columnId)
+      : undefined;
+  return placed ?? findColumn(layout, layout.landing[task.status]) ?? layout.columns[0]!;
+}
+
+/** Records a card's column, or nothing when it is where its status already puts it. */
+export function placeTask<T extends Task>(layout: BoardLayout, task: T, columnId: string): T {
+  const next = { ...task };
+  if (layout.landing[task.status] === columnId) delete next.placement;
+  else next.placement = { columnId, status: task.status };
+  return next;
+}
+
+/**
+ * Whether a card stays here while the agent this column started works on it. The columns the board
+ * uses for queued and working cards pass it along instead.
+ */
+export const keepsRunningCards = (layout: BoardLayout, item: BoardColumn) =>
+  item.arrival.action === "run" &&
+  item.id !== layout.landing.queued &&
+  item.id !== layout.landing.working;
+
+const finishedColumnId = (layout: BoardLayout, item: BoardColumn) =>
+  item.whenFinished ?? layout.landing.pending_approval;
+
+/** Where a card in `from` goes when its task's status changes. */
+export function landingColumnId(layout: BoardLayout, from: BoardColumn, status: TaskStatus) {
+  if (status === "pending_approval") return finishedColumnId(layout, from);
+  if (
+    (status === "queued" || status === "working" || status === "needs_input") &&
+    keepsRunningCards(layout, from)
+  )
+    return from.id;
+  return layout.landing[status];
+}
+
+/** What a button says: its own label, or one that names what its column does. */
+export function buttonLabel(
+  layout: BoardLayout,
+  button: BoardColumn["buttons"][number],
+  unmerged = false,
+): string {
+  if (button.label) return button.label;
+  const target = findColumn(layout, button.to);
+  if (!target) return "Move";
+  if (target.arrival.action === "finish") return unmerged ? "Merge" : "Done";
+  if (target.arrival.action === "run" && !keepsRunningCards(layout, target)) return "Queue";
+  return target.name;
+}
+
+/** Columns that share one place on the board, top to bottom. */
+export function columnStacks(columns: readonly BoardColumn[]): BoardColumn[][] {
+  const stacks: BoardColumn[][] = [];
+  for (const item of columns) {
+    const last = stacks.at(-1);
+    if (item.stacked && last) last.push(item);
+    else stacks.push([item]);
+  }
+  return stacks;
+}
+
+export interface LayoutIssue {
+  message: string;
+  /** The column to fix; null for the board's own settings. */
+  columnId: string | null;
+}
+
+export interface LayoutCheck {
+  /** Problems that would strand cards or run agents in a loop. They block saving. */
+  errors: LayoutIssue[];
+  /** Unusual choices that still work. */
+  warnings: LayoutIssue[];
+}
+
+export const landingLabels: Record<TaskStatus, string> = {
+  draft: "New and stopped cards",
+  queued: "Cards waiting for an agent",
+  working: "Cards an agent is working on",
+  needs_input: "Cards that need your input",
+  pending_approval: "Cards whose agent finished",
+  done: "Done cards",
+};
+const landingStatuses = Object.keys(landingLabels) as TaskStatus[];
+
+/** Every column a card can reach from `item` in one step, by a button or by itself. */
+function nextColumnIds(layout: BoardLayout, item: BoardColumn): string[] {
+  const { landing } = layout;
+  const next = item.buttons.map(({ to }) => to);
+  const keeps = keepsRunningCards(layout, item);
+  if (item.arrival.action === "run" && !keeps) next.push(landing.queued);
+  if (item.id === landing.queued) next.push(landing.working);
+  if (keeps || item.id === landing.working) next.push(finishedColumnId(layout, item));
+  // A reply or retry queues the task again.
+  if (item.id === landing.needs_input && !keeps) next.push(landing.queued);
+  return next;
+}
+
+/** Follows cards that move without the user, and returns the first loop as column names. */
+function automaticLoop(layout: BoardLayout): BoardColumn[] | null {
+  const working = findColumn(layout, layout.landing.working);
+  if (!working) return null;
+  for (const start of layout.columns) {
+    if (start.arrival.action !== "run") continue;
+    const path: BoardColumn[] = [];
+    let current: BoardColumn | undefined = start;
+    while (current?.arrival.action === "run") {
+      const repeat = path.indexOf(current);
+      if (repeat >= 0) return [...path.slice(repeat), current];
+      path.push(current);
+      const home: BoardColumn = keepsRunningCards(layout, current) ? current : working;
+      const nextId = finishedColumnId(layout, home);
+      // A card that is already there hasn't arrived, so nothing starts.
+      if (nextId === home.id) break;
+      current = findColumn(layout, nextId);
+    }
+  }
+  return null;
+}
+
+const list = (names: string[]) => new Intl.ListFormat("en").format(names);
+const quote = (name: string) => `“${name}”`;
+
+export function checkLayout(layout: BoardLayout): LayoutCheck {
+  const errors: LayoutIssue[] = [];
+  const warnings: LayoutIssue[] = [];
+  const { columns, landing } = layout;
+  const fail = (columnId: string | null, message: string) => errors.push({ columnId, message });
+  const warn = (columnId: string | null, message: string) => warnings.push({ columnId, message });
+  const isFinish = (id: string | null) => findColumn(layout, id)?.arrival.action === "finish";
+
+  const parsed = boardLayoutSchema.safeParse(layout);
+  const names = new Set<string>();
+  const seen = new Set<string>();
+  for (const item of columns) {
+    const name = item.name.trim();
+    if (!name) fail(item.id, "Name this column.");
+    else if (names.has(name.toLocaleLowerCase()))
+      fail(item.id, `Two columns are named ${quote(name)}. Rename one.`);
+    names.add(name.toLocaleLowerCase());
+    if (seen.has(item.id)) fail(item.id, "Two columns have the same ID.");
+    seen.add(item.id);
+  }
+
+  let dangling = false;
+  for (const status of landingStatuses)
+    if (!findColumn(layout, landing[status])) {
+      dangling = true;
+      fail(null, `Choose a column for: ${landingLabels[status].toLocaleLowerCase()}.`);
+    }
+  for (const item of columns) {
+    if (
+      (item.whenFinished && !findColumn(layout, item.whenFinished)) ||
+      item.buttons.some(({ to }) => !findColumn(layout, to))
+    ) {
+      dangling = true;
+      fail(item.id, `${quote(item.name)} sends cards to a column that isn't on the board.`);
+    }
+    if (item.buttons.some(({ to }) => to === item.id))
+      fail(item.id, `A button in ${quote(item.name)} goes to its own column.`);
+  }
+  if (!columns.some(({ arrival }) => arrival.action === "run"))
+    fail(null, "No column runs an agent. Set one to “Run agent” when a card arrives.");
+  if (!columns.some(({ arrival }) => arrival.action === "finish"))
+    fail(null, "No column finishes tasks. Set one to “Finish” when a card arrives.");
+
+  // The remaining rules follow cards between columns, so every column must exist first.
+  if (!dangling) {
+    if (!isFinish(landing.done)) fail(null, "Done cards must go to a column that finishes tasks.");
+    for (const status of landingStatuses)
+      if (status !== "done" && isFinish(landing[status]))
+        fail(
+          null,
+          `${landingLabels[status]} can't go to ${quote(findColumn(layout, landing[status])!.name)}. Only you can finish a task.`,
+        );
+    for (const item of columns) {
+      if (isFinish(item.whenFinished))
+        fail(
+          item.id,
+          `${quote(item.name)} can't finish tasks by itself. Send finished cards somewhere you can check them.`,
+        );
+      if (item.arrival.action === "finish") continue;
+      // Cards that can never get to a column that finishes them are stuck.
+      const reached = new Set([item.id]);
+      for (const id of reached)
+        for (const next of nextColumnIds(layout, findColumn(layout, id)!)) reached.add(next);
+      if (![...reached].some(isFinish))
+        fail(
+          item.id,
+          reached.size === 1
+            ? `Cards in ${quote(item.name)} are stuck. Add a button that moves them on.`
+            : `Cards in ${quote(item.name)} can never be finished. Add a button that leads to a column that finishes tasks.`,
+        );
+    }
+
+    const loop = automaticLoop(layout);
+    if (loop)
+      fail(
+        loop[0]!.id,
+        `Agents would run forever: ${loop.map(({ name }) => name).join(" → ")}. Send finished cards to a column that waits for you.`,
+      );
+
+    const automatic = new Set(
+      columns
+        .filter((item) => item.id === landing.working || keepsRunningCards(layout, item))
+        .filter((item) => finishedColumnId(layout, item) !== item.id)
+        .map((item) => finishedColumnId(layout, item)),
+    );
+    for (const item of columns)
+      if (
+        automatic.has(item.id) &&
+        item.arrival.action === "run" &&
+        !item.arrival.instructions.trim()
+      )
+        fail(
+          item.id,
+          `${quote(item.name)} runs an agent on work another agent finished. Tell it what to do.`,
+        );
+
+    // Order is the user's choice, so these only warn.
+    const position = new Map(
+      columnStacks(columns).flatMap((stack, index) => stack.map(({ id }) => [id, index] as const)),
+    );
+    const before = (a: string, b: string) => position.get(a)! < position.get(b)!;
+    for (const item of columns) {
+      // Answering a question sends a card back to work, so it is meant to go left.
+      if (item.id === landing.needs_input) continue;
+      const main = item.buttons[0];
+      if (main && before(main.to, item.id))
+        warn(
+          item.id,
+          `The main button in ${quote(item.name)} moves cards left, to ${quote(findColumn(layout, main.to)!.name)}.`,
+        );
+      if (item.id === landing.working || keepsRunningCards(layout, item)) {
+        const finished = finishedColumnId(layout, item);
+        if (before(finished, item.id))
+          warn(
+            item.id,
+            `Cards finished in ${quote(item.name)} move left, to ${quote(findColumn(layout, finished)!.name)}.`,
+          );
+      }
+    }
+    if (position.get(landing.draft) !== 0)
+      warn(landing.draft, "New cards don't start in the first column.");
+    if (position.get(landing.done) !== columnStacks(columns).length - 1)
+      warn(landing.done, `${quote(findColumn(layout, landing.done)!.name)} isn't the last column.`);
+    for (const id of new Set([landing.needs_input, landing.pending_approval])) {
+      const target = findColumn(layout, id)!;
+      if (target.show === "hidden" || target.show === "never")
+        warn(
+          target.id,
+          `${quote(target.name)} is hidden, so it is easy to miss cards that are waiting for you.`,
+        );
+    }
+  }
+  // Anything the rules above don't name, such as a label that is too long.
+  if (!parsed.success && errors.length === 0) {
+    const issue = parsed.error.issues[0]!;
+    const index = issue.path[0] === "columns" ? Number(issue.path[1]) : NaN;
+    const item = columns[index];
+    fail(item?.id ?? null, `${item ? `${quote(item.name)}: ` : ""}${issue.message}`);
+  }
+  return { errors, warnings };
+}
+
+/** Orders columns the way cards move through them. Columns stacked together stay together. */
+export function arrangeByWorkflow(layout: BoardLayout): BoardLayout {
+  const { landing } = layout;
+  const stacks = columnStacks(layout.columns);
+  const stackOf = (id: string) => stacks.find((stack) => stack.some((item) => item.id === id));
+  const following = (stack: BoardColumn[]) =>
+    stack
+      .flatMap((item) => {
+        const next: (string | undefined)[] = [];
+        const isWaiting = item.id === landing.needs_input;
+        if (!isWaiting) next.push(item.buttons[0]?.to);
+        if (item.id === landing.queued) next.push(landing.working);
+        if (item.id === landing.working) next.push(landing.needs_input);
+        if (item.id === landing.working || keepsRunningCards(layout, item))
+          next.push(finishedColumnId(layout, item));
+        if (isWaiting) next.push(finishedColumnId(layout, findColumn(layout, landing.working)!));
+        return next;
+      })
+      .flatMap((id) => (id && stackOf(id)) || []);
+  // Reversing the order in which a depth-first walk leaves each stack puts it before what follows.
+  const visited = new Set<BoardColumn[]>();
+  const left: BoardColumn[][] = [];
+  const nextStacks = (stack: BoardColumn[]) => {
+    const targets = new Set(following(stack).map(({ id }) => stackOf(id)!));
+    // Later branches come out first, so visit them in the opposite of the current order.
+    return stacks.filter((item) => targets.has(item)).reverse();
+  };
+  const visit = (stack: BoardColumn[]) => {
+    if (visited.has(stack)) return;
+    visited.add(stack);
+    nextStacks(stack).forEach(visit);
+    left.push(stack);
+  };
+  // New cards start on the left and done cards end on the right, whatever the buttons say.
+  const first = stackOf(landing.draft);
+  const last = stackOf(landing.done);
+  for (const end of [first, last]) if (end) visited.add(end);
+  for (const stack of [...stacks].reverse()) visit(stack);
+  const ordered = [...new Set([first, ...left.reverse(), last])].filter(
+    (stack) => stack !== undefined,
+  );
+  return {
+    ...layout,
+    columns: ordered.flatMap((stack) =>
+      stack.map((item, index) =>
+        index === 0 && item.stacked ? { ...item, stacked: false } : item,
+      ),
+    ),
+  };
+}
+
+/** What each column does, in plain words. */
+export function describeColumn(layout: BoardLayout, item: BoardColumn): string {
+  const { landing } = layout;
+  const name = (id: string) => quote(findColumn(layout, id)?.name ?? "a missing column");
+  const parts: string[] = [];
+  const lands = landingStatuses.filter((status) => landing[status] === item.id);
+  if (lands.length > 0) {
+    const labels = lands.map((status, index) =>
+      index === 0 ? landingLabels[status] : landingLabels[status].toLocaleLowerCase(),
+    );
+    parts.push(`${list(labels)} go here.`);
+  }
+  if (item.arrival.action === "run")
+    parts.push(
+      item.arrival.instructions.trim()
+        ? "Moving a card here runs its agent with your instructions."
+        : "Moving a card here starts its agent.",
+    );
+  if (item.arrival.action === "finish")
+    parts.push(
+      "Moving a card here merges its work, or marks it done if there is nothing to merge.",
+    );
+  if (item.arrival.action === "stop") parts.push("Moving a card here stops its agent.");
+  if (keepsRunningCards(layout, item) || item.id === landing.working) {
+    const finished = finishedColumnId(layout, item);
+    parts.push(
+      finished === item.id
+        ? "The card stays here when the agent finishes."
+        : `When the agent finishes, the card goes to ${name(finished)}.`,
+    );
+  }
+  for (const button of item.buttons)
+    parts.push(`The ${buttonLabel(layout, button)} button sends a card to ${name(button.to)}.`);
+  return parts.join(" ") || "Cards stay here until you move them.";
+}
+
+/**
+ * The column each card is in after `next` replaces `current`. Cards never move because rules
+ * changed, only because their column was removed, and then to the column in `moves`.
+ */
+export function relocateCards<T extends Pick<Task, "id" | "status" | "placement">>(
+  current: BoardLayout,
+  next: BoardLayout,
+  moves: ReadonlyMap<string, string>,
+  tasks: readonly T[],
+): { cards: { task: T; from: BoardColumn; to: BoardColumn }[]; errors: LayoutIssue[] } {
+  const errors = new Map<string, LayoutIssue>();
+  const cards = tasks.flatMap((task) => {
+    const from = resolveColumn(current, task);
+    const kept = findColumn(next, from.id);
+    const to = kept ?? findColumn(next, moves.get(from.id) ?? null);
+    if (!to) {
+      errors.set(from.id, {
+        columnId: null,
+        message: `Choose where the cards in ${quote(from.name)} go.`,
+      });
+      return [];
+    }
+    // A finished task belongs in a column that finishes tasks, and no other task does.
+    const matches = (item: BoardColumn) =>
+      (task.status === "done") === (item.arrival.action === "finish");
+    if (!matches(to) && (!kept || matches(from)))
+      errors.set(`${from.id}:${to.id}`, {
+        columnId: kept ? to.id : null,
+        message:
+          task.status === "done"
+            ? `${quote(from.name)} has done cards, which need a column that finishes tasks.`
+            : `${quote(from.name)} has unfinished cards, which can't be in a column that finishes tasks.`,
+      });
+    return [{ task, from, to }];
+  });
+  return { cards, errors: [...errors.values()] };
+}
+
+export interface LayoutPreset {
+  id: "standard" | "backlog" | "agentReview";
+  name: string;
+  description: string;
+}
+
+export const layoutPresets: readonly LayoutPreset[] = [
+  { id: "standard", name: "Standard", description: "The board Bottleneck starts with." },
+  {
+    id: "backlog",
+    name: "With backlog",
+    description: "Keep ideas in Backlog, and queue the ones in Ready.",
+  },
+  {
+    id: "agentReview",
+    name: "Agent review before yours",
+    description: "Each agent checks its own work once before you see it.",
+  },
+];
+
+export const agentReviewInstructions =
+  "Review the changes you made for this task. Look for bugs, missing cases, and anything the task asked for that isn't done. Fix what you find, run the relevant checks, and summarize what you changed.";
+
+export function presetLayout(preset: LayoutPreset["id"], newId: () => string): BoardLayout {
+  const { columns, landing } = standardLayout;
+  if (preset === "backlog") {
+    const backlog = newId();
+    return {
+      columns: [
+        column({
+          id: backlog,
+          name: "Backlog",
+          tone: "queued",
+          arrival: { action: "stop" },
+          buttons: [{ label: null, to: ids.drafts }],
+        }),
+        ...columns.map((item) => (item.id === ids.drafts ? { ...item, name: "Ready" } : item)),
+      ],
+      landing: { ...landing, draft: backlog },
+    };
+  }
+  if (preset === "agentReview") {
+    const review = newId();
+    return {
+      columns: columns.flatMap((item) => {
+        if (item.id === ids.working) return [{ ...item, whenFinished: review }];
+        if (item.id !== ids.review) return [item];
+        return [
+          column({
+            id: review,
+            name: "Agent review",
+            tone: "working",
+            arrival: run(agentReviewInstructions),
+            whenFinished: ids.review,
+            buttons: [{ label: "Skip", to: ids.review }],
+          }),
+          item,
+        ];
+      }),
+      landing,
+    };
+  }
+  return standardLayout;
+}

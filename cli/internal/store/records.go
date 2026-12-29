@@ -303,7 +303,9 @@ func (c *Conn) setStatus(t *Task, status, reason string, assigned bool) error {
 		return nil
 	}
 	at := max(now(), t.UpdatedAt+1)
-	if _, err := c.q.Exec("UPDATE tasks SET status = ?, needs_input_reason = NULLIF(?, ''), updated_at = ? WHERE id = ?",
+	// The desktop app's board column was chosen for the old status, so its board places the card again.
+	if _, err := c.q.Exec(`UPDATE tasks SET status = ?1, needs_input_reason = NULLIF(?2, ''), updated_at = ?3,
+		extra = CASE WHEN status = ?1 THEN extra ELSE json_remove(extra, '$.placement') END WHERE id = ?4`,
 		status, reason, at, t.ID); err != nil {
 		return err
 	}

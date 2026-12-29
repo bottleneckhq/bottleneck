@@ -7,12 +7,14 @@ import {
 } from "./agents/catalog.js";
 import { API_VERSION, type DiffComment, type DiffComparison } from "#api";
 
+import { boardLayoutKey, previousBoardLayoutKey } from "../shared/board-layout.js";
 import type { MergeAnswer } from "../shared/ipc.js";
 import { ApiError, type Handlers } from "./ipc/router.js";
 import type { EventsRepository } from "./repositories/events.js";
 import type { ProjectsService } from "./services/projects.js";
 import type { SettingsService } from "./services/settings.js";
 import type { ConversationsService } from "./services/conversations.js";
+import type { BoardService } from "./services/board.js";
 import type { EpicsService } from "./services/epics.js";
 import type { TasksService } from "./services/tasks.js";
 import type { RunsRepository } from "./repositories/runs.js";
@@ -36,6 +38,7 @@ export interface HandlerDeps {
   permissions?: ExecutionPermissions;
   attachments?: AttachmentsService;
   workspaces?: Workspaces;
+  board?: BoardService;
   epics?: EpicsService;
   conversations?: ConversationsService;
   usageReports?: UsageReports;
@@ -56,6 +59,7 @@ export function createHandlers({
   permissions,
   attachments,
   workspaces,
+  board,
   epics,
   conversations,
   usageReports,
@@ -67,7 +71,30 @@ export function createHandlers({
     if (!found) throw new ApiError("not_found", `Project ${id} not found`);
     return found;
   }
+  const requestMerge = (id: string) =>
+    workspaces!.requestMerge(id, confirmMerge ?? (() => Promise.resolve(null)));
   return {
+    ...(board
+      ? {
+          "board.get": board.get,
+          "board.save": (input: Parameters<BoardService["save"]>[0]) => board.save(input),
+          "tasks.move": async (input: Parameters<BoardService["move"]>[0]) => {
+            try {
+              const workspace = await board.move(input, {
+                permissions,
+                workspaces: workspaces && {
+                  state: workspaces.state,
+                  discard: workspaces.discard,
+                  merge: requestMerge,
+                },
+              });
+              return { task: tasks.get(input.id), workspace };
+            } finally {
+              onTasksChanged?.();
+            }
+          },
+        }
+      : {}),
     ...(epics
       ? {
           "epics.list": epics.list,
@@ -159,8 +186,7 @@ export function createHandlers({
               onTasksChanged?.();
             }
           },
-          "tasks.merge": ({ id }: { id: string }) =>
-            workspaces.requestMerge(id, confirmMerge ?? (() => Promise.resolve(null))),
+          "tasks.merge": ({ id }: { id: string }) => requestMerge(id),
           "tasks.resolveCheck": ({ id, action }: { id: string; action: "fix" | "dismiss" }) =>
             workspaces.resolveCheck(id, action),
         }
@@ -278,6 +304,10 @@ export function createHandlers({
       return { events: events.list(input) };
     },
     "settings.get": (input) => ({ setting: settings.get(input) }),
-    "settings.update": (input) => ({ setting: settings.update(input) }),
+    "settings.update": (input) => {
+      if (input.key === boardLayoutKey || input.key === previousBoardLayoutKey)
+        throw new ApiError("invalid_input", "Use board.save to change the board's columns.");
+      return { setting: settings.update(input) };
+    },
   };
 }
