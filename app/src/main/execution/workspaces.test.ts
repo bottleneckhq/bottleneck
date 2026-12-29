@@ -2544,3 +2544,53 @@ test("a folder outside Git can't give an epic a branch", async () => {
   const epic = f.epic(f.projectId);
   await expect(f.workspaces.setEpicBranch(epic.id, "epic/x")).rejects.toThrow(/not a Git repo/);
 });
+
+test("a new epic branch starts from each directory's default branch, not its checkout", async () => {
+  const f = setup();
+  const api = addDirectory(f, "api", "trunk");
+  // One default is named by the remote; the other is only the conventional name.
+  git(api, "update-ref", "refs/remotes/origin/trunk", "trunk");
+  git(api, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk");
+  git(f.repo, "branch", "main");
+  for (const folder of [f.repo, api]) {
+    git(folder, "switch", "--quiet", "-c", "feature");
+    git(folder, "commit", "--quiet", "--allow-empty", "-m", "Unrelated");
+  }
+  const epic = f.epic(f.projectId);
+  await f.workspaces.setEpicBranch(epic.id, "epic/checkout");
+  for (const folder of [f.repo, api]) {
+    expect(log(folder, "epic/checkout")).toEqual(["Initial"]);
+    expect(git(folder, "branch", "--show-current")).toBe("feature");
+  }
+
+  // A task that finds it deleted creates it from the same place.
+  for (const folder of [f.repo, api]) git(folder, "branch", "-D", "epic/checkout");
+  const task = f.queueIn(epic);
+  await f.session(1);
+  for (const folder of [f.repo, api]) expect(log(folder, "epic/checkout")).toEqual(["Initial"]);
+  await f.finish(task);
+});
+
+test("a new epic branch starts from the default branch in the project's settings", async () => {
+  const f = setup();
+  git(f.repo, "branch", "main");
+  git(f.repo, "switch", "--quiet", "-c", "next");
+  git(f.repo, "commit", "--quiet", "--allow-empty", "-m", "Next");
+  // Only the remote still has it.
+  git(f.repo, "update-ref", "refs/remotes/origin/next", "next");
+  git(f.repo, "switch", "--quiet", "develop");
+  git(f.repo, "branch", "-D", "next");
+  const setDefault = (name: string) =>
+    f.db.prepare("UPDATE projects SET default_branch = ? WHERE id = ?").run(name, f.projectId);
+  const epic = f.epic(f.projectId);
+
+  setDefault("gone");
+  await expect(f.workspaces.setEpicBranch(epic.id, "epic/x")).rejects.toThrow(
+    /repo has no branch named gone.*My Repo/,
+  );
+  expect(git(f.repo, "branch", "--list", "epic/*")).toBe("");
+
+  setDefault("next");
+  await f.workspaces.setEpicBranch(epic.id, "epic/x");
+  expect(log(f.repo, "epic/x")).toEqual(["Next", "Initial"]);
+});

@@ -46,6 +46,7 @@ import {
   commitAll,
   copyIgnored,
   createTargetBranch,
+  defaultBranchCommit,
   editsInTheWay,
   ensureBranch,
   hasChanges,
@@ -60,6 +61,7 @@ import {
   mergeTarget,
   mergeTips,
   moveChanges,
+  namedBranchCommit,
   openConflicts,
   previewConflicts,
   previewEdits,
@@ -662,7 +664,7 @@ export function createWorkspaces({
     const selected = nextTarget(task, source === null ? undefined : basename(source));
     const shared = selected ? null : epicBranch(task);
     // It can be missing here: the directory was added since, or the branch was deleted in Git.
-    if (shared) await ensureBranch(folder, shared, baseCommit);
+    if (shared) await ensureEpicBranch(folder, shared);
     const targetBranch = selected ?? shared ?? merged?.artifact.baseBranch;
     const target = targetBranch && (await branchCommit(folder, targetBranch));
     if (selected && !target) throw new Error(`There is no local branch named ${selected}.`);
@@ -2030,8 +2032,7 @@ export function createWorkspaces({
           "invalid_input",
           `${basename(folder)} already has a branch named ${branch}. Choose another name.`,
         );
-      const commit =
-        current || exists ? null : (await readCheckout(folder, basename(folder))).commit;
+      const commit = current || exists ? null : await epicBase(folder);
       steps.push({ folder, exists, commit });
     }
     const undo: (() => Promise<void>)[] = [];
@@ -2056,6 +2057,35 @@ export function createWorkspaces({
       for (const revert of undo.reverse()) await revert().catch(report);
       throw error;
     }
+  }
+
+  /**
+   * Where a new epic branch starts: the directory's default branch, not what it has checked out.
+   * A project's setting names its own folder's, even where that folder is an extra directory.
+   */
+  async function epicBase(folder: string): Promise<string> {
+    const project = projects
+      .list()
+      .find(
+        ({ id, defaultBranch }) =>
+          defaultBranch !== null && projects.getLocal(id, deviceId)?.repoPath === folder,
+      );
+    if (project?.defaultBranch) {
+      const commit = await namedBranchCommit(folder, project.defaultBranch);
+      if (commit) return commit;
+      throw new ApiError(
+        "invalid_input",
+        `${basename(folder)} has no branch named ${project.defaultBranch}, which is the default branch in ${project.name}’s settings. Correct it there, then try again.`,
+      );
+    }
+    // Without a recognizable default, the checked-out branch is all there is to go by.
+    return (
+      (await defaultBranchCommit(folder)) ?? (await readCheckout(folder, basename(folder))).commit
+    );
+  }
+  async function ensureEpicBranch(folder: string, branch: string): Promise<void> {
+    if (!(await branchCommit(folder, branch)))
+      await ensureBranch(folder, branch, await epicBase(folder));
   }
 
   async function projectRepositories(projectId: string): Promise<Map<string, string>> {
@@ -2169,8 +2199,7 @@ export function createWorkspaces({
       try {
         const folder = originalFolder(workspace);
         // Its repository can lack the branch, as when a worktree is made.
-        if (!(await branchCommit(folder, branch)))
-          await ensureBranch(folder, branch, (await readCheckout(folder)).commit);
+        await ensureEpicBranch(folder, branch);
         await retarget(taskId, branch, false, directory, true);
       } catch (error) {
         if (stopping) return;

@@ -93,7 +93,7 @@ export function EpicBranch({
           <p className={styles.help}>
             {saved
               ? "Renames the branch in Git and updates every task and epic that uses it."
-              : "Uses this local branch, or creates it from the branch the project folder has checked out. Tasks in this epic will use worktrees, start from this branch, and merge into it."}
+              : "Uses this local branch, or creates it from the default branch of each of the project's directories. Tasks in this epic will use worktrees, start from this branch, and merge into it."}
           </p>
           <div className={styles.epicRow}>
             <button disabled={busy || !name}>{saved ? "Rename branch" : "Save"}</button>

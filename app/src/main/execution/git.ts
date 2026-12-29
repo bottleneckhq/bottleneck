@@ -1099,6 +1099,25 @@ export async function comparableBranches(folder: string): Promise<string[]> {
 export const comparableCommit = async (folder: string, name: string) =>
   (await branchCommit(folder, name)) ?? (await commitOf(folder, `refs/remotes/${name}`));
 
+/** A branch's commit in this repository, or on its remote when there is no local copy. */
+export const namedBranchCommit = async (folder: string, name: string) =>
+  (await comparableCommit(folder, name)) ?? (await commitOf(folder, `refs/remotes/origin/${name}`));
+
+/**
+ * The commit of a repository's default branch, whatever is checked out: the one its remote names,
+ * or else `main` or `master`. Null when it has none of them.
+ */
+export async function defaultBranchCommit(folder: string): Promise<string | null> {
+  const prefix = "refs/remotes/origin/";
+  const { code, stdout } = await tryGit(folder, ["symbolic-ref", "--quiet", `${prefix}HEAD`]);
+  const remote = code === 0 && stdout.startsWith(prefix) ? stdout.trim().slice(prefix.length) : "";
+  for (const name of [remote, "main", "master"]) {
+    const commit = name && (await namedBranchCommit(folder, name));
+    if (commit) return commit;
+  }
+  return null;
+}
+
 /** Where two commits' histories split, or null when they share none. */
 export async function mergeBase(folder: string, a: string, b: string): Promise<string | null> {
   const { code, stdout } = await tryGit(folder, ["merge-base", a, b]);

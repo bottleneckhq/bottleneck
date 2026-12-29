@@ -41,7 +41,7 @@ header, or a link to it, and copy the link or the ID alone.
 
 **Set branch** on the epic's page gives its tasks one branch to start from and merge into,
 instead of the branch the project folder has checked out. Type the name of a local branch to
-use it, or a new name to create one from the branch the project folder has checked out.
+use it, or a new name to create one from the [default branch](#where-the-branch-starts).
 Nothing is checked out or pushed. Each of the project's
 [extra directories](worktrees.md#extra-directories) in Git gets the branch too.
 
@@ -66,6 +66,20 @@ A branch on a remote is not renamed.
 **Stop using** keeps the branch in Git. Open worktrees still merge into it, and tasks that
 start later use the project's branch. Taking a task out of the epic does the same for that task.
 Bottleneck does not merge the epic's branch into another one; use Git when the epic is finished.
+
+### Where the branch starts
+
+A new epic branch starts from each directory's own default branch, whatever is checked out there:
+
+1. The **Default branch** in Project Settings, for the project folder. An extra directory that is
+   also a project's folder uses that project's setting. If the named branch doesn't exist,
+   Bottleneck says so and creates nothing.
+2. The default branch of the `origin` remote, as recorded in `origin/HEAD`.
+3. `main`, or else `master`.
+4. The checked-out branch, only if there is none of these.
+
+The local copy of the default branch is used, or the remote's if there is no local one.
+Bottleneck doesn't fetch, so update the default branch first if you need its newest commits.
 
 ## Storage
 
