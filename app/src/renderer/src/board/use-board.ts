@@ -28,14 +28,18 @@ import {
   defaultsKey,
   defaultsValue,
   initialDefaults,
+  conversationWidthKey,
+  initialConversationWidth,
   initialLinkPreferences,
   linksKey,
   readAgentSearch,
   readDefaults,
+  readConversationWidth,
   readLinkPreferences,
   searchAgent,
   type AgentDefaults,
   type AgentSearchChoice,
+  type ConversationWidth,
   type LinkPreferences,
 } from "./preferences";
 import {
@@ -68,6 +72,12 @@ const journalSetting = { scope: "app", projectId: null, key: "ui.enableJournal" 
 const agentSearchSetting = { scope: "app", projectId: null, key: agentSearchKey } as const;
 
 const linksSetting = { scope: "app", projectId: null, key: linksKey } as const;
+
+const conversationWidthSetting = {
+  scope: "app",
+  projectId: null,
+  key: conversationWidthKey,
+} as const;
 
 type SavedBoard = z.output<Operations["board.get"]["output"]>;
 
@@ -105,6 +115,8 @@ export function useBoard(publishToast: PublishToast) {
   const [journalEnabled, setJournalEnabled] = useState(false);
   const [agentSearch, setAgentSearch] = useState<AgentSearchChoice | null>(null);
   const [linkPreferences, setLinkPreferences] = useState<LinkPreferences>(initialLinkPreferences);
+  const [conversationWidth, setConversationWidth] =
+    useState<ConversationWidth>(initialConversationWidth);
   const { cardWorkspaces, watch: watchWorkspace } = useWorkspaceCards(tasks, showMergeStatus);
   /** Raw `agent.lastPermissionModes` value; read it with `lastPermissionMode`. */
   const [lastModes, setLastModes] = useState<unknown>(null);
@@ -132,6 +144,7 @@ export function useBoard(publishToast: PublishToast) {
         groupsResult,
         agentSearchResult,
         linksResult,
+        conversationWidthResult,
         columnsResult,
       ] = await Promise.all([
         api.call("projects.list", {}),
@@ -148,6 +161,7 @@ export function useBoard(publishToast: PublishToast) {
         api.call("settings.get", projectGroupsSetting),
         api.call("settings.get", agentSearchSetting),
         api.call("settings.get", linksSetting),
+        api.call("settings.get", conversationWidthSetting),
         api.call("board.get", {}),
       ]);
       if (!mounted.current || generation !== request.current) return;
@@ -170,6 +184,7 @@ export function useBoard(publishToast: PublishToast) {
       setShowMergeStatus(mergeStatusResult.setting?.value === true);
       setJournalEnabled(journalResult.setting?.value === true);
       setAgentSearch(readAgentSearch(agentSearchResult.setting?.value));
+      setConversationWidth(readConversationWidth(conversationWidthResult.setting?.value));
       // Unchanged preferences keep their identity, so polling doesn't render every link.
       const links = readLinkPreferences(linksResult.setting?.value);
       setLinkPreferences((current) =>
@@ -319,6 +334,7 @@ export function useBoard(publishToast: PublishToast) {
     showMergeStatus,
     journalEnabled,
     linkPreferences,
+    conversationWidth,
     agentSearch,
     /** The agent the search dialog offers, or null when agent search is off. */
     searchAgent: searchAgent(agentSearch, defaults, visibility),
@@ -429,6 +445,12 @@ export function useBoard(publishToast: PublishToast) {
       await mutate(
         () => api.call("settings.update", { ...linksSetting, value }),
         ({ setting }) => setLinkPreferences(readLinkPreferences(setting.value)),
+      );
+    },
+    saveConversationWidth: async (value: ConversationWidth) => {
+      await mutate(
+        () => api.call("settings.update", { ...conversationWidthSetting, value }),
+        ({ setting }) => setConversationWidth(readConversationWidth(setting.value)),
       );
     },
     saveVisibility: async (next: AgentVisibility) => {

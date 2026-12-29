@@ -37,6 +37,8 @@ const board: BoardState = {
   showMergeStatus: false,
   journalEnabled: false,
   linkPreferences: { web: "pane", file: "app" },
+  conversationWidth: "standard",
+  saveConversationWidth: vi.fn(async () => {}),
   saveLinkPreferences: vi.fn(async () => {}),
   agentSearch: null,
   searchAgent: null,

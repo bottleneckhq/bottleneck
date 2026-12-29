@@ -1197,7 +1197,12 @@ export function TaskDetail({
   );
 
   return (
-    <aside ref={root} className={styles.detail} aria-label="Task detail">
+    <aside
+      ref={root}
+      className={styles.detail}
+      data-conversation-width={board.conversationWidth}
+      aria-label="Task detail"
+    >
       <header className={detail.head}>
         <div className={detail.title}>
           {editableDraft ? (

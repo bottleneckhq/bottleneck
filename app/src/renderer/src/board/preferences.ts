@@ -101,6 +101,16 @@ export function readLinkPreferences(value: unknown): LinkPreferences {
   return linkPreferencesSchema.safeParse(value).data ?? initialLinkPreferences;
 }
 
+export const conversationWidthKey = "ui.conversationWidth";
+/** The widest the task conversation's text gets. `TaskDetail.module.css` sets each width. */
+const conversationWidthSchema = z.enum(["narrow", "standard", "wide", "full"]).catch("standard");
+export type ConversationWidth = z.output<typeof conversationWidthSchema>;
+export const initialConversationWidth: ConversationWidth = "standard";
+
+export function readConversationWidth(value: unknown): ConversationWidth {
+  return conversationWidthSchema.parse(value);
+}
+
 export const agentSearchKey = "search.agent";
 /** A null provider turns agent search off. */
 const agentSearchSchema = z.union([searchAgentSchema, z.object({ provider: z.null() })]);

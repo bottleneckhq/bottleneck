@@ -6,6 +6,7 @@ import {
   initialDefaults,
   readAgentSearch,
   readDefaults,
+  readConversationWidth,
   readLinkPreferences,
   searchAgent,
   selectDefaultProvider,
@@ -92,6 +93,12 @@ test("link preferences fall back separately when missing or unknown", () => {
     web: "browser",
     file: "app",
   });
+});
+
+test("conversation width falls back to standard when missing or unknown", () => {
+  expect(readConversationWidth(undefined)).toBe("standard");
+  expect(readConversationWidth("future")).toBe("standard");
+  expect(readConversationWidth("full")).toBe("full");
 });
 
 test("automatic agent search follows the default agent only when it can search", () => {
