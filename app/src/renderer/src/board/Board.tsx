@@ -4,6 +4,7 @@ import { useState } from "react";
 import styles from "../App.module.css";
 import { columnStacks, columnVisibility, resolveColumn } from "../../../shared/board-layout";
 import type { TaskActivityPreview } from "./activity-preview";
+import { noCards, selectCard } from "./card-selection";
 import { BoltIcon, CloseIcon, MoreIcon } from "./icons";
 import { StatusBadge } from "./StatusBadge";
 import { TaskCard } from "./TaskCard";
@@ -51,7 +52,8 @@ export function Board({
   onEditColumn: (columnId: string) => void;
 }) {
   const [dropTarget, setDropTarget] = useState<string | null>(null);
-  const [selectedCards, setSelectedCards] = useState<ReadonlySet<string>>(() => new Set());
+  const [selection, setSelection] = useState(noCards);
+  const selectedCards = selection.ids;
   /** Hidden columns the user opened to see their cards. */
   const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set());
   const [dragSource, setDragSource] = useState<{
@@ -62,7 +64,7 @@ export function Board({
 
   const selectedTasks = tasks.filter(({ id }) => selectedCards.has(id));
   if (selectedTasks.length !== selectedCards.size)
-    setSelectedCards(new Set(selectedTasks.map(({ id }) => id)));
+    setSelection({ ...selection, ids: new Set(selectedTasks.map(({ id }) => id)) });
 
   const columnIds = new Map(tasks.map((task) => [task.id, resolveColumn(layout, task).id]));
 
@@ -83,11 +85,27 @@ export function Board({
     });
   }
 
-  function column(item: BoardColumn) {
-    const items = tasks.filter(({ id }) => columnIds.get(id) === item.id);
+  /** A column's cards in order, and how much of the column shows. */
+  function columnView(item: BoardColumn) {
+    const items = tasks.filter(({ id }) => columnIds.get(id) === item.id).sort(compareBoardTasks);
     const visibility = columnVisibility(item.show, items.length);
+    return {
+      items,
+      visibility: visibility === "collapsed" && opened.has(item.id) ? "full" : visibility,
+    };
+  }
+
+  /** The cards on screen, column by column, which is the order a range follows. */
+  function cardOrder() {
+    return layout.columns.flatMap((item) => {
+      const { items, visibility } = columnView(item);
+      return visibility === "full" ? items.map(({ id }) => id) : [];
+    });
+  }
+
+  function column(item: BoardColumn) {
+    const { items, visibility } = columnView(item);
     if (visibility === "absent") return null;
-    const collapsed = visibility === "collapsed" && !opened.has(item.id);
     const isStart = item.id === layout.landing.draft;
     const dropHandlers = {
       onDragOver: (event: React.DragEvent) => {
@@ -113,12 +131,12 @@ export function Board({
           (task) => dragSource.ids.has(task.id) && columnIds.get(task.id) !== item.id,
         );
         if (moving.length === 0) return;
-        setSelectedCards(new Set());
+        setSelection(noCards);
         void onMove(moving, item.id);
       },
     };
 
-    if (collapsed) {
+    if (visibility === "collapsed") {
       const cards = `${items.length} ${items.length === 1 ? "card" : "cards"}`;
       return (
         <section
@@ -199,7 +217,7 @@ export function Board({
           </span>
         </header>
         <div className={styles.cards}>
-          {items.sort(compareBoardTasks).map((task) => {
+          {items.map((task) => {
             const workspace = cardWorkspaces?.get(task.id);
             const inLanding = layout.landing[task.status] === item.id;
             return (
@@ -230,15 +248,12 @@ export function Board({
                   }}
                   onDragEnd={clearDrag}
                   onClick={(event) => {
-                    if (event.shiftKey) {
-                      setSelectedCards((current) => {
-                        const next = new Set(current);
-                        if (next.has(task.id)) next.delete(task.id);
-                        else next.add(task.id);
-                        return next;
-                      });
+                    const range = event.shiftKey;
+                    const toggle = event.metaKey || event.ctrlKey;
+                    if (range || toggle) {
+                      setSelection(selectCard(selection, cardOrder(), task.id, { range, toggle }));
                     } else {
-                      setSelectedCards(new Set());
+                      setSelection(noCards);
                       onSelect(task.id);
                     }
                   }}
@@ -260,16 +275,16 @@ export function Board({
       aria-label="Task board"
       onClick={(event) => {
         if (
-          selectedCards.size &&
+          selection !== noCards &&
           event.target instanceof Element &&
           !event.target.closest("button")
         )
-          setSelectedCards(new Set());
+          setSelection(noCards);
       }}
       onKeyDown={(event) => {
         if (event.key === "Escape" && selectedCards.size) {
           event.preventDefault();
-          setSelectedCards(new Set());
+          setSelection(noCards);
         }
       }}
     >
