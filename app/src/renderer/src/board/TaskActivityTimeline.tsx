@@ -147,7 +147,17 @@ function eventMessage(event: Event): Message {
   return { event, text: event.message ?? "", createdAt: event.createdAt };
 }
 
-function MessageRow({ message, waiting = false }: { message: Message; waiting?: boolean }) {
+/** Your messages are trimmed to two lines, and expand on hover or focus. */
+function MessageRow({
+  message,
+  waiting = false,
+  pinned = false,
+}: {
+  message: Message;
+  waiting?: boolean;
+  /** Inside the pinned prompts, which take focus as a group. */
+  pinned?: boolean;
+}) {
   const sender = messageSender(message.event ?? undefined);
   const time = <Time at={message.createdAt} />;
   const title = fullTime(message.createdAt);
@@ -160,7 +170,10 @@ function MessageRow({ message, waiting = false }: { message: Message; waiting?: 
     );
   return (
     <div className={detail.messageRow}>
-      <div className={detail.messageBubble}>
+      <div
+        className={detail.messageBubble}
+        {...(!pinned && { tabIndex: 0, role: "group", "aria-label": `Your message, ${title}` })}
+      >
         <div className={detail.messageMeta}>
           <strong>{sender}</strong>
           <span className={detail.when} title={title}>
@@ -188,7 +201,7 @@ function Prompts({ messages, latest }: { messages: Message[]; latest: boolean })
       aria-label={`${latest ? "Latest prompt" : "Prompt"}, ${fullTime(messages.at(-1)!.createdAt)}`}
     >
       {messages.map((message) => (
-        <MessageRow key={message.event?.id ?? "original"} message={message} />
+        <MessageRow key={message.event?.id ?? "original"} message={message} pinned />
       ))}
       {comments > 0 && (
         <Entry>
