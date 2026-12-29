@@ -28,11 +28,26 @@ import {
   setRules,
   updateColumn,
 } from "./board-draft";
-import { workflowColumns, workflowRoutes } from "./board-workflow";
+import { workflowRoutes } from "./board-workflow";
 import { BoardEditor } from "./BoardEditor";
 
 const names = (layout: BoardLayout) => layout.columns.map(({ name }) => name);
 const card = (status: TaskStatus) => ({ id: uuidv7(), status });
+const renderEditor = (layout: BoardLayout, initialColumnId: string, replaces = false) =>
+  renderToStaticMarkup(
+    createElement(BoardEditor, {
+      layout,
+      previous: null,
+      replaces,
+      tasks: [],
+      initialColumnId,
+      busy: false,
+      onSave: vi.fn(),
+      onClose: vi.fn(),
+    }),
+  );
+const mapColumns = (html: string) =>
+  [...html.matchAll(/aria-label="Edit ([^"]+)" aria-pressed=/g)].map(([, name]) => name);
 
 describe("changing a draft", () => {
   test("a new column goes after the chosen one and already works", () => {
@@ -149,18 +164,40 @@ test("asks where cards go only for removed columns that have some", () => {
   expect(review.removed).toMatchObject([{ column: { id }, count: 1 }]);
   expect(review.errors).toHaveLength(1);
   const chosen = { ...draft, moves: { [id]: ids.review } };
-  expect(reviewDraft(layout, chosen, [parked]).errors).toEqual([]);
+  const after = reviewDraft(layout, chosen, [parked]);
+  expect(after.errors).toEqual([]);
+  expect(after.counts).toEqual(new Map([[ids.review, 1]]));
 });
 
-test("the standard map follows the run and shows the input detour and its return", () => {
+test("the standard map uses board order and shows the needs-input return routes", () => {
   const routes = workflowRoutes(standardLayout);
-  const { main, input } = workflowColumns(standardLayout, routes);
-  expect(main.map(({ name }) => name)).toEqual(["Drafts", "Queued", "Working", "Review", "Done"]);
-  expect(input?.id).toBe(ids.needsInput);
+  expect(mapColumns(renderEditor(standardLayout, ids.needsInput))).toEqual(names(standardLayout));
   expect(routes.filter(({ from }) => from === ids.needsInput)).toEqual([
     { from: ids.needsInput, to: ids.queued, label: "Reply", kind: "manual" },
     { from: ids.needsInput, to: ids.queued, label: "Retry", kind: "manual" },
   ]);
+});
+
+test("the map moves a new column next to Drafts when the draft order changes", () => {
+  const { layout, id } = addColumn(standardLayout, ids.review)!;
+  const backlog = updateColumn(layout, id, { name: "Backlog", show: "hidden" });
+  expect(mapColumns(renderEditor(backlog, id)).indexOf("Backlog")).toBe(5);
+  const reordered = moveColumn(backlog, id, 1);
+  const html = renderEditor(reordered, id);
+  expect(mapColumns(html)).toEqual([
+    "Drafts",
+    "Backlog",
+    "Working",
+    "Queued",
+    "Needs input",
+    "Review",
+    "Done",
+  ]);
+  expect(html).toContain("This column is off the board while empty.");
+  expect(html).toContain("Always show this column");
+  expect(renderEditor(updateColumn(reordered, id, { show: "always" }), id)).not.toContain(
+    "Always show this column",
+  );
 });
 
 test("the map follows finish overrides and keeps running cards in their own column", () => {
@@ -193,21 +230,13 @@ test("the map shows a route for each rule, and a reply from every column that ne
     [ids.needsInput, "Agent needs input: anything else", "Needs input"],
   ]);
   expect(found(ids.review)[0]).toEqual([ids.queued, "Reply", undefined]);
-  expect(workflowColumns(preset, workflowRoutes(preset)).main.map(({ name }) => name)).toEqual([
-    "Drafts",
-    "Queued",
-    "Working",
-    "Ready to merge",
-    "Review",
-    "Done",
-  ]);
 });
 
 test("the map can show an invalid draft with a missing landing column", () => {
   const layout = removeColumn(standardLayout, ids.needsInput);
   const routes = workflowRoutes(layout);
   expect(routes.some(({ to }) => to === ids.needsInput)).toBe(false);
-  expect(workflowColumns(layout, routes).main).toHaveLength(layout.columns.length);
+  expect(mapColumns(renderEditor(layout, ids.working))).toEqual(names(layout));
 });
 
 test("a preset is ready to save when cards in removed columns share a destination", () => {
@@ -237,20 +266,7 @@ test("a preset asks for a destination when cards from one column would go to dif
 
 test("edits an agent column's rules", () => {
   const layout = presetLayout("separateMerges", uuidv7);
-  const render = (initialColumnId: string) =>
-    renderToStaticMarkup(
-      createElement(BoardEditor, {
-        layout,
-        previous: null,
-        replaces: false,
-        tasks: [],
-        initialColumnId,
-        busy: false,
-        onSave: vi.fn(),
-        onClose: vi.fn(),
-      }),
-    );
-  const html = render(ids.working);
+  const html = renderEditor(layout, ids.working);
   const select = (name: string) =>
     new RegExp(`<select aria-label="${name}".*?</select>`).exec(html)![0];
   expect(select("Finish rule 1 condition")).toContain('selected="">Has changes to merge</option>');
@@ -260,26 +276,13 @@ test("edits an agent column's rules", () => {
   expect(to).not.toContain("Go to Done");
   expect(select("Where other finished cards go")).toContain("default (Review)");
   expect(html).toContain("When the agent needs input");
-  const review = render(ids.review);
+  const review = renderEditor(layout, ids.review);
   expect(review).not.toContain("When the agent finishes here");
   expect(review).not.toContain("When the agent needs input");
 });
 
 test("explains the board, and can't save it unchanged", () => {
-  const render = (layout: BoardLayout, replaces = false) =>
-    renderToStaticMarkup(
-      createElement(BoardEditor, {
-        layout,
-        previous: null,
-        replaces,
-        tasks: [],
-        initialColumnId: ids.review,
-        busy: false,
-        onSave: vi.fn(),
-        onClose: vi.fn(),
-      }),
-    );
-  const html = render(standardLayout);
+  const html = renderEditor(standardLayout, ids.review);
   expect(html).toContain("Workflow map");
   expect(html).toMatch(/aria-label="Edit Review" aria-pressed="true"/);
   expect(html).toContain("Routes for Review");
@@ -301,10 +304,13 @@ test("explains the board, and can't save it unchanged", () => {
   expect(html).toContain("If there are conflicts, you can have the agent resolve them.");
   expect(html).toMatch(/aria-selected="true"[^>]*>(?:(?!<\/button>).)*Review/);
   expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Save<\/button>/);
-  expect(render(standardLayout, true)).toMatch(
+  expect(renderEditor(standardLayout, ids.review, true)).toMatch(
     /<button type="button" class="[^"]*">Save<\/button>/,
   );
-  const broken = render(updateColumn(standardLayout, ids.review, { buttons: [] }));
+  const broken = renderEditor(
+    updateColumn(standardLayout, ids.review, { buttons: [] }),
+    ids.review,
+  );
   expect(broken).toContain("Fix before saving");
   expect(broken).toContain("Cards in “Review” are stuck.");
 });

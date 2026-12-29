@@ -17,6 +17,7 @@ import {
   arrangeByWorkflow,
   buttonLabel,
   checkLayout,
+  columnVisibility,
   conditionLabels,
   describeButton,
   findColumn,
@@ -110,6 +111,7 @@ export function BoardEditor({
   const outgoing = routes.filter(({ from }) => from === selected.id);
   const incomingStatuses = taskStatuses.filter((status) => layout.landing[status] === selected.id);
   const selectedIndex = layout.columns.indexOf(selected);
+  const selectedVisibility = columnVisibility(selected.show, review.counts.get(selected.id) ?? 0);
   const dirty = !same(layout, saved);
   const disabled = busy || saving;
   const arranged = useMemo(() => arrangeByWorkflow(layout), [layout]);
@@ -265,6 +267,8 @@ export function BoardEditor({
             {layout.columns.map((item, index) => {
               const problem = review.errors.some(({ columnId }) => columnId === item.id);
               const warning = review.warnings.some(({ columnId }) => columnId === item.id);
+              const count = review.counts.get(item.id) ?? 0;
+              const visibility = columnVisibility(item.show, count);
               return (
                 <button
                   key={item.id}
@@ -305,8 +309,9 @@ export function BoardEditor({
                   </span>
                   <StatusBadge status={item.tone} label={item.name || "Unnamed"} />
                   <small>
-                    {countCards(review.counts.get(item.id) ?? 0)}
-                    {(item.show === "hidden" || item.show === "never") && " · hidden"}
+                    {countCards(count)}
+                    {visibility === "absent" && " · off board"}
+                    {visibility === "collapsed" && " · collapsed"}
                     {item.stacked && index > 0 && " · stacked"}
                   </small>
                 </button>
@@ -357,18 +362,31 @@ export function BoardEditor({
               />
             </label>
             <label>
-              Show
+              Show on board
               <select
                 value={selected.show}
                 onChange={(event) => edit({ show: event.target.value as BoardColumn["show"] })}
               >
                 <option value="always">Always</option>
-                <option value="withCards">Only when it has cards</option>
-                <option value="hidden">Hidden, with a count</option>
-                <option value="never">Hidden</option>
+                <option value="withCards">Only with cards</option>
+                <option value="hidden">Collapsed, only with cards</option>
+                <option value="never">Never</option>
               </select>
             </label>
           </div>
+
+          {selectedVisibility === "absent" && (
+            <div className={styles.visibility}>
+              <small>
+                {selected.show === "never"
+                  ? "This column is set to Never."
+                  : "This column is off the board while empty."}
+              </small>
+              <button type="button" onClick={() => edit({ show: "always" })}>
+                Always show this column
+              </button>
+            </div>
+          )}
 
           <div className={styles.row}>
             <div className={styles.swatches} role="radiogroup" aria-label="Color">

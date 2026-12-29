@@ -346,6 +346,12 @@ export function describeButton(layout: BoardLayout, from: string, button: Column
   }
 }
 
+/** How a column appears on the board for the cards in view. */
+export function columnVisibility(show: BoardColumn["show"], cardCount: number) {
+  if (show === "never" || (show !== "always" && cardCount === 0)) return "absent";
+  return show === "hidden" ? "collapsed" : "full";
+}
+
 /** Columns that share one place on the board, top to bottom. */
 export function columnStacks(columns: readonly BoardColumn[]): BoardColumn[][] {
   const stacks: BoardColumn[][] = [];

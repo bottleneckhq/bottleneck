@@ -4,6 +4,7 @@ import { expect, test, vi } from "vitest";
 import { BOARD_COLUMN_IDS, uuidv7, type BoardLayout, type Task } from "#schema";
 
 import { presetLayout, standardLayout } from "../../../shared/board-layout";
+import { addColumn, moveColumn, updateColumn } from "./board-draft";
 import { Board } from "./Board";
 import { useResumeEstimate } from "./ResumeGauge";
 
@@ -191,6 +192,22 @@ test("the standard board shows Queued below Working only while tasks wait", () =
     "Drafts",
     "Working",
     "Queued",
+    "Needs input",
+    "Review",
+    "Done",
+  ]);
+});
+
+test("shows an empty column set to Always in its saved position", () => {
+  const { layout, id } = addColumn(standardLayout, BOARD_COLUMN_IDS.review)!;
+  const reordered = moveColumn(layout, id, 1);
+  const backlog = updateColumn(reordered, id, { name: "Backlog", show: "hidden" });
+  expect(columnNames(render([], { layout: backlog }))).not.toContain("Backlog");
+  const shown = updateColumn(backlog, id, { show: "always" });
+  expect(columnNames(render([], { layout: shown }))).toEqual([
+    "Drafts",
+    "Backlog",
+    "Working",
     "Needs input",
     "Review",
     "Done",

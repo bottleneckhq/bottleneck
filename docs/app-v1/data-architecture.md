@@ -140,13 +140,16 @@ the renderer share.
 In Edit board, the workflow map shows the draft's columns, arrival actions,
 Task Detail actions, and the usual moves during an agent run. Solid arrows are
 automatic moves, and dashed arrows involve the user. Select a column to edit
-its rules and inspect its default statuses and outgoing routes. Use
-**Board column order** to arrange the board independently of how the map lays
-out its paths, and **Where cards go** to change the six default destinations.
+its rules and inspect its default statuses and outgoing routes. Changes in
+**Board column order** move the map's columns immediately, and its arrows follow
+their configured destinations. **Where cards go** sets the six default destinations.
 
 A column's `show` is `always`, `withCards` (only while it has cards), `hidden` (a
 narrow strip with a count while it has cards), or `never` (nothing on the board, even
 with cards). A column that never shows still follows its rules, and its cards stay in it.
+The editor marks columns that won't appear on the board based on their visibility
+and card counts. Select an off-board column and choose **Always show this column**
+to make it visible when you save, even if it has no cards.
 
 `layout.landing` names the column for each status. A card in any other column has
 `placement: { columnId, status }` in its task's `extra`. A placement counts only

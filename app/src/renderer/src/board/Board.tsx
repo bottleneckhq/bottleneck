@@ -2,7 +2,7 @@ import type { BoardColumn, BoardLayout, Project, Task, TaskStatus } from "#schem
 import { useState } from "react";
 
 import styles from "../App.module.css";
-import { columnStacks, resolveColumn } from "../../../shared/board-layout";
+import { columnStacks, columnVisibility, resolveColumn } from "../../../shared/board-layout";
 import type { TaskActivityPreview } from "./activity-preview";
 import { BoltIcon, CloseIcon, MoreIcon } from "./icons";
 import { StatusBadge } from "./StatusBadge";
@@ -84,10 +84,10 @@ export function Board({
   }
 
   function column(item: BoardColumn) {
-    if (item.show === "never") return null;
-    const items = tasks.filter(({ id }) => columnIds.get(id) === item.id).sort(compareBoardTasks);
-    if (item.show !== "always" && items.length === 0) return null;
-    const collapsed = item.show === "hidden" && !opened.has(item.id);
+    const items = tasks.filter(({ id }) => columnIds.get(id) === item.id);
+    const visibility = columnVisibility(item.show, items.length);
+    if (visibility === "absent") return null;
+    const collapsed = visibility === "collapsed" && !opened.has(item.id);
     const isStart = item.id === layout.landing.draft;
     const dropHandlers = {
       onDragOver: (event: React.DragEvent) => {
@@ -199,7 +199,7 @@ export function Board({
           </span>
         </header>
         <div className={styles.cards}>
-          {items.map((task) => {
+          {items.sort(compareBoardTasks).map((task) => {
             const workspace = cardWorkspaces?.get(task.id);
             const inLanding = layout.landing[task.status] === item.id;
             return (

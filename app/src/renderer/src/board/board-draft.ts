@@ -255,16 +255,18 @@ export function reviewDraft(
   draft: BoardDraft,
   tasks: readonly Pick<Task, "id" | "status" | "placement">[],
 ): DraftReview {
-  const counts = new Map<string, number>();
+  const savedCounts = new Map<string, number>();
   for (const task of tasks) {
     const { id } = resolveColumn(saved, task);
-    counts.set(id, (counts.get(id) ?? 0) + 1);
+    savedCounts.set(id, (savedCounts.get(id) ?? 0) + 1);
   }
   const removed = saved.columns.flatMap((column) => {
-    const count = counts.get(column.id);
+    const count = savedCounts.get(column.id);
     return count && !findColumn(draft.layout, column.id) ? [{ column, count }] : [];
   });
   const { errors, warnings } = checkLayout(draft.layout);
   const cards = relocateCards(saved, draft.layout, new Map(Object.entries(draft.moves)), tasks);
+  const counts = new Map<string, number>();
+  for (const { to } of cards.cards) counts.set(to.id, (counts.get(to.id) ?? 0) + 1);
   return { errors: [...errors, ...cards.errors], warnings, removed, counts };
 }
