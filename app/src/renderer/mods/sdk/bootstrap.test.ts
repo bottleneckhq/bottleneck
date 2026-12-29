@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { modMessageSchema } from "../../../contract/mod/index";
+import { forwardedShortcut } from "../../../shared/browser";
 import { shortcutSections } from "../../src/board/shortcuts";
 
 const postMessage = vi.fn();
@@ -96,35 +97,40 @@ function greedyMod() {
   return seen;
 }
 
-// Escape goes to the mod first. Main handles Close and Rebuild. Bot is handled in
-// the shell and forwarded by the Browser pane.
-const notForwarded = ["Esc", "⌘ B", "⌘ W", "⌘ ⇧ B"];
+// Escape goes to the mod first. Main handles Close and Rebuild.
+const notForwarded = ["Esc", "⌘ W", "⌘ ⇧ B"];
 const reserved = shortcutSections
   .filter(({ title }) => ["Global", "Workspace"].includes(title))
   .flatMap(({ shortcuts }) => shortcuts.map(({ keys }) => keys))
   .filter((keys) => !notForwarded.includes(keys.join(" ")))
-  .flatMap((keys) =>
-    keys.at(-1) === "2–8" ? [..."2345678"].map((digit) => ["⌘", digit]) : [keys],
-  );
-
-test.each(reserved.map((keys) => [keys.join(" "), keys] as const))(
-  "a mod cannot see or block the listed shortcut %s",
-  (_, keys) => {
-    context(true);
-    const seen = greedyMod();
+  .flatMap((keys) => (keys.at(-1) === "2–8" ? [..."2345678"].map((digit) => ["⌘", digit]) : [keys]))
+  .map((keys) => {
     const last = keys.at(-1)!;
     const shiftKey = keys.includes("⇧");
-    const code = { "[": "BracketLeft", "]": "BracketRight" }[last] ?? `Digit${last}`;
-    const event = press({
-      key: shiftKey ? last : last.toLowerCase(),
-      code,
-      metaKey: keys.includes("⌘"),
-      shiftKey,
-    });
+    const code =
+      { "[": "BracketLeft", "]": "BracketRight", ",": "Comma" }[last] ??
+      (/^\d$/.test(last) ? `Digit${last}` : `Key${last}`);
+    const key = shiftKey ? ({ "[": "{", "]": "}" }[last] ?? last) : last.toLowerCase();
+    return { label: keys.join(" "), key, code, metaKey: keys.includes("⌘"), shiftKey };
+  });
+
+test.each(reserved)(
+  "a mod cannot see or block the listed shortcut $label",
+  ({ key, code, metaKey, shiftKey }) => {
+    context(true);
+    const seen = greedyMod();
+    const event = press({ key, code, metaKey, shiftKey });
     expect(seen).not.toHaveBeenCalled();
     expect(event.defaultPrevented).toBe(true);
     expect(postMessage).toHaveBeenCalledOnce();
     expect(modMessageSchema.safeParse(postMessage.mock.calls[0]![0]).success).toBe(true);
+  },
+);
+
+test.each(reserved.filter(({ metaKey }) => metaKey))(
+  "a Browser page passes the listed command shortcut $label to the shell",
+  ({ key, code, shiftKey }) => {
+    expect(forwardedShortcut({ key, code, shift: shiftKey })).toEqual({ key, code, shiftKey });
   },
 );
 
@@ -198,15 +204,21 @@ test("leaves keys that are not shell shortcuts to the mod", () => {
   expect(postMessage).not.toHaveBeenCalled();
 });
 
-test("forwards Cmd/Ctrl+J, K, T, and U, with J and T only once per press", () => {
-  for (const key of ["j", "k", "t", "u"]) {
-    expect(press({ key }).defaultPrevented).toBe(true);
-    expect(postMessage).toHaveBeenLastCalledWith({ type: "shortcut", key, command: true }, "*");
-    expect(modMessageSchema.safeParse(postMessage.mock.lastCall![0]).success).toBe(true);
+test.each(["b", "j", "k", "t", "u"])("forwards Cmd/Ctrl+%s from a mod text field", (key) => {
+  const target = Object.assign(new HTMLElement(), { tagName: "TEXTAREA" });
+  for (const metaKey of [true, false]) {
+    expect(press({ key, target, metaKey, ctrlKey: !metaKey }).defaultPrevented).toBe(true);
   }
-  postMessage.mockClear();
-  expect(press({ key: "j", repeat: true }).defaultPrevented).toBe(true);
-  expect(press({ key: "t", repeat: true }).defaultPrevented).toBe(true);
+  expect(postMessage.mock.calls).toEqual([
+    [{ type: "shortcut", key, command: true }, "*"],
+    [{ type: "shortcut", key, command: true }, "*"],
+  ]);
+  expect(modMessageSchema.safeParse(postMessage.mock.lastCall![0]).success).toBe(true);
+});
+
+test.each(["b", "j", "t"])("ignores repeats of Cmd/Ctrl+%s", (key) => {
+  expect(press({ key, repeat: true }).defaultPrevented).toBe(true);
+  expect(press({ key, repeat: true, metaKey: false, ctrlKey: true }).defaultPrevented).toBe(true);
   expect(postMessage).not.toHaveBeenCalled();
 });
 

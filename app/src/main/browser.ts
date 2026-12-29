@@ -21,6 +21,7 @@ import {
   type BrowserState,
 } from "../shared/browser.js";
 import { BROWSER_CHANNEL, BROWSER_EVENT_CHANNEL } from "../shared/ipc.js";
+import { isDevelopmentRebuildShortcut } from "./development-rebuild.js";
 import { resolveFileLink } from "./file-links.js";
 import { modDocumentationHtml } from "./mod-documentation.js";
 import { isAllowedExternalUrl, isTrustedAppSender } from "./security.js";
@@ -67,6 +68,7 @@ export function registerBrowser(
   appVersion: string,
   /** An agent launched this copy, so it must not take the keyboard from another app. */
   background: boolean,
+  onDevelopmentRebuild?: () => void,
 ) {
   const views = new Map<string, WebContentsView>();
   const errors = new Map<string, string>();
@@ -183,6 +185,11 @@ export function registerBrowser(
     });
     contents.on("focus", () => send({ id, type: "focus" }));
     contents.on("before-input-event", (event, input) => {
+      if (onDevelopmentRebuild && isDevelopmentRebuildShortcut(input)) {
+        event.preventDefault();
+        onDevelopmentRebuild();
+        return;
+      }
       const command = process.platform === "darwin" ? input.meta : input.control;
       if (input.type !== "keyDown" || !command) return;
       if (input.alt) {

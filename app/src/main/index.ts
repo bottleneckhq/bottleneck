@@ -369,11 +369,11 @@ async function start(): Promise<void> {
       background: backgroundLaunch,
     });
     registerPermissions(window, isTrustedUrl);
-    registerBrowser(window, isTrustedUrl, app.getVersion(), backgroundLaunch);
     registerAppMenu(
       window,
       process.platform === "darwin" ? () => void manageBrowserExtension(window) : undefined,
     );
+    let onDevelopmentRebuild: (() => void) | undefined;
     if (!app.isPackaged) {
       const rebuild = createDevelopmentRebuild({
         isIdle: () => dispatcher?.isIdle() === true,
@@ -399,9 +399,7 @@ async function start(): Promise<void> {
           window.webContents.send(DEV_REBUILD_CHANNEL, building);
         },
       });
-      window.webContents.on("before-input-event", (event, input) => {
-        if (!isDevelopmentRebuildShortcut(input)) return;
-        event.preventDefault();
+      const rebuildFromShortcut = () => {
         void rebuild().catch((error: unknown) => {
           if (!window.isDestroyed())
             void dialog.showMessageBox(window, {
@@ -410,8 +408,15 @@ async function start(): Promise<void> {
               message: error instanceof Error ? error.message : "The development rebuild failed.",
             });
         });
+      };
+      onDevelopmentRebuild = rebuildFromShortcut;
+      window.webContents.on("before-input-event", (event, input) => {
+        if (!isDevelopmentRebuildShortcut(input)) return;
+        event.preventDefault();
+        rebuildFromShortcut();
       });
     }
+    registerBrowser(window, isTrustedUrl, app.getVersion(), backgroundLaunch, onDevelopmentRebuild);
     let agentSearch: AbortController | null = null;
     registerIpc(
       handlers,

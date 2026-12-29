@@ -68,7 +68,15 @@ const image = {
   toDataURL: () => snapshot,
 };
 
-async function openBrowser({ background = false, windowFocused = true } = {}) {
+async function openBrowser({
+  background = false,
+  windowFocused = true,
+  onDevelopmentRebuild,
+}: {
+  background?: boolean;
+  windowFocused?: boolean;
+  onDevelopmentRebuild?: () => void;
+} = {}) {
   const contentView = { addChildView: vi.fn<(view: PageView) => void>(), removeChildView: vi.fn() };
   const send = vi.fn<(channel: string, event: BrowserEvent) => void>();
   const window = Object.assign(new EventEmitter(), {
@@ -84,7 +92,13 @@ async function openBrowser({ background = false, windowFocused = true } = {}) {
   });
   const handle = vi.mocked(ipcMain.handle);
   handle.mockClear();
-  registerBrowser(window as unknown as BrowserWindow, (url) => url === appUrl, "0.1.0", background);
+  registerBrowser(
+    window as unknown as BrowserWindow,
+    (url) => url === appUrl,
+    "0.1.0",
+    background,
+    onDevelopmentRebuild,
+  );
   const [channel, handler] = handle.mock.calls[0]!;
   expect(channel).toBe(BROWSER_CHANNEL);
   const sender = {
@@ -287,25 +301,31 @@ test("a late snapshot does not hide a view that has been shown again", async () 
   expect(view.getVisible()).toBe(true);
 });
 
-function pressCommand(contents: PageContents, key: string, code: string, isAutoRepeat = false) {
+function pressCommand(
+  contents: PageContents,
+  key: string,
+  code: string,
+  { isAutoRepeat = false, shift = false } = {},
+) {
   const preventDefault = vi.fn();
   const command = process.platform === "darwin" ? { meta: true } : { control: true };
-  const input = { type: "keyDown", key, code, shift: false, alt: false, isAutoRepeat, ...command };
+  const input = { type: "keyDown", key, code, shift, alt: false, isAutoRepeat, ...command };
   contents.emit("before-input-event", { preventDefault }, input);
   return preventDefault;
 }
 
 test.each([
-  ["[", "BracketLeft"],
-  ["b", "KeyB"],
-])("gives the shell the keyboard before passing on Cmd/Ctrl+%s", async (key, code) => {
+  ["[", "BracketLeft", false],
+  ["b", "KeyB", false],
+  ["}", "BracketRight", true],
+])("gives the shell the keyboard before passing on Cmd/Ctrl+%s", async (key, code, shift) => {
   const { contents, send, shell } = await openBrowser();
-  expect(pressCommand(contents, key, code)).toHaveBeenCalledOnce();
+  expect(pressCommand(contents, key, code, { shift })).toHaveBeenCalledOnce();
   expect(shell.focus).toHaveBeenCalledOnce();
   expect(send).toHaveBeenCalledExactlyOnceWith(BROWSER_EVENT_CHANNEL, {
     id,
     type: "shortcut",
-    shortcut: { key, code, shiftKey: false },
+    shortcut: { key, code, shiftKey: shift },
   });
   expect(shell.focus.mock.invocationCallOrder[0]).toBeLessThan(send.mock.invocationCallOrder[0]!);
 });
@@ -313,11 +333,28 @@ test.each([
 test("keeps the keyboard in the page for its own keys and ignored repeats", async () => {
   const { contents, send, shell } = await openBrowser();
   expect(pressCommand(contents, "c", "KeyC")).not.toHaveBeenCalled();
-  expect(pressCommand(contents, "b", "KeyB", true)).toHaveBeenCalledOnce();
-  expect(pressCommand(contents, "d", "KeyD", true)).toHaveBeenCalledOnce();
-  expect(pressCommand(contents, "j", "KeyJ", true)).toHaveBeenCalledOnce();
+  for (const key of ["b", "d", "j", "t"])
+    expect(
+      pressCommand(contents, key, `Key${key.toUpperCase()}`, { isAutoRepeat: true }),
+    ).toHaveBeenCalledOnce();
   expect(shell.focus).not.toHaveBeenCalled();
   expect(send).not.toHaveBeenCalled();
+});
+
+test("rebuilds from the page only in development, without forwarding to the shell", async () => {
+  const onDevelopmentRebuild = vi.fn();
+  const { contents, send, shell } = await openBrowser({ onDevelopmentRebuild });
+  expect(pressCommand(contents, "B", "KeyB", { shift: true })).toHaveBeenCalledOnce();
+  expect(
+    pressCommand(contents, "B", "KeyB", { shift: true, isAutoRepeat: true }),
+  ).not.toHaveBeenCalled();
+  expect(onDevelopmentRebuild).toHaveBeenCalledOnce();
+  expect(shell.focus).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalled();
+
+  const packaged = await openBrowser();
+  expect(pressCommand(packaged.contents, "B", "KeyB", { shift: true })).not.toHaveBeenCalled();
+  expect(packaged.send).not.toHaveBeenCalled();
 });
 
 test.each([

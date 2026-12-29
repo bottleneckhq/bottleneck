@@ -66,7 +66,9 @@ function shellShortcut(event: KeyboardEvent): string | undefined {
     const digit = /^Digit([1-9])$/.exec(event.code)?.[1];
     if (digit && !event.shiftKey) return digit;
     if (key === "d" && embedded) return event.shiftKey ? "D" : "d";
-    return !event.shiftKey && ["n", "p", "j", "k", "t", "u", ","].includes(key) ? key : undefined;
+    return !event.shiftKey && ["b", "n", "p", "j", "k", "t", "u", ","].includes(key)
+      ? key
+      : undefined;
   }
   if (isEditable(event)) return undefined;
   if (key === "?") return key;
@@ -75,8 +77,8 @@ function shellShortcut(event: KeyboardEvent): string | undefined {
 }
 
 function send(key: string, event: KeyboardEvent) {
-  // Holding the key down must not split a pane or open a workspace or the journal for every repeat.
-  if (event.repeat && ["d", "j", "t"].includes(key.toLowerCase())) return;
+  // Ignore repeats for Bot, pane splits, the journal, and new workspaces.
+  if (event.repeat && ["b", "d", "j", "t"].includes(key.toLowerCase())) return;
   shell.postMessage({ type: "shortcut", key, command: event.metaKey || event.ctrlKey }, "*");
 }
 

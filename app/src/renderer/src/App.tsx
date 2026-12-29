@@ -237,10 +237,10 @@ export function App() {
         } else if (key === "j" && !event.shiftKey && board.journalEnabled) {
           event.preventDefault();
           setModal("journal");
-        } else if (key === "k") {
+        } else if (key === "k" && !event.shiftKey) {
           event.preventDefault();
           setModal("search");
-        } else if (key === "n") {
+        } else if (key === "n" && !event.shiftKey) {
           event.preventDefault();
           openComposer();
         } else if (key === "t" && !event.shiftKey) {
@@ -249,7 +249,7 @@ export function App() {
         } else if (key === "u" && !event.shiftKey) {
           event.preventDefault();
           setModal("usage");
-        } else if (key === "p") {
+        } else if (key === "p" && !event.shiftKey) {
           event.preventDefault();
           if (!board.busy) setModal("project");
         } else if (key === "d" && inWorkspace && !selectedId) {

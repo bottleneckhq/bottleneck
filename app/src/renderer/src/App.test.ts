@@ -235,6 +235,18 @@ it("does not toggle Bot on held keys, the rebuild shortcut, or over a dialog", a
   expect(mocks.setState).not.toHaveBeenCalledWith(expect.any(Function));
 });
 
+it.each([
+  ["K", "search"],
+  ["N", "task"],
+  ["P", "project"],
+])("leaves Shift+Cmd/Ctrl+%s alone", async (key, modal) => {
+  for (const modifier of [{ metaKey: true }, { ctrlKey: true }]) {
+    const event = await press({ key, shiftKey: true, ...modifier });
+    expect(event.preventDefault).not.toHaveBeenCalled();
+  }
+  expect(mocks.setState).not.toHaveBeenCalledWith(modal);
+});
+
 it("opens the journal note with Cmd/Ctrl+J from any page, but not over a dialog", async () => {
   mocks.board.journalEnabled = true;
   const event = await press({ key: "j", metaKey: true });

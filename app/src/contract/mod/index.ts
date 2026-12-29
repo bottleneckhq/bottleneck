@@ -142,6 +142,7 @@ export const modMessageSchema = z.discriminatedUnion("type", [
     type: z.literal("shortcut"),
     // "[" and "]" stand for Cmd/Ctrl+Shift+[ and ], the previous and next page.
     // With Cmd/Ctrl, "1" through "9" jump to a page and "," opens settings.
+    // "b" is Cmd/Ctrl+B, which toggles Bot.
     // "j" is Cmd/Ctrl+J, which adds a note to the journal. Pressed again, it opens the journal.
     // "t" is Cmd/Ctrl+T, which opens a new workspace.
     // "u" is Cmd/Ctrl+U, which shows usage details.
@@ -151,6 +152,7 @@ export const modMessageSchema = z.discriminatedUnion("type", [
     // "previousPane" and "nextPane" are Cmd/Ctrl+[ and ] without Shift, sent only from a
     // Workspace pane.
     key: z.enum([
+      "b",
       "n",
       "p",
       "j",
