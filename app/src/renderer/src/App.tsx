@@ -77,7 +77,7 @@ import { tabName, useWorkspaceTabs } from "./workspace/use-workspace-tabs";
 import { ToastHost } from "./toasts/ToastHost";
 import { batchToast, columnMoveOutcome, type TaskOutcome } from "./toasts/task-toasts";
 import { useToastDuration } from "./toasts/use-toast-duration";
-import { ToastPublisher, useToasts } from "./toasts/use-toasts";
+import { ToastDismiss, ToastPublisher, useToasts } from "./toasts/use-toasts";
 
 export function App() {
   const { toasts, announcement, publish, dismiss } = useToasts();
@@ -1067,7 +1067,9 @@ export function App() {
   return (
     <ReferenceNavigation value={openReference}>
       <ToastPublisher value={publish}>
-        <TaskIdMenu onError={board.setError}>{shell}</TaskIdMenu>
+        <ToastDismiss value={dismiss}>
+          <TaskIdMenu onError={board.setError}>{shell}</TaskIdMenu>
+        </ToastDismiss>
       </ToastPublisher>
     </ReferenceNavigation>
   );

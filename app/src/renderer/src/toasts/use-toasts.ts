@@ -8,6 +8,7 @@ export interface Toast extends ToastNotice {
 
 export type PublishToast = (notice: ToastNotice, replaceId?: string) => string;
 export const ToastPublisher = createContext<PublishToast | undefined>(undefined);
+export const ToastDismiss = createContext<((id: string) => void) | undefined>(undefined);
 
 export function useToasts() {
   const [state, setState] = useState<{ toasts: Toast[]; announcement?: Toast }>({ toasts: [] });

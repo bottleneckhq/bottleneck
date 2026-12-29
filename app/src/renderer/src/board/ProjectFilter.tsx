@@ -302,7 +302,7 @@ export function ProjectFilter({
         )}
       </button>
       {open && (
-        <div className={styles.menu}>
+        <div className={styles.menu} data-browser-overlay="">
           <input
             ref={search}
             className={styles.menuSearch}

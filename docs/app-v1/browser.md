@@ -59,11 +59,13 @@ A native view is drawn above all of the shell's HTML. The pane
 the view on its page area and hides it whenever shell UI would otherwise be
 behind it:
 
-- A modal dialog is open, or a popover overlaps the page area, such as a pane
-  menu or a picker in a neighboring pane.
+- A modal dialog is open, or a popover or dropdown overlaps the page area, such
+  as a pane menu, a picker in a neighboring pane, or the navbar project filter.
 - A task notification card overlaps the page area. Pages outside the cards
   stay live, and an affected page becomes live again without reloading once
-  its last overlapping card is dismissed or expires.
+  its last overlapping card is dismissed or expires. Click the page snapshot
+  to dismiss its overlapping cards and return keyboard and pointer control to
+  the live page. The next click or scroll goes to the page.
 - A pane is being dragged to a new position.
 
 While hidden for these, a snapshot of the page stands in for it. Large snapshots

@@ -39,7 +39,7 @@ function ToastCard({
   return (
     <li
       className={styles.card}
-      data-toast-card=""
+      data-toast-card={toast.id}
       data-attention={toast.attention || undefined}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
