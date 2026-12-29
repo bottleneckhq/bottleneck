@@ -310,8 +310,9 @@ and General's and Bot's instructions explain how to cite one. The CLI accepts th
 reference in any task ID argument.
 
 Epic references use `bottleneck-epic#<uuid>` and work the same way: the epic's page copies
-them, links read "Epic" and a number, and they open the epic. `bottleneck epics` accepts them.
-Task commands reject them, and `bottleneck epics` rejects task references.
+them, links read "Epic" and a number, and they open the epic. `bottleneck epics` accepts them,
+as does `--epic` on `add` and `edit`. Other task arguments reject them, and `bottleneck epics`
+rejects task references.
 
 Images pasted or dropped into New task, a draft task's prompt, or a reply are uploaded with
 `attachments.create` and stored as `<data folder>/attachments/<id>.<ext>` on that

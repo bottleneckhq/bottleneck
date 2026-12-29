@@ -224,9 +224,11 @@ bottleneck tasks                     # Every open task: what it waits for, what 
 bottleneck tasks --project my-app    # One project's
 bottleneck tasks <id>                # One task in full
 bottleneck tasks <id> --history      # Every message of one task, uncut
+bottleneck epics                     # Every epic and its progress. Also takes --project
 bottleneck epics <id>                # An epic's notes and all its tasks
 bottleneck add "Fix the login page"  # Adds it to To do, in the current folder's project
 bottleneck add --project my-app --title "Fix login" < prompt.md
+bottleneck add --epic "Launch" --title "Write release notes" < prompt.md
 bottleneck models codex              # Model IDs and supported effort levels
 bottleneck add --project my-app --provider codex --model gpt-6-luna --effort low --permission-mode auto_review < prompt.md
 bottleneck edit <id> --title "Fix sign-in" --prompt "Check the redirect after sign-in."
@@ -318,5 +320,13 @@ Run it after changing how tasks, runs, or events are stored in either one.
 An epic is a collection of tasks. The board labels its tasks, which work like any
 other task. `bottleneck epics <id>` shows an epic's notes, progress, branch, and every task in it.
 It accepts a UUID or the `bottleneck-epic#<uuid>` reference copied from the epic's page.
-Edit an epic in the Bottleneck desktop app.
+Without an ID, it lists epics.
+
+`--epic` on `add` and `edit` puts a task in an epic, by title, UUID, or reference. `add` files the
+task in the epic's project unless you pass `--project`. `edit <id> --epic ""` takes a task out.
+A task and its epic must share a project, so pass both `--project` and `--epic` to move a task
+to an epic in another one. If the epic has a branch and the task is running or has an open
+worktree, add it in the desktop app, which can move its work to that branch.
+
+Create or edit an epic in the Bottleneck desktop app.
 Upgrade the app and CLI together when using a shared database with epics.

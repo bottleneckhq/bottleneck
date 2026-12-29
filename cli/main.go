@@ -31,10 +31,10 @@ func usage() string {
   bottleneck                      Open the board
   bottleneck status               List your open tasks
   bottleneck tasks [id]           Describe your open tasks, or one task, for an agent to read
-  bottleneck epics <id>           Show an epic's notes and all its tasks
+  bottleneck epics [id]           List epics, or show one epic's notes and all its tasks
   bottleneck add [prompt]         Add a task to To do. It also reads the prompt from stdin
   bottleneck models <provider>    List model IDs and effort choices from an installed provider
-  bottleneck edit <id> [flags]    Edit a task's title, prompt, project, or agent settings
+  bottleneck edit <id> [flags]    Edit a task's title, prompt, project, epic, or agent settings
   bottleneck start <id>           Queue a draft to run in the desktop app
   bottleneck reply <id> [text]     Send a follow-up through the desktop app (or read it from stdin)
   bottleneck merge <id>           Merge the task's work. Use --message to set the commit subject
@@ -44,7 +44,9 @@ func usage() string {
   bottleneck uninstall [agent]    Stop tracking them. Your tasks are kept
   bottleneck version              Show the version
 
-tasks, add and edit take --project <name>. add uses the current folder's project without it.
+tasks, epics, add and edit take --project <name>. add uses the current folder's project without it.
+add and edit take --epic <title or id>. add then uses the epic's project unless you pass --project.
+edit --epic "" takes a task out of its epic.
 add and edit take --title, --provider, --model, --effort and --permission-mode.
 edit takes --prompt <text> to replace the original prompt.
 Task arguments accept a UUID or a Bottleneck reference (bottleneck-task#<uuid>).
@@ -213,18 +215,21 @@ func tasks(args []string) error {
 	return board.Brief(os.Stdout, s, project)
 }
 
-// epics describes one epic and every task in it. Epics are edited in the desktop app.
+// epics lists epics, or describes one and every task in it. Epics are edited in the desktop app.
 func epics(args []string, output io.Writer) error {
-	ids, err := parse("epics", args, nil)
+	var project string
+	ids, err := parse("epics", args, map[string]*string{"project": &project})
 	if err != nil {
 		return err
 	}
-	if len(ids) != 1 || ids[0] == "" {
-		return errors.New("use bottleneck epics with one epic ID, copied from the epic's page in the desktop app")
+	if len(ids) > 1 || len(ids) == 1 && (ids[0] == "" || project != "") {
+		return errors.New("use one epic ID, or --project <name>")
 	}
-	id, err := recordID("epic", ids[0])
-	if err != nil {
-		return err
+	var id string
+	if len(ids) == 1 {
+		if id, err = recordID("epic", ids[0]); err != nil {
+			return err
+		}
 	}
 	s, err := store.Open()
 	if err != nil {
@@ -234,16 +239,37 @@ func epics(args []string, output io.Writer) error {
 	if err := track.Reconcile(s); err != nil && !store.WriteBlocked(err) {
 		return err
 	}
-	return board.ShowEpic(output, s, id)
+	if id != "" {
+		return board.ShowEpic(output, s, id)
+	}
+	if project != "" {
+		p, err := s.ProjectNamed(project)
+		if err != nil {
+			return err
+		}
+		project = p.ID
+	}
+	return board.Epics(output, s, project)
+}
+
+// findEpic reads an --epic value: a title, an ID, or a reference.
+func findEpic(c *store.Conn, value, project string) (*store.Epic, error) {
+	name, err := recordID("epic", value)
+	if err != nil {
+		return nil, err
+	}
+	return c.EpicNamed(name, project)
 }
 
 // add files a task without starting it.
 func add(args []string, input *os.File, output io.Writer) error {
 	var name, title string
+	var epicName *string
 	var options taskOptions
 	flags := commandFlags("add")
 	flags.StringVar(&name, "project", "", "")
 	flags.StringVar(&title, "title", "", "")
+	stringOption(flags, "epic", &epicName)
 	options.flags(flags)
 	words, err := parseFlags(flags, args)
 	if err != nil {
@@ -251,6 +277,9 @@ func add(args []string, input *os.File, output io.Writer) error {
 	}
 	if err := options.validateAdd(); err != nil {
 		return err
+	}
+	if epicName != nil && *epicName == "" {
+		return errors.New("--epic needs a value. See bottleneck epics for choices")
 	}
 	prompt := strings.Join(words, " ")
 	if info, err := input.Stat(); len(words) == 0 && err == nil && info.Mode()&os.ModeCharDevice == 0 {
@@ -268,7 +297,7 @@ func add(args []string, input *os.File, output io.Writer) error {
 	if title == "" {
 		title, body = track.Split(prompt)
 	}
-	task, err := file(name, title, body, options)
+	task, epic, err := file(name, title, body, epicName, options)
 	if store.WriteBlocked(err) {
 		return fmt.Errorf("nothing was added, because your tasks can't be changed from here. An agent in a sandbox has to run this outside it (%w)", err)
 	}
@@ -276,17 +305,33 @@ func add(args []string, input *os.File, output io.Writer) error {
 		return err
 	}
 	fmt.Fprintf(output, "Added “%s” to To do in %s. It won't run until you start it.\nid %s\n", task.Title, task.Project, task.ID)
+	if epic != nil {
+		fmt.Fprintf(output, "epic “%s”\n", epic.Title)
+	}
 	printTaskOptions(output, *task, &task.PermissionMode)
 	return nil
 }
 
-func file(name, title, body string, options taskOptions) (*store.Task, error) {
+func file(name, title, body string, epicName *string, options taskOptions) (*store.Task, *store.Epic, error) {
 	s, err := store.Open()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer s.Close()
 	var task *store.Task
+	var epic *store.Epic
+	if epicName != nil {
+		var project store.Project
+		if name != "" {
+			if project, err = s.ProjectNamed(name); err != nil {
+				return nil, nil, err
+			}
+		}
+		if epic, err = findEpic(&s.Conn, *epicName, project.ID); err != nil {
+			return nil, nil, err
+		}
+		name = epic.ProjectID
+	}
 	create := func(c *store.Conn, settings store.Task) (err error) {
 		mode := options.mode
 		if mode == nil {
@@ -302,12 +347,15 @@ func file(name, title, body string, options taskOptions) (*store.Task, error) {
 		if err == nil && mode != nil {
 			err = c.SetMode(task, task.Provider, *mode)
 		}
+		if err == nil && epic != nil {
+			err = c.SetEpic(task, epic.ID)
+		}
 		return err
 	}
 	if name == "" {
 		folder, err := os.Getwd()
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		err = track.WithProjectFor(s, folder, func(c *store.Conn, p store.Project) error {
 			settings := store.Task{ProjectID: p.ID}
@@ -316,15 +364,15 @@ func file(name, title, body string, options taskOptions) (*store.Task, error) {
 			}
 			return create(c, settings)
 		})
-		return task, err
+		return task, epic, err
 	}
 	project, err := s.ProjectNamed(name)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	settings := store.Task{ProjectID: project.ID}
 	if err := options.apply(&s.Conn, &settings, project.Path); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	err = s.Tx(func(c *store.Conn) error {
 		if _, err := c.ProjectNamed(project.ID); err != nil {
@@ -332,7 +380,7 @@ func file(name, title, body string, options taskOptions) (*store.Task, error) {
 		}
 		return create(c, settings)
 	})
-	return task, err
+	return task, epic, err
 }
 
 // parse reads flags anywhere among the words, so one after the prompt isn't taken for text.

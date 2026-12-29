@@ -135,10 +135,117 @@ func TestEpicsShowsEveryTask(t *testing.T) {
 
 	requireActionError(t, epics([]string{ids[0]}, io.Discard), "no epic has the ID")
 	requireActionError(t, epics([]string{"bottleneck-task#" + ids[0]}, io.Discard), "bottleneck tasks")
-	requireActionError(t, epics(nil, io.Discard), "one epic ID")
+	for _, args := range [][]string{nil, {"--project", p.Name}} {
+		var list bytes.Buffer
+		if err := epics(args, &list); err != nil || !strings.Contains(list.String(), "- Launch\n  id "+id+", test-project, 1 of 2 done") {
+			t.Errorf("epics %v: %s (%v)", args, &list, err)
+		}
+	}
+	requireActionError(t, epics([]string{""}, io.Discard), "one epic ID")
 	requireActionError(t, tasks([]string{reference}), "bottleneck epics")
 	_, err = taskCLI(t, "start", reference)
 	requireActionError(t, err, "bottleneck epics")
+}
+
+func TestAssignEpic(t *testing.T) {
+	s, p := taskStore(t)
+	other, err := s.CreateProject("other-project", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(os.Getenv("BOTTLENECK_USER_DATA"), "bottleneck.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	newEpic := func(project, title, extra string) string {
+		t.Helper()
+		id := store.NewID()
+		if _, err := db.Exec(`INSERT INTO epics (id, project_id, title, body, created_at, updated_at, device_id, extra)
+			VALUES (?, ?, ?, '', 1, 1, 'device', ?)`, id, project, title, extra); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	launch := newEpic(p.ID, "Launch", "{}")
+	shared := newEpic(p.ID, "Shared", `{"branch":"epic/shared"}`)
+	elsewhere := newEpic(other.ID, "Elsewhere", "{}")
+	newEpic(p.ID, "Twin", "{}")
+	newEpic(other.ID, "Twin", "{}")
+
+	// The epic decides the project, because Bot runs in a folder of its own.
+	var out bytes.Buffer
+	if err := add([]string{"Work", "--epic", "launch"}, os.Stdin, &out); err != nil || !strings.Contains(out.String(), "epic “Launch”") {
+		t.Fatalf("add: %s (%v)", &out, err)
+	}
+	list, err := s.EpicTasks(launch)
+	if err != nil || len(list) != 1 || list[0].ProjectID != p.ID || list[0].Status != store.Draft {
+		t.Fatalf("epic tasks: %+v, %v", list, err)
+	}
+	id := list[0].ID
+	for _, test := range []struct{ epic, project, text string }{
+		{"Missing", p.Name, "Choices: Launch, Shared, Twin"},
+		{"Twin", "", "more than one epic"},
+		{elsewhere, p.Name, "belongs to the project other-project"},
+		{"bottleneck-task#" + id, "", "bottleneck tasks"},
+		{"", "", "--epic needs a value"},
+	} {
+		args := []string{"Must not save", "--epic", test.epic}
+		if test.project != "" {
+			args = append(args, "--project", test.project)
+		}
+		requireActionError(t, add(args, os.Stdin, io.Discard), test.text)
+	}
+	if tasks, err := s.Tasks(0); err != nil || len(tasks) != 1 {
+		t.Fatalf("invalid add left tasks: %+v, %v", tasks, err)
+	}
+
+	in := func(want, project string) {
+		t.Helper()
+		if got, err := s.Task(id); err != nil || got.EpicID != want || got.ProjectID != project {
+			t.Fatalf("expected epic %q in %s, got %+v, %v", want, project, got, err)
+		}
+	}
+	edit := func(args ...string) {
+		t.Helper()
+		if out, err := taskCLI(t, "edit", id, args...); err != nil || !strings.Contains(out, "epic") {
+			t.Fatalf("edit %v: %s (%v)", args, out, err)
+		}
+	}
+	edit("--epic", "")
+	in("", p.ID)
+	target := "tasks." + id + ".worktreeTarget"
+	if _, err := db.Exec(`INSERT INTO settings (id, scope, project_id, key, value, created_at, updated_at, device_id)
+		VALUES (?, 'project', ?, ?, '"old"', 1, 1, 'device')`, store.NewID(), p.ID, target); err != nil {
+		t.Fatal(err)
+	}
+	edit("--epic", "bottleneck-epic#"+shared, "--title", "Renamed")
+	in(shared, p.ID)
+	var value string
+	if err := db.QueryRow("SELECT value FROM settings WHERE key = ?", target).Scan(&value); err != nil || value != "null" {
+		t.Fatalf("the old target still wins over the epic's branch: %s, %v", value, err)
+	}
+	_, err = taskCLI(t, "edit", id, "--project", other.ID)
+	requireActionError(t, err, "remove this task from its epic")
+	edit("--project", other.ID, "--epic", "Elsewhere")
+	in(elsewhere, other.ID)
+
+	// Only the desktop app can move work that has started to the epic's branch.
+	queued, err := s.CreateTask(p.ID, "Queued", "", "codex", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetStatus(queued, store.Queued, ""); err != nil {
+		t.Fatal(err)
+	}
+	_, err = taskCLI(t, "edit", queued.ID, "--epic", "Shared", "--title", "Must not save")
+	requireActionError(t, err, "in the desktop app")
+	if got, err := s.Task(queued.ID); err != nil || got.EpicID != "" || got.Title != "Queued" {
+		t.Fatalf("refused edit changed the task: %+v, %v", got, err)
+	}
+	if _, err := taskCLI(t, "edit", queued.ID, "--epic", "Launch"); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestAddWithAgentSettings(t *testing.T) {

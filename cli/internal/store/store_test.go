@@ -246,7 +246,7 @@ func TestEpicsAreSeparateFromTasks(t *testing.T) {
 		t.Fatal(err)
 	}
 	found, err := s.Epic(epic)
-	if err != nil || found == nil || *found != (Epic{epic, project.Name, "Epic", "Goal", "epic/checkout"}) {
+	if err != nil || found == nil || *found != (Epic{epic, project.ID, project.Name, "Epic", "Goal", "epic/checkout"}) {
 		t.Fatalf("epic: %v, %v", found, err)
 	}
 	if missing, err := s.Epic(child.ID); err != nil || missing != nil {

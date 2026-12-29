@@ -31,7 +31,10 @@ epics, and epics cannot be deleted yet.
 
 The epic's page copies a `bottleneck-epic#<uuid>` reference. Paste it into a prompt, reply,
 or epic's notes to link to the epic, or pass it to `bottleneck epics` to read the epic and
-its tasks from the terminal. Right-click an epic in a project's list to copy the ID alone.
+its tasks from the terminal. `bottleneck epics` alone lists them. Bot and other agents put a task in
+an epic with `--epic` on `bottleneck add` or `bottleneck edit`. The CLI can't move existing work to
+an epic's branch, so it refuses a running task, or one with an open worktree, if the epic has one.
+Right-click an epic in a project's list to copy the ID alone.
 
 ## A branch for the epic
 
@@ -70,4 +73,5 @@ notes in `body`. An optional `branch`, kept in `extra`, names its Git branch. Th
 over desktop-only IPC, so mods can read it but not create or rename branches. It has no status, agent, runs, or timeline. Its tasks carry `epicId` in
 `extra`. Up to migration 8, an epic was a task record marked with `epic`. Migration 9 moves
 those to the table with the same IDs, and drops their timeline events. Upgrade the desktop
-app and CLI together. The CLI labels epic tasks and reads epics, and leaves editing them to the app.
+app and CLI together. The CLI labels epic tasks, reads epics, and
+sets a task's `epicId`. It leaves creating and editing epics to the app.

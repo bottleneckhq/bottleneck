@@ -119,6 +119,15 @@ func Show(w io.Writer, s *store.Store, id string) error {
 			fmt.Fprintf(w, "%s: %s\n", setting.label, clean(setting.value))
 		}
 	}
+	if t.EpicID != "" {
+		epic, err := s.Epic(t.EpicID)
+		if err != nil {
+			return err
+		}
+		if epic != nil {
+			fmt.Fprintf(w, "Epic: %s, id %s\n", clean(epic.Title), epic.ID)
+		}
+	}
 	if reason := waitingFor(*t); reason != "" {
 		fmt.Fprintf(w, "Waiting for: %s\n", reason)
 	}
@@ -176,6 +185,37 @@ func History(w io.Writer, s *store.Store, id string) error {
 	return nil
 }
 
+// Epics lists epics with their progress. A project ID limits it to one project.
+func Epics(w io.Writer, s *store.Store, project string) error {
+	epics, err := s.Epics(project)
+	if err != nil {
+		return err
+	}
+	if len(epics) == 0 {
+		fmt.Fprintln(w, "No epics. Create one in the desktop app.")
+		return nil
+	}
+	fmt.Fprintln(w, "`bottleneck epics <id>` shows one epic's notes and tasks.")
+	for _, e := range epics {
+		tasks, err := s.EpicTasks(e.ID)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(w, "\n- %s\n  id %s, %s, %s\n", clean(e.Title), e.ID, clean(e.Project), progress(tasks))
+	}
+	return nil
+}
+
+func progress(tasks []store.Task) string {
+	done := 0
+	for _, t := range tasks {
+		if t.Status == store.Done {
+			done++
+		}
+	}
+	return fmt.Sprintf("%d of %d done", done, len(tasks))
+}
+
 // ShowEpic describes an epic and every task in it, finished ones included.
 func ShowEpic(w io.Writer, s *store.Store, id string) error {
 	epic, err := s.Epic(id)
@@ -189,13 +229,7 @@ func ShowEpic(w io.Writer, s *store.Store, id string) error {
 	if err != nil {
 		return err
 	}
-	done := 0
-	for _, t := range tasks {
-		if t.Status == store.Done {
-			done++
-		}
-	}
-	fmt.Fprintf(w, "%s\nEpic id %s · %s\n%d of %d done\n", clean(epic.Title), epic.ID, clean(epic.Project), done, len(tasks))
+	fmt.Fprintf(w, "%s\nEpic id %s · %s\n%s\n", clean(epic.Title), epic.ID, clean(epic.Project), progress(tasks))
 	if epic.Branch != "" {
 		fmt.Fprintf(w, "Tasks merge into %s\n", clean(epic.Branch))
 	}

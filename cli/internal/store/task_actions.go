@@ -213,3 +213,75 @@ func (c *Conn) HasLocalProject(t *Task) error {
 	}
 	return err
 }
+
+// SetEpic adds a task to an epic in its project, or takes it out when the ID is empty.
+// It records what the desktop app does. Call it in a transaction.
+func (c *Conn) SetEpic(t *Task, epicID string) error {
+	if t.EpicID == epicID {
+		return nil
+	}
+	message := "Removed from epic"
+	if epicID != "" {
+		epic, err := c.EpicNamed(epicID, t.ProjectID)
+		if err != nil {
+			return err
+		}
+		if epic.Branch != "" {
+			if err := c.followEpicBranch(t, epic); err != nil {
+				return err
+			}
+		}
+		message = "Added to epic"
+	}
+	at := t.UpdatedAt + 1 // Not activity, so the task keeps its place.
+	if _, err := c.q.Exec(`UPDATE tasks SET updated_at = ?1, extra = CASE WHEN ?2 = '' THEN json_remove(extra, '$.epicId')
+		ELSE json_set(extra, '$.epicId', ?2) END WHERE id = ?3`, at, epicID, t.ID); err != nil {
+		return err
+	}
+	t.EpicID, t.UpdatedAt = epicID, at
+	if err := c.log("task", t.ID, max(now(), at)); err != nil {
+		return err
+	}
+	return c.AddEvent(t.ID, "", "task.updated", message, nil)
+}
+
+// followEpicBranch makes the task's next worktree start from its epic's branch. Only the
+// desktop app can move a worktree that exists or is being set up.
+func (c *Conn) followEpicBranch(t *Task, epic *Epic) error {
+	list, err := c.Worktrees(t.ID)
+	if err != nil {
+		return err
+	}
+	active, err := c.HasActiveRun(t.ID)
+	if err != nil {
+		return err
+	}
+	if active || t.Status == Queued || t.Status == Working || anyOpen(list) {
+		return fmt.Errorf("tasks in “%s” merge into %s, and this task's work has to move there. Add it to the epic in the desktop app", epic.Title, epic.Branch)
+	}
+	// A target picked earlier would otherwise win over the epic's branch.
+	key := "tasks." + t.ID + ".worktreeTarget"
+	rows, err := c.q.Query(`SELECT key FROM settings WHERE scope = 'project' AND project_id = ?1 AND deleted_at IS NULL
+		AND value != 'null' AND (key = ?2 OR substr(key, 1, length(?2) + 1) = ?2 || '.')`, t.ProjectID, key)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var keys []string
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil {
+			return err
+		}
+		keys = append(keys, key)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, key := range keys {
+		if err := c.setTaskSetting(t.ProjectID, key, "null"); err != nil {
+			return err
+		}
+	}
+	return nil
+}

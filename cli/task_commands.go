@@ -41,6 +41,7 @@ func taskCommand(command string, args []string, input *os.File, output io.Writer
 		stringOption(flags, "title", &changes.title)
 		stringOption(flags, "prompt", &changes.prompt)
 		stringOption(flags, "project", &changes.project)
+		stringOption(flags, "epic", &changes.epic)
 		changes.options.flags(flags)
 	case "merge":
 		stringOption(flags, "message", &subject)
@@ -162,12 +163,13 @@ var switchProviders = []string{"claude", "codex", "grok"}
 
 type taskEdit struct {
 	title, prompt, project *string
+	epic                   *string // Empty takes the task out of its epic.
 	options                taskOptions
 }
 
 func (e taskEdit) save(s *store.Store, id string, output io.Writer) error {
 	o := e.options
-	if e.title == nil && e.prompt == nil && e.project == nil &&
+	if e.title == nil && e.prompt == nil && e.project == nil && e.epic == nil &&
 		o.provider == nil && o.model == nil && o.effort == nil && o.mode == nil {
 		return errors.New("specify at least one field to edit. See bottleneck edit --help")
 	}
@@ -195,13 +197,24 @@ func (e taskEdit) save(s *store.Store, id string, output io.Writer) error {
 		}
 		next.ProjectID, next.Project = project.ID, project.Name
 	}
+	epicID := before.EpicID
+	if e.epic != nil {
+		epicID = ""
+		if *e.epic != "" {
+			epic, err := findEpic(&s.Conn, *e.epic, next.ProjectID)
+			if err != nil {
+				return err
+			}
+			epicID = epic.ID
+		}
+	}
 	last, err := s.LastProvider(id)
 	if err != nil {
 		return err
 	}
 	if next.ProjectID != before.ProjectID {
-		if before.EpicID != "" {
-			return errors.New("remove this task from its epic before moving it")
+		if before.EpicID != "" && e.epic == nil {
+			return errors.New("remove this task from its epic before moving it, or pass --epic with one in the new project")
 		}
 		if last != "" {
 			return errors.New("the project cannot change after a task has started")
@@ -277,19 +290,25 @@ func (e taskEdit) save(s *store.Store, id string, output io.Writer) error {
 				fields = append(fields, "permissionMode")
 			}
 		}
-		if len(fields) == 0 {
-			return nil
+		if len(fields) > 0 {
+			if err := c.Edit(&next); err != nil {
+				return err
+			}
+			data := map[string]any{"fields": fields}
+			if last != "" && (next.Provider != before.Provider || next.Model != before.Model) {
+				// Replaces what was picked in the app for an earlier change. Without a choice,
+				// a new model resumes the session and a new agent gets recent messages.
+				data["switchContext"] = nil
+			}
+			if err := c.AddEvent(id, "", "task.updated", "Task updated", data); err != nil {
+				return err
+			}
 		}
-		if err := c.Edit(&next); err != nil {
-			return err
+		if epicID != before.EpicID {
+			fields = append(fields, "epic")
+			return c.SetEpic(&next, epicID)
 		}
-		data := map[string]any{"fields": fields}
-		if last != "" && (next.Provider != before.Provider || next.Model != before.Model) {
-			// Replaces what was picked in the app for an earlier change. Without a choice,
-			// a new model resumes the session and a new agent gets recent messages.
-			data["switchContext"] = nil
-		}
-		return c.AddEvent(id, "", "task.updated", "Task updated", data)
+		return nil
 	}); err != nil {
 		return err
 	}

@@ -49,8 +49,8 @@ type Task struct {
 
 // Epic is a titled collection of tasks in one project. The desktop app edits them.
 type Epic struct {
-	ID, Project, Title, Body string
-	Branch                   string // The branch its tasks start from and merge into. Empty without one.
+	ID, ProjectID, Project, Title, Body string
+	Branch                              string // The branch its tasks start from and merge into. Empty without one.
 }
 
 type Run struct {
@@ -207,16 +207,70 @@ func (c *Conn) Task(id string) (*Task, error) {
 
 // Epic returns nil when the epic doesn't exist.
 func (c *Conn) Epic(id string) (*Epic, error) {
-	var e Epic
-	err := c.q.QueryRow(`SELECT e.id, p.name, e.title, e.body, COALESCE(json_extract(e.extra, '$.branch'), '') FROM epics e JOIN projects p ON p.id = e.project_id
-		WHERE e.deleted_at IS NULL AND e.id = ?`, id).Scan(&e.ID, &e.Project, &e.Title, &e.Body, &e.Branch)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
+	list, err := c.epics(" AND e.id = ?", id)
+	if err != nil || len(list) == 0 {
+		return nil, err
 	}
+	return &list[0], nil
+}
+
+// Epics lists every epic, oldest first. A project ID limits it to one project.
+func (c *Conn) Epics(project string) ([]Epic, error) {
+	return c.epics(" AND ?1 IN ('', e.project_id) AND p.deleted_at IS NULL", project)
+}
+
+func (c *Conn) epics(filter string, args ...any) ([]Epic, error) {
+	rows, err := c.q.Query(`SELECT e.id, e.project_id, p.name, e.title, e.body, COALESCE(json_extract(e.extra, '$.branch'), '')
+		FROM epics e JOIN projects p ON p.id = e.project_id WHERE e.deleted_at IS NULL`+filter+" ORDER BY e.created_at, e.id", args...)
 	if err != nil {
 		return nil, err
 	}
-	return &e, nil
+	defer rows.Close()
+	var list []Epic
+	for rows.Next() {
+		var e Epic
+		if err := rows.Scan(&e.ID, &e.ProjectID, &e.Project, &e.Title, &e.Body, &e.Branch); err != nil {
+			return nil, err
+		}
+		list = append(list, e)
+	}
+	return list, rows.Err()
+}
+
+// EpicNamed finds an epic by its title or ID. A project ID limits it to one project.
+func (c *Conn) EpicNamed(name, project string) (*Epic, error) {
+	list, err := c.Epics("")
+	if err != nil {
+		return nil, err
+	}
+	var found []Epic
+	var titles, ids []string
+	for _, e := range list {
+		inside := project == "" || e.ProjectID == project
+		if strings.EqualFold(e.ID, name) {
+			if !inside {
+				return nil, fmt.Errorf("the epic “%s” belongs to the project %s. A task and its epic must share a project", e.Title, e.Project)
+			}
+			return &e, nil
+		}
+		if !inside {
+			continue
+		}
+		if strings.EqualFold(e.Title, name) {
+			found = append(found, e)
+			ids = append(ids, e.ID+" ("+e.Project+")")
+		}
+		titles = append(titles, e.Title)
+	}
+	switch {
+	case len(found) == 1:
+		return &found[0], nil
+	case len(found) > 1:
+		return nil, fmt.Errorf("more than one epic is titled %q. Use an ID: %s", name, strings.Join(ids, ", "))
+	case len(titles) == 0:
+		return nil, fmt.Errorf("no epic is titled %q, and there are none to choose from. Create one in the desktop app", name)
+	}
+	return nil, fmt.Errorf("no epic is titled %q. Choices: %s", name, strings.Join(titles, ", "))
 }
 
 // EpicTasks lists every task in an epic, including all the finished ones.
