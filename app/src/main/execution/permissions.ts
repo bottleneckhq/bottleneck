@@ -461,6 +461,7 @@ export function createExecutionPermissions(
         if (note?.trim())
           createTaskRepliesService(db, current.run.deviceId, tasks).submit({ id, message: note });
         if (current.requests.size === 1) store.waiting(current.run.id, false);
+        else tasks.recordActivity(id);
       });
       settle(current, requestId, request, { decision, ...(note ? { note } : {}) });
       return get(id);
@@ -509,6 +510,7 @@ export function createExecutionPermissions(
         // A separate kind keeps answers out of the next turn's follow-up replies.
         if (!approvesPlan) audit(current, "user.answer", lines.join("\n"));
         if (current.requests.size === 1) store.waiting(current.run.id, false);
+        else tasks.recordActivity(id);
       });
       settle(current, requestId, request, { decision: "allow", answers });
       return get(id);

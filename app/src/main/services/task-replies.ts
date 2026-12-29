@@ -8,7 +8,7 @@ import type { AttachmentsService } from "./attachments.js";
 import { continueFromTerminal } from "./external-runs.js";
 import type { TasksService } from "./tasks.js";
 
-/** Replies are timeline records; task intent remains unchanged. */
+/** Replies are timeline records; they only change a task's status and activity time. */
 export function createTaskRepliesService(
   db: Database,
   deviceId: string,
@@ -76,9 +76,10 @@ export function createTaskRepliesService(
             "SELECT 1 FROM runs WHERE task_id = ? AND status != 'exited' AND deleted_at IS NULL LIMIT 1",
           )
           .get(id);
-        return live || task.status === "working" || task.status === "queued"
-          ? task
-          : tasks.update({ id, status: "queued" });
+        if (!live && task.status !== "working" && task.status !== "queued")
+          return tasks.update({ id, status: "queued" });
+        tasks.recordActivity(id);
+        return tasks.get(id);
       });
     },
   };

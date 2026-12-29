@@ -185,7 +185,10 @@ func prompt(c *store.Conn, e Event, state session, task *store.Task, place *loca
 			if err := state.save(c, e.Provider, e.SessionID); err != nil {
 				return err
 			}
-			return resume(c, task)
+			if err := resume(c, task); err != nil {
+				return err
+			}
+			return c.Touch(task)
 		}
 		if err := c.FinishRun(&task.Run, store.Cancelled, "Continued in another session."); err != nil {
 			return err
@@ -216,6 +219,10 @@ func prompt(c *store.Conn, e Event, state session, task *store.Task, place *loca
 		return err
 	}
 	if err := c.SetStatus(task, store.Working, ""); err != nil {
+		return err
+	}
+	// It may already be working, when this continues another turn.
+	if err := c.Touch(task); err != nil {
 		return err
 	}
 	state = session{Task: task.ID, PID: e.PID, Turn: turn, CWD: e.CWD, Tree: tree}
@@ -287,7 +294,10 @@ func wait(c *store.Conn, task *store.Task, reason string) error {
 	if err := c.SetRunStatus(&task.Run, store.NeedsYou); err != nil {
 		return err
 	}
-	return c.SetStatus(task, store.NeedsYou, reason)
+	if err := c.SetStatus(task, store.NeedsYou, reason); err != nil {
+		return err
+	}
+	return c.Touch(task)
 }
 
 func resume(c *store.Conn, task *store.Task) error {
@@ -301,7 +311,10 @@ func finish(c *store.Conn, task *store.Task, exit, message, status, reason strin
 	if err := c.FinishRun(&task.Run, exit, message); err != nil {
 		return err
 	}
-	return c.SetStatus(task, status, reason)
+	if err := c.SetStatus(task, status, reason); err != nil {
+		return err
+	}
+	return c.Touch(task)
 }
 
 // Blocked marks a task whose agent is open but hasn't sent its first prompt. It's

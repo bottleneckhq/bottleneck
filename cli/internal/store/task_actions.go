@@ -197,7 +197,7 @@ func (c *Conn) Reply(t *Task, message string) error {
 		return err
 	}
 	if active || t.Status == Working || t.Status == Queued {
-		return nil
+		return c.Touch(t)
 	}
 	return c.Queue(t)
 }

@@ -39,6 +39,26 @@ const mutableFields = [
   "tags",
 ] as const;
 
+/** What a draft will send: its title stands in for an empty prompt. */
+const promptOf = (task: Task) => (task.body.trim() ? task.body : task.title);
+
+/**
+ * Whether a change is part of the task's conversation: an edited draft prompt, a run that was
+ * requested, started, or ended, or an agent asking for something. The CLI's `converses` must match.
+ */
+function continuesConversation(previous: Task, next: Task): boolean {
+  if (previous.status === "draft" && promptOf(previous) !== promptOf(next)) return true;
+  if (next.status === previous.status && next.needsInputReason === previous.needsInputReason)
+    return false;
+  return (
+    next.status === "queued" ||
+    next.status === "working" ||
+    previous.status === "working" ||
+    // Without a reason, a person moved the task there.
+    next.needsInputReason !== null
+  );
+}
+
 /** Owns each task mutation and the timeline/outbox writes that accompany it. */
 export function createTasksService(
   db: Database,
@@ -79,14 +99,13 @@ export function createTasksService(
   }
 
   /**
-   * `updatedAt` orders and ages cards by activity, so only a state change brings it to the current
-   * time. Other edits add 1 ms, which keeps the card's place but still shows that it changed.
+   * `updatedAt` orders and ages cards by their conversation, so only the user's or the agent's side
+   * of it brings it to the current time. Other changes, such as moving a card, add 1 ms, which
+   * keeps the card's place but still shows that it changed.
    */
-  function touch(previous: Task, next: Task): Task {
-    const stateChanged =
-      next.status !== previous.status || next.needsInputReason !== previous.needsInputReason;
+  function touch(previous: Task, next: Task, spoke = continuesConversation(previous, next)): Task {
     const updatedAt = previous.updatedAt + 1;
-    return validate({ ...next, updatedAt: stateChanged ? Math.max(now(), updatedAt) : updatedAt });
+    return validate({ ...next, updatedAt: spoke ? Math.max(now(), updatedAt) : updatedAt });
   }
 
   function commit(
@@ -329,7 +348,11 @@ export function createTasksService(
           ? { switchContext: context ?? null }
           : null;
       if (changed.length === 0 && uploads.length === 0 && !switched) return previous;
-      const task = touch(previous, withColumn(previous, validated, outcome));
+      const task = touch(
+        previous,
+        withColumn(previous, validated, outcome),
+        uploads.length > 0 || continuesConversation(previous, validated),
+      );
       return transaction(db, () => {
         if (task.projectId !== previous.projectId)
           moveSettings(task.id, previous.projectId, task.projectId);
@@ -351,6 +374,22 @@ export function createTasksService(
         return task;
       });
     },
+    /**
+     * Brings `updatedAt` to the current time for a message or run that leaves the status alone,
+     * such as a reply to a working agent. Its own event is already in the timeline.
+     */
+    recordActivity(id: string) {
+      const previous = tasks.get(id);
+      if (!previous || previous.deletedAt !== null) return;
+      transaction(db, () => {
+        const task = tasks.save(touch(previous, previous, true));
+        db.prepare("INSERT INTO change_log (entity, entity_id, changed_at) VALUES (?, ?, ?)").run(
+          "task",
+          id,
+          task.updatedAt,
+        );
+      });
+    },
     /** Records that a card moved to a column. The caller does what the column asks for. */
     move(
       id: string,
@@ -358,11 +397,8 @@ export function createTasksService(
       data: { from: string; by: "user" | "agent"; ran: boolean },
     ): Task {
       const previous = requireTask(id);
-      const next = { ...previous, updatedAt: Math.max(now(), previous.updatedAt + 1) };
-      return commit(placeTask(boardLayout(), next, columnId), "task.moved", "Card moved", {
-        ...data,
-        to: columnId,
-      });
+      const next = touch(previous, placeTask(boardLayout(), previous, columnId));
+      return commit(next, "task.moved", "Card moved", { ...data, to: columnId });
     },
     /**
      * Keeps a card's column correct under a new layout. The user didn't edit the task, so it
@@ -388,9 +424,9 @@ export function createTasksService(
     archive(id: string): Task {
       return transaction(db, () => {
         const previous = requireTask(id);
-        const timestamp = Math.max(now(), previous.updatedAt + 1);
+        const deletedAt = Math.max(now(), previous.updatedAt + 1);
         return commit(
-          { ...previous, deletedAt: timestamp, updatedAt: timestamp },
+          touch(previous, { ...previous, deletedAt }),
           "task.archived",
           "Task archived",
           {},

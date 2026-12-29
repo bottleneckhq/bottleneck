@@ -264,8 +264,8 @@ func (c *Conn) ArchiveTask(t *Task) error {
 		return errors.New("wait for the agent to finish, or stop it, before archiving the task")
 	}
 	at := max(now(), t.UpdatedAt+1)
-	err = c.q.QueryRow(`UPDATE tasks SET deleted_at = ?1, updated_at = ?1
-		WHERE id = ?2 AND deleted_at IS NULL RETURNING updated_at`, at, t.ID).Scan(&at)
+	err = c.q.QueryRow(`UPDATE tasks SET deleted_at = ?1, updated_at = updated_at + 1
+		WHERE id = ?2 AND deleted_at IS NULL RETURNING deleted_at`, at, t.ID).Scan(&at)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -293,6 +293,33 @@ func (c *Conn) HasActiveRun(id string) (bool, error) {
 	return active, err
 }
 
+// prompt is what a draft will send. Its title stands in for an empty body.
+func (t Task) prompt() string {
+	if strings.TrimSpace(t.Body) != "" {
+		return t.Body
+	}
+	return t.Title
+}
+
+// converses tells whether a status change is part of the task's conversation: a
+// run that was requested, started, or ended, or an agent asking for something.
+// Without a reason, a person moved the task to Needs input. The desktop app's
+// continuesConversation must match.
+func converses(from, to, reason string) bool {
+	return to == Queued || to == Working || from == Working || reason != ""
+}
+
+// Touch brings a task's time to now for a message or run that leaves its status
+// alone. Other changes add 1 ms, so the task keeps its place.
+func (c *Conn) Touch(t *Task) error {
+	at := max(now(), t.UpdatedAt+1)
+	if _, err := c.q.Exec("UPDATE tasks SET updated_at = ? WHERE id = ?", at, t.ID); err != nil {
+		return err
+	}
+	t.UpdatedAt = at
+	return c.log("task", t.ID, at)
+}
+
 // SetStatus moves a task. It does nothing when the task is already there.
 func (c *Conn) SetStatus(t *Task, status, reason string) error {
 	return c.setStatus(t, status, reason, false)
@@ -302,14 +329,17 @@ func (c *Conn) setStatus(t *Task, status, reason string, assigned bool) error {
 	if t.Status == status && t.Reason == reason {
 		return nil
 	}
-	at := max(now(), t.UpdatedAt+1)
+	at := t.UpdatedAt + 1
+	if converses(t.Status, status, reason) {
+		at = max(now(), at)
+	}
 	// The desktop app's board column was chosen for the old status, so its board places the card again.
 	if _, err := c.q.Exec(`UPDATE tasks SET status = ?1, needs_input_reason = NULLIF(?2, ''), updated_at = ?3,
 		extra = CASE WHEN status = ?1 THEN extra ELSE json_remove(extra, '$.placement') END WHERE id = ?4`,
 		status, reason, at, t.ID); err != nil {
 		return err
 	}
-	if err := c.log("task", t.ID, at); err != nil {
+	if err := c.log("task", t.ID, max(now(), at)); err != nil {
 		return err
 	}
 	data := map[string]any{"from": t.Status, "to": status, "needsInputReason": nil}
@@ -350,7 +380,15 @@ func (c *Conn) Assign(t *Task, provider string) error {
 // Edit saves changes to what a task will run. The caller adds the event, once
 // it's done editing.
 func (c *Conn) Edit(t *Task) error {
-	at := t.UpdatedAt + 1 // Not activity, so the task keeps its place.
+	saved, err := c.Task(t.ID)
+	if err != nil {
+		return err
+	}
+	at := t.UpdatedAt + 1
+	// Only a draft's prompt is part of the conversation.
+	if saved != nil && saved.Status == Draft && saved.prompt() != t.prompt() {
+		at = max(now(), at)
+	}
 	if _, err := c.q.Exec(`UPDATE tasks SET project_id = ?, title = ?, body = ?, provider = NULLIF(?, ''), model = NULLIF(?, ''),
 		effort_level = NULLIF(?, ''), updated_at = ? WHERE id = ?`, t.ProjectID, t.Title, t.Body, t.Provider, t.Model, t.Effort, at, t.ID); err != nil {
 		return err

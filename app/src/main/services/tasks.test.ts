@@ -166,14 +166,18 @@ test("status changes fire once, preserve intent, and clear input reasons on exit
   ).toBe(3);
 });
 
-test("only state changes bring updatedAt to the current time", () => {
+test("only the conversation brings updatedAt to the current time", () => {
   let clock = 100;
   const { db, tasks, draft } = setup(() => clock);
   const { id } = draft();
   const edits: Partial<Task>[] = [
     { title: "Renamed" },
     { tags: ["ABC-1"] },
-    { body: "Another prompt" },
+    { status: "needs_input" },
+    { status: "pending_approval" },
+    { status: "done" },
+    { body: "Not a draft" },
+    { status: "draft" },
     { provider: "codex" },
   ];
   for (const [index, edit] of edits.entries()) {
@@ -181,7 +185,7 @@ test("only state changes bring updatedAt to the current time", () => {
     expect(tasks.update({ id, ...edit }).updatedAt).toBe(101 + index);
     // The timeline and outbox keep the time of the edit itself.
     const event = createEventsRepository(db).list({ taskId: id, order: "desc", limit: 1 })[0];
-    expect(event).toMatchObject({ kind: "task.updated", createdAt: clock });
+    expect(event).toMatchObject({ createdAt: clock });
     expect(
       db.prepare("SELECT MAX(changed_at) AS at FROM change_log WHERE entity = 'task'").get()?.[
         "at"
@@ -195,7 +199,28 @@ test("only state changes bring updatedAt to the current time", () => {
   clock = 11_000;
   expect(tasks.update({ ...asked, needsInputReason: "permission" }).updatedAt).toBe(11_000);
   clock = 12_000;
-  expect(tasks.update({ id, title: "Done now", status: "done" }).updatedAt).toBe(12_000);
+  expect(tasks.update({ id, title: "Done now", status: "done" }).updatedAt).toBe(11_001);
+  expect(tasks.archive(id)).toMatchObject({ deletedAt: 12_000, updatedAt: 11_002 });
+});
+
+test("editing a draft's prompt and running it bring updatedAt to the current time", () => {
+  let clock = 100;
+  const { tasks, draft, project } = setup(() => clock);
+  const { id } = draft();
+  const steps: Partial<Task>[] = [
+    { body: "Another prompt" },
+    { status: "queued" },
+    { status: "working" },
+    { status: "pending_approval" },
+  ];
+  for (const step of steps) {
+    clock += 1_000;
+    expect(tasks.update({ id, ...step }).updatedAt).toBe(clock);
+  }
+  // The title is the prompt when there is no other.
+  const short = tasks.create({ projectId: project.id, title: "Fix it", body: "" });
+  clock += 1_000;
+  expect(tasks.update({ id: short.id, title: "Fix it now" }).updatedAt).toBe(clock);
 });
 
 test("rolls back task, event, and outbox together on a failed log write", () => {

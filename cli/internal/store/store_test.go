@@ -54,7 +54,7 @@ func TestTasksSortByLastUpdate(t *testing.T) {
 	}
 }
 
-func TestOnlyStateChangesMoveATask(t *testing.T) {
+func TestOnlyTheConversationMovesATask(t *testing.T) {
 	s, err := OpenPath(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -64,7 +64,7 @@ func TestOnlyStateChangesMoveATask(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	task, err := s.CreateTask(project.ID, "Old", "", "", "", "")
+	task, err := s.CreateTask(project.ID, "Old", "A prompt", "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,25 @@ func TestOnlyStateChangesMoveATask(t *testing.T) {
 	task.Title = "Renamed"
 	check("edit", s.Edit(task), false)
 	check("assign", s.Assign(task, "codex"), false)
-	check("status", s.SetStatus(task, Done, ""), true)
+	check("done", s.SetStatus(task, Done, ""), false)
+	check("reopened", s.SetStatus(task, Review, ""), false)
+	task.Body = "Not a draft"
+	check("body", s.Edit(task), false)
+	check("draft", s.SetStatus(task, Draft, ""), false)
+	task.Body = "Another prompt"
+	check("prompt", s.Edit(task), true)
+	for _, step := range [][2]string{{Queued, ""}, {Working, ""}, {NeedsYou, Approval}, {Working, ""}, {Review, ""}} {
+		if _, err := s.db.Exec("UPDATE tasks SET updated_at = 5 WHERE id = ?", task.ID); err != nil {
+			t.Fatal(err)
+		}
+		task.UpdatedAt = 5
+		check(step[0], s.SetStatus(task, step[0], step[1]), true)
+	}
+	if _, err := s.db.Exec("UPDATE tasks SET updated_at = 5 WHERE id = ?", task.ID); err != nil {
+		t.Fatal(err)
+	}
+	task.UpdatedAt = 5
+	check("touch", s.Touch(task), true)
 }
 
 func TestTasksLeavesOutTheAgentConversation(t *testing.T) {

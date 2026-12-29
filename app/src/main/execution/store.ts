@@ -502,6 +502,8 @@ export function createExecutionStore(
           status: waiting ? "needs_input" : "working",
           needsInputReason: waiting ? "permission" : null,
         });
+        // Another request while one is already waiting.
+        if (waiting && task.status === "needs_input") tasks.recordActivity(task.id);
       });
     },
     /**
@@ -558,6 +560,9 @@ export function createExecutionStore(
             notify = notice(task, "completed", null);
           if (!crashed && status === "needs_input")
             notify = notice(task, "needs_input", needsInput);
+        } else {
+          // The user already moved the task on, such as by stopping it at a permission request.
+          tasks.recordActivity(previous.taskId);
         }
         const { text, commitMessage } = askedForCommit.delete(previous.id)
           ? splitCommitMessage(result.message)

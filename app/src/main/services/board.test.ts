@@ -26,20 +26,20 @@ afterEach(() => {
   for (const db of databases.splice(0)) db.close();
 });
 
-function setup(layout?: BoardLayout, db = openDatabase(":memory:")) {
+function setup(layout?: BoardLayout, db = openDatabase(":memory:"), now = Date.now) {
   if (!databases.includes(db)) databases.push(db);
   migrate(db, migrations);
   const deviceId = getOrCreateDeviceId(db);
-  const tasks = createTasksService(db, deviceId);
+  const tasks = createTasksService(db, deviceId, now);
   const settings = createSettingsService(db, deviceId);
-  const replies = createTaskRepliesService(db, deviceId, tasks);
+  const replies = createTaskRepliesService(db, deviceId, tasks, now);
   const board = createBoardService(db, deviceId, settings, tasks, replies);
   const store = createExecutionStore(
     db,
     deviceId,
     tasks,
     settings,
-    Date.now,
+    now,
     undefined,
     null,
     board.agentFinished,
@@ -115,6 +115,35 @@ test("moving a card doesn't change what its agent is doing", async () => {
   await board.move({ id: task.id, columnId: ids.drafts });
   expect(tasks.get(task.id).status).toBe("draft");
   expect(columnOf(task)).toBe("Drafts");
+});
+
+test("a card's time follows its conversation, not its column", async () => {
+  const { id, layout } = withQa();
+  let clock = Date.now();
+  const { board, create, tasks, store, replies } = setup(layout, undefined, () => clock);
+  const task = create();
+  const updatedAt = () => tasks.get(task.id).updatedAt;
+  /** Whether doing this an hour later counts as activity. */
+  async function counts(work: () => unknown) {
+    clock += 3_600_000;
+    await work();
+    return updatedAt() >= clock;
+  }
+  const move = (columnId: string) => () => board.move({ id: task.id, columnId });
+
+  expect(await counts(move(id))).toBe(false);
+  expect(await counts(move(ids.done))).toBe(false);
+  expect(await counts(move(ids.drafts))).toBe(false);
+  expect(await counts(move(ids.working))).toBe(true);
+  const { run } = store.start(tasks.get(task.id));
+  expect(await counts(move(id))).toBe(false);
+  expect(await counts(() => replies.submit({ id: task.id, message: "Also this" }))).toBe(true);
+  expect(await counts(() => store.waiting(run.id, true))).toBe(true);
+  expect(await counts(() => store.waiting(run.id, true))).toBe(true);
+  expect(await counts(() => store.waiting(run.id, false))).toBe(true);
+  expect(await counts(move(ids.drafts))).toBe(true);
+  const cancelled = { ok: false, cancelled: true, message: "Stopped" };
+  expect(await counts(() => store.finish(run.id, cancelled))).toBe(true);
 });
 
 test("reopens done cards and settles stopped ones", async () => {
