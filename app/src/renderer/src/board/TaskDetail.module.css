@@ -158,6 +158,7 @@
   min-width: 0;
 }
 .what p,
+.messageBubble > p,
 .pastPrompt p {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -190,12 +191,37 @@
   min-width: 10px;
   border-top: 1px solid var(--border);
 }
-.said strong {
-  color: var(--accent);
-}
 .what .response {
   font-size: 12.5px;
   line-height: 1.6;
+}
+
+.messageRow {
+  display: flex;
+  justify-content: flex-end;
+  padding: 4px 16px;
+}
+.messageBubble {
+  min-width: 0;
+  max-width: 82%;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg) var(--radius-lg) var(--radius-sm) var(--radius-lg);
+  background: color-mix(in srgb, var(--surface-2) 92%, var(--accent));
+}
+.messageMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  margin-bottom: 2px;
+  font-size: 11px;
+}
+.messageMeta strong {
+  color: var(--accent);
+}
+.messageBubble > p {
+  color: var(--text);
 }
 
 /* The prompt stays while its answer is read. */
@@ -209,17 +235,17 @@
 .prompts:focus-visible {
   outline-offset: -2px;
 }
-.prompts .what > p {
+.prompts :is(.what, .messageBubble) > p {
   display: -webkit-box;
   -webkit-line-clamp: 4;
   -webkit-box-orient: vertical;
   overflow: hidden;
   font-weight: 600;
 }
-.prompts[data-several] .what > p {
+.prompts[data-several] :is(.what, .messageBubble) > p {
   -webkit-line-clamp: 1;
 }
-.prompts:is(:hover, :focus-within) .what > p {
+.prompts:is(:hover, :focus-within) :is(.what, .messageBubble) > p {
   display: block;
 }
 /* An expanded prompt scrolls instead of covering the whole turn. */
@@ -269,20 +295,10 @@
 .pastPrompt {
   min-width: 0;
 }
-.past:not([open]) .pastPrompt p {
+.pastPrompt p {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.past[open] .pastPrompt p {
-  display: -webkit-box;
-  -webkit-line-clamp: 4;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  max-width: 88ch;
-}
-.past[open] > summary:is(:hover, :focus-visible) .pastPrompt p {
-  -webkit-line-clamp: 16;
 }
 
 .steps > summary {
@@ -303,7 +319,7 @@
 }
 
 @container (max-height: 560px) {
-  .prompts .what > p {
+  .prompts :is(.what, .messageBubble) > p {
     -webkit-line-clamp: 1;
   }
 }
@@ -521,6 +537,9 @@
   }
 }
 @container (max-width: 560px) {
+  .messageBubble {
+    max-width: 94%;
+  }
   .head {
     flex-wrap: wrap;
   }

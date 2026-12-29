@@ -64,11 +64,7 @@ export function TaskActivityTimeline({
     <>
       {turns.map((turn, index) => {
         const latest = index === turns.length - 1;
-        const messages: Message[] = turn.prompts.map((event) => ({
-          event,
-          text: event.message ?? "",
-          createdAt: event.createdAt,
-        }));
+        const messages = turn.prompts.map(eventMessage);
         if (turn.original && prompt?.trim())
           messages.unshift({ event: null, text: prompt, createdAt: promptCreatedAt });
         const rows = taskActivityRows(turn.events, runs);
@@ -103,9 +99,7 @@ export function TaskActivityTimeline({
         <section className={detail.waiting} aria-label="Waiting for the next turn">
           {waiting.map((event) => (
             <div key={event.id}>
-              <Entry when="Next turn" title={`Sent ${fullTime(event.createdAt)}`}>
-                <MessageText message={{ event, text: event.message ?? "", createdAt: 0 }} />
-              </Entry>
+              <MessageRow message={eventMessage(event)} waiting />
               <Extras event={event} {...context} />
             </div>
           ))}
@@ -149,6 +143,36 @@ function MessageText({ message: { event, text } }: { message: Message }) {
   );
 }
 
+function eventMessage(event: Event): Message {
+  return { event, text: event.message ?? "", createdAt: event.createdAt };
+}
+
+function MessageRow({ message, waiting = false }: { message: Message; waiting?: boolean }) {
+  const sender = messageSender(message.event ?? undefined);
+  const time = <Time at={message.createdAt} />;
+  const title = fullTime(message.createdAt);
+  const when = waiting ? "Next turn" : time;
+  if (sender !== byYou)
+    return (
+      <Entry when={when} title={title}>
+        <MessageText message={message} />
+      </Entry>
+    );
+  return (
+    <div className={detail.messageRow}>
+      <div className={detail.messageBubble}>
+        <div className={detail.messageMeta}>
+          <strong>{sender}</strong>
+          <span className={detail.when} title={title}>
+            {when}
+          </span>
+        </div>
+        <MessageText message={message} />
+      </div>
+    </div>
+  );
+}
+
 /** Stays at the top while its turn is read. Long prompts expand on hover or focus. */
 function Prompts({ messages, latest }: { messages: Message[]; latest: boolean }) {
   const comments = messages.reduce(
@@ -164,13 +188,7 @@ function Prompts({ messages, latest }: { messages: Message[]; latest: boolean })
       aria-label={`${latest ? "Latest prompt" : "Prompt"}, ${fullTime(messages.at(-1)!.createdAt)}`}
     >
       {messages.map((message) => (
-        <Entry
-          key={message.event?.id ?? "original"}
-          when={<Time at={message.createdAt} />}
-          title={fullTime(message.createdAt)}
-        >
-          <MessageText message={message} />
-        </Entry>
+        <MessageRow key={message.event?.id ?? "original"} message={message} />
       ))}
       {comments > 0 && (
         <Entry>
@@ -219,10 +237,10 @@ function PastTurn({
           {first && <Time at={first.createdAt} />}
         </span>
         <div className={detail.pastPrompt}>
-          {first ? (
-            (open ? messages : [first]).map((message) => (
-              <MessageText key={message.event?.id ?? "original"} message={message} />
-            ))
+          {open && first ? (
+            <p>Earlier turn</p>
+          ) : first ? (
+            <MessageText message={first} />
           ) : (
             <p>Earlier activity</p>
           )}
@@ -231,7 +249,14 @@ function PastTurn({
           {worked > 0 && formatDuration(worked)}
         </span>
       </summary>
-      {open && body()}
+      {open && (
+        <>
+          {messages.map((message) => (
+            <MessageRow key={message.event?.id ?? "original"} message={message} />
+          ))}
+          {body()}
+        </>
+      )}
     </details>
   );
 }
@@ -242,6 +267,11 @@ function rowKey(row: TaskActivityRow): string {
 }
 
 function Row({ row, openFile }: { row: TaskActivityRow; openFile: (href: string) => void }) {
+  if (
+    row.type === "event" &&
+    (row.event.kind === "user.message" || row.event.kind === "user.answer")
+  )
+    return <MessageRow message={eventMessage(row.event)} />;
   if (row.type !== "work") {
     const ended = row.type === "event" && row.event.kind === "run.exited";
     if (ended && !row.event.message) return null;
@@ -318,13 +348,6 @@ function ActivityEvent({ event, openFile }: { event: Event; openFile: (href: str
     );
   if (event.kind === "agent.context_fresh" || event.kind === "agent.switched")
     return <p className={detail.divider}>{text}</p>;
-  if (event.kind === "user.message" || event.kind === "user.answer")
-    return (
-      <p className={detail.said}>
-        <strong>{messageSender(event)}: </strong>
-        <ReferenceText text={text} />
-      </p>
-    );
   return (
     <p className={eventStyle(event.kind)} title={event.kind === "agent.files" ? text : undefined}>
       {text}

@@ -475,6 +475,8 @@ Task Detail splits activity into turns: one or more messages, then the work and 
 followed. Every turn but the latest folds to one line. A message sent while an agent runs
 belongs to the next turn, and one typed in that run's terminal, which has a `runId`, to the
 current one. The conversation with Bottleneck's agent uses the same turns without folding them.
+User prompts, follow-ups, and answers appear in right-aligned message bubbles. Opening an earlier
+turn shows its messages above the activity and responses.
 
 Within a turn, completed run progress folds into an expandable count of commands and updates
 before the final response, with the elapsed time beside it. The response shows the local finish
