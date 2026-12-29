@@ -36,7 +36,6 @@ function render(tasks: Task[], options: Partial<ComponentProps<typeof Board>> = 
       runningTaskIds: new Set<string>(),
       cliTaskIds: new Set<string>(),
       activityPreviews: new Map(),
-      selectedId: null,
       busy: false,
       onSelect: vi.fn(),
       onMove: vi.fn(),

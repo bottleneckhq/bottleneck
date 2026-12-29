@@ -90,7 +90,6 @@ export function Workspace({
   onOpenTaskInTab,
   onOpenProject,
   onOpenEpic,
-  shown = active,
   initialTaskId,
   onCloseWorkspace,
   onTerminalPaneChange,
@@ -101,8 +100,6 @@ export function Workspace({
   /** Where the layout is saved. */
   setting: LayoutSetting;
   active: boolean;
-  /** Whether this is the current view, even while a task detail covers it. */
-  shown?: boolean;
   board: BoardState;
   mods: ModsState;
   theme: ModTheme;
@@ -370,13 +367,13 @@ export function Workspace({
 
   // Deletion ends the workspace even when it is shown. A done task's workspace ends its
   // shells and pages whenever it is out of view, however it was left, once its changes are
-  // safe to discard. A task detail opened over it leaves it in view.
+  // safe to discard.
   const taskStatus = board.tasks.find((task) => task.id === initialTaskId)?.status;
   useEffect(() => {
     if (!initialTaskId) return;
-    if (!taskStatus || (!shown && taskStatus === "done" && !dirtyPanes.current.size))
+    if (!taskStatus || (!active && taskStatus === "done" && !dirtyPanes.current.size))
       onCloseWorkspace();
-  }, [shown, initialTaskId, taskStatus]);
+  }, [active, initialTaskId, taskStatus]);
 
   useImperativeHandle(ref, () => ({
     leaveWorkspace,
@@ -537,11 +534,8 @@ export function Workspace({
                         closeWorkspace();
                         return;
                       }
-                      if (assignedTask) {
-                        if (reason === "dismissed") leaveWorkspace();
-                        // The task's disappearance closes its workspace after archiving.
-                        return;
-                      }
+                      // The task's disappearance closes its workspace after archiving.
+                      if (assignedTask) return;
                       changeLayout((current) => {
                         const shown = positionPanes(current).find(
                           (pane) => pane.paneId === paneId,
@@ -751,7 +745,6 @@ function WorkspaceTask({
       task={task}
       project={board.projects.find((item) => item.id === task.projectId)}
       board={board}
-      embedded
       active={active}
       hasShortcutFocus={hasShortcutFocus}
       onClose={onClose}

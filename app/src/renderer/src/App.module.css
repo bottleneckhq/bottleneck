@@ -511,18 +511,14 @@ button kbd {
   display: flex;
 }
 
-.workspace:has(> .detailDiff) > .detail,
-.detailDiff {
-  flex: 1 1 0;
-}
-
 .journalPane {
   flex: 1;
   min-width: 0;
   display: flex;
 }
 
-.detailDiff {
+.sidePane {
+  flex: 1 1 0;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -530,7 +526,7 @@ button kbd {
   background: var(--surface);
 }
 
-.closeDetailDiff {
+.closeSidePane {
   align-self: flex-end;
   margin: 3px 6px;
 }

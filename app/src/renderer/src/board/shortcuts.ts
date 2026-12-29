@@ -189,10 +189,10 @@ export const shortcutSections: ShortcutSection[] = [
         keys: ["⌘", "↵"],
         description: "Queue a draft, send a reply, or retry a task that needs input",
       },
-      { keys: ["⌘", "S"], description: "Save changes and exit task detail or its board workspace" },
+      { keys: ["⌘", "S"], description: "Save changes and leave the task workspace" },
       { keys: ["/compact"], description: "Compact the agent's context from the reply" },
       { keys: ["⌘", "⇧", "↵"], description: "Press the task's main button, such as Merge or Done" },
-      { keys: ["Esc"], description: "Close the task detail" },
+      { keys: ["Esc"], description: "Leave the task workspace" },
     ],
   },
   {

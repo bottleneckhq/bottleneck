@@ -17,7 +17,7 @@ has its own panes.
 
 Click the current tab to rename it in place. Enter or clicking elsewhere saves the
 name, and Escape cancels. A blank name goes back to the numbered one. Clicking
-another tab, or the current one while a task's detail covers it, shows that workspace.
+another tab shows that workspace.
 
 **Open in new tab** in a task's header opens its Task Detail in a new workspace tab
 named after the task. The task's own workspace and its layout stay as they were. The
@@ -37,8 +37,8 @@ dragged. Its tooltip names the content.
 
 **Task List** is a built-in pane with a scrollable column of task cards from
 all projects and statuses. It updates with the board and orders cards by most
-recent activity (`updatedAt`). A card opens the shell's task detail and leaves the
-list in its pane when you return.
+recent activity (`updatedAt`). A card opens the task's workspace, and
+leaving that returns to the list.
 
 Drag the top-center handle onto another pane to move it. The
 highlight shows which half will receive the moved pane. Drop near the left or
@@ -57,7 +57,7 @@ uses these keys itself keeps them.
 search field. They always step Workspace panes, even when a mod is focused.
 Showing a workspace tab focuses the last pane used, or the first. Opening or
 returning to a task workspace focuses the assigned Task Detail pane, so Escape
-returns to the board without a click.
+leaves the workspace without a click.
 Task Detail shortcuts follow the focused pane, or the last pane used when a
 click on non-focusable content leaves keyboard focus on the page. Outside text
 fields, I focuses the task's prompt or reply. Use
@@ -69,18 +69,23 @@ launch with their split layout, sizes, and selections. A missing task or disable
 pane available for a new selection.
 
 In a task workspace, Cmd/Ctrl+S and **Save draft** save the
-task and return to the board. **Done**, or Cmd/Ctrl+Shift+Enter when it is the main button, returns to the board
+task and leave the workspace. **Done**, or Cmd/Ctrl+Shift+Enter when it is the main button, leaves it
 once the task is marked done, including when its worktree finishes with nothing
-to merge. Deleting the assigned task also returns to the board. With that pane
+to merge. Deleting the assigned task also leaves it. With that pane
 focused, Cmd/Ctrl+W and the pane menu's **Close workspace** action leave the
 workspace. That pane always shows the assigned task. Other panes can still be
 cleared, replaced, or closed independently. Bottleneck checks for unsaved edits
 before closing the workspace or deleting its assigned task. Draft task edits
 save themselves, so they don't prompt.
 
+Tasks always open in a workspace, whether from a board card, search, a toast, a
+navbar count, the usage dialog, a task link, a project or epic page, a Task List, or a
+mod. Leaving it returns to the page it was opened from, such as an epic page, a
+workspace tab, or another task's workspace, or to the board if that page has closed.
+A task opened from the journal closes the journal and returns to the page under it.
+
 Each task workspace saves its own split layout, sizes, and selections. Opening the
-task from the board or global task search restores them after leaving the workspace
-and across launches.
+task again restores them, including across launches.
 If an older layout has no assigned task pane, the task opens in the first blank
 pane or in a new pane on the left.
 
@@ -103,7 +108,7 @@ disabled in Settings → Mods, which removes it from the pane picker.
 
 Code Diff ships enabled and can be disabled in Settings → Mods. Clicking the
 added and deleted line counts in Task Detail opens a Code Diff pane immediately
-to its right. In Workspace, repeated clicks focus an already adjacent diff for
+to its right. Repeated clicks focus an already adjacent diff for
 that task. In a task workspace, Code Diff always shows that
 task, including when chosen from a pane's menu or restored later. In a
 workspace tab there is no task, so it asks for a project and shows the
@@ -409,7 +414,7 @@ Available SDK methods:
 | `api.call(operation, input)`   | Typed public data API call, restricted to declared operations       |
 | `storage.get(key)`             | Read this mod's JSON setting; missing values return `undefined`     |
 | `storage.set(key, value)`      | Save this mod's JSON setting through core                           |
-| `openTask(taskId)`             | Open core task detail from the active mod page                      |
+| `openTask(taskId)`             | Open the task's workspace from the active mod page                   |
 | `openPane(modId, data?)`       | Open or update an adjacent Workspace mod pane with JSON data       |
 | `onPaneData(listener)`         | Report the current pane data and later changes                     |
 | `savePaneData(data)`           | Replace the pane's data, saved with its workspace                   |
@@ -612,7 +617,7 @@ object for the same Add mod flow.
 ## Lifecycle and development
 
 The pane menu is generated from enabled manifests. Mods mount when first shown
-and stay mounted while switching views or opening task detail, preserving their
+and stay mounted while switching views or opening a task, preserving their
 unsent input. Disabling or removing a mod unloads it; unsent in-memory drafts
 are lost. Disabling or manually removing its folder retains saved preferences;
 Delete also clears saved mod data. Settings → Mods shows declared operations,
@@ -654,8 +659,8 @@ last focused control when focus returns, because Chromium clears it.
 
 Cmd/Ctrl+W never reaches a page as a key. The app menu binds it to a Close item
 instead of Electron's default Close Window, which quit Bottleneck; the item sends
-a close request to the shell. The shell closes task detail when open;
-otherwise it closes the focused Workspace pane. With a dialog open, or nothing to
+a close request to the shell. The shell closes the focused pane, or
+the open project page, epic page, or journal. With a dialog open, or nothing to
 close, the request does nothing.
 
 Folder changes are debounced and reload affected pages. During `pnpm dev`,

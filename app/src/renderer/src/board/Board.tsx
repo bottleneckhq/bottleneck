@@ -26,7 +26,6 @@ export function Board({
   cardWorkspaces,
   terminalTaskIds,
   showWarmCacheIndicators = false,
-  selectedId,
   busy,
   onSelect,
   onMove,
@@ -44,7 +43,6 @@ export function Board({
   terminalTaskIds?: ReadonlySet<string> | undefined;
   cardWorkspaces?: ReadonlyMap<string, CardWorkspace>;
   showWarmCacheIndicators?: boolean;
-  selectedId: string | null;
   busy: boolean;
   onSelect: (id: string) => void;
   onMove: (tasks: Task[], columnId: string) => Promise<void>;
@@ -231,7 +229,7 @@ export function Board({
                     projects.find((project) => project.id === task.projectId)?.name ?? "Project"
                   }
                   epicTitle={task.epicId && epicTitles?.get(task.epicId)}
-                  selected={selectedId === task.id || selectedCards.has(task.id)}
+                  selected={selectedCards.has(task.id)}
                   showStatus={!inLanding && agentStatuses.has(task.status)}
                   running={runningTaskIds.has(task.id)}
                   cli={cliTaskIds.has(task.id)}

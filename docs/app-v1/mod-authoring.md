@@ -22,7 +22,7 @@ Through the SDK, a mod can:
 
 - read and change projects, tasks, runs, and events through the public API;
 - save its own JSON preferences;
-- open a task in Bottleneck's task detail view.
+- open a task in its Bottleneck workspace.
 - start and control local shell sessions with the terminal capability.
 
 Native task permissions are available through three declared public operations:
@@ -384,7 +384,7 @@ const sdk = window.bottleneckMod;
 | `api.call(operation, input)`   | Calls a declared API operation. Resolves with its output, or rejects with an `Error`.                   |
 | `storage.get(key)`             | Resolves with this mod's saved JSON value, or `undefined` if none was saved.                            |
 | `storage.set(key, value)`      | Saves one JSON value under this mod's key, replacing the previous value.                                |
-| `openTask(taskId)`             | Opens task detail. Rejects if the mod's page is not the active page.                                    |
+| `openTask(taskId)`             | Opens the task's workspace. Rejects if the mod's page is not the active page.                               |
 | `openPane(modId, data?)`       | From a visible Workspace pane, opens an enabled mod to its right. Reuses the adjacent pane opened by the caller for that mod. |
 | `onPaneData(listener)`         | Reports the current data (initially `null`) and changes. Returns an unsubscribe function.                |
 | `savePaneData(data)`           | Replaces this Workspace pane's data, which is saved with the workspace. Rejects if the save fails. |

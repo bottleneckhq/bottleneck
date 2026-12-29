@@ -46,7 +46,7 @@ import type { TaskFilePreview } from "./links";
 import { CopyReferenceButton } from "./CopyReferenceButton";
 import { StatusBadge } from "./StatusBadge";
 import { StatusMenu } from "./StatusMenu";
-import { CloseIcon, MoreIcon, OpenInNewIcon } from "./icons";
+import { MoreIcon, OpenInNewIcon } from "./icons";
 import { AgentFields, RefreshModelsButton } from "./TaskFields";
 import { Modal } from "./Modal";
 import { TaskTitle } from "./TaskTitle";
@@ -100,13 +100,12 @@ import { columnMoveOutcome, statusOutcome, taskToast } from "../toasts/task-toas
 import { ToastPublisher } from "../toasts/use-toasts";
 import detail from "./TaskDetail.module.css";
 
-export type TaskDetailCloseReason = "dismissed" | "saved" | "done" | "archived";
+export type TaskDetailCloseReason = "saved" | "done" | "archived";
 
 export function TaskDetail({
   task,
   project,
   board,
-  embedded = false,
   active = true,
   hasShortcutFocus,
   onClose,
@@ -121,7 +120,6 @@ export function TaskDetail({
   task: Task;
   project: Project | undefined;
   board: BoardState;
-  embedded?: boolean;
   active?: boolean;
   hasShortcutFocus?: () => boolean;
   onClose: (reason: TaskDetailCloseReason) => void;
@@ -952,10 +950,6 @@ export function TaskDetail({
     }
   }
 
-  function close() {
-    if (!losesEdits || window.confirm("Discard unsaved changes?")) onClose("dismissed");
-  }
-
   async function saveAndClose() {
     if (!canSaveAndClose) return;
     if (await saveEdits()) onClose("saved");
@@ -1352,16 +1346,6 @@ export function TaskDetail({
               </div>
             )}
           </div>
-          {!embedded && (
-            <button
-              className={styles.iconButton}
-              aria-label="Close task detail"
-              title="Close (Esc or ⌘W)"
-              onClick={close}
-            >
-              <CloseIcon />
-            </button>
-          )}
         </div>
       </header>
       {editableDraft && (

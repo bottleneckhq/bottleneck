@@ -5,7 +5,6 @@ import { modDocsUrl } from "../../shared/browser";
 import type { FileSelection } from "../../shared/files";
 import type { MergeRequest } from "../../shared/ipc";
 import type { Reference } from "../../shared/task-references";
-import { codeDiffMod } from "../mods/code-diff/manifest";
 import { notesMod } from "../mods/notes/manifest";
 import styles from "./App.module.css";
 import { AgentButton } from "./agent/AgentButton";
@@ -22,13 +21,10 @@ import { JournalPane } from "./board/JournalPane";
 import type { TaskFilePreview } from "./board/links";
 import { MergeDialog } from "./board/MergeDialog";
 import { ProjectDetail } from "./board/ProjectDetail";
-import { TaskDetail } from "./board/TaskDetail";
 import { TaskIdMenu } from "./board/TaskIdMenu";
 import { ReferenceNavigation } from "./board/TaskReferences";
 import { BrowserPane } from "./browser/BrowserPane";
 import { fileSelectionKey, FilesPane } from "./files/FilesPane";
-import { CodeDiffHost } from "./mods/CodeDiffHost";
-import { focusFrame } from "./mods/ModHost";
 import { useMods } from "./mods/use-mods";
 import { ProjectDialog } from "./board/ProjectDialog";
 import { SearchDialog } from "./board/SearchDialog";
@@ -71,6 +67,12 @@ import { useWindowControlsOverlay } from "./use-window-controls";
 import { Modal } from "./board/Modal";
 import { Workspace, type WorkspaceHandle } from "./workspace/Workspace";
 import { browserContent, tabLayoutSetting, taskLayoutSetting } from "./workspace/layout";
+import {
+  openTask,
+  taskWorkspaceId,
+  viewBefore,
+  type TaskWorkspace,
+} from "./workspace/task-workspaces";
 import { TabNameInput } from "./workspace/TabNameInput";
 import { tabName, useWorkspaceTabs } from "./workspace/use-workspace-tabs";
 import { ToastHost } from "./toasts/ToastHost";
@@ -90,9 +92,6 @@ export function App() {
   const modTheme = theme.resolved;
   /** The chosen project or project group; empty for all projects. */
   const [chosenFilter, setChosenFilter] = useState("");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [diffTaskId, setDiffTaskId] = useState<string | null>(null);
-  const detailDiff = useRef<HTMLElement>(null);
   const detailFiles = useRef<HTMLElement>(null);
   const [detailFile, setDetailFile] = useState<{ taskId: string; selection: FileSelection }>();
   const detailBrowserPane = useRef<HTMLElement>(null);
@@ -109,7 +108,7 @@ export function App() {
   const [view, setView] = useState("board");
   const [boardEditor, setBoardEditor] = useState<{ columnId: string | null } | null>(null);
   const [openedViews, setOpenedViews] = useState<string[]>([]);
-  const [taskWorkspaces, setTaskWorkspaces] = useState<{ id: string; taskId: string }[]>([]);
+  const [taskWorkspaces, setTaskWorkspaces] = useState<TaskWorkspace[]>([]);
   const [openTerminalTaskIds, setOpenTerminalTaskIds] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
@@ -124,9 +123,6 @@ export function App() {
     });
   }, []);
   const enabledPages = mods.pages.filter((page) => page.enabled);
-  const codeDiff = enabledPages.find(
-    (page) => page.bundled && page.manifest.id === codeDiffMod.manifest.id,
-  );
   const workspaceTabs = useWorkspaceTabs(board.setError);
   const tabs = workspaceTabs.tabs ?? [];
   const [renamingTab, setRenamingTab] = useState<string | null>(null);
@@ -150,20 +146,17 @@ export function App() {
   /** The journal note being typed, kept while the journal itself is open. */
   const [journalNote, setJournalNote] = useState("");
   const [settingsPage, setSettingsPage] = useState<SettingsPage>("general");
-  const [taskDirty, setDirty] = useState(false);
-  const taskFileDirty = detailFile?.taskId === selectedId && filesDirty;
+  const [dirty, setDirty] = useState(false);
   const agentFileOpen = detailFile !== undefined && detailFile.taskId === conversation.task?.id;
-  const dirty = taskDirty || taskFileDirty;
   const [movingCards, setMovingCards] = useState(false);
   const [rebuilding, setRebuilding] = useState(false);
   const [mergeRequest, setMergeRequest] = useState<MergeRequest | null>(null);
   const projectFilter = useRef<ProjectFilterHandle>(null);
-  const selected = board.tasks.find((task) => task.id === selectedId);
   const projectPage =
     activeView === "board" ? board.projects.find((item) => item.id === projectPageId) : undefined;
   const epicPage =
     activeView === "board" ? board.epics.find((item) => item.id === epicPageId) : undefined;
-  const boardVisible = activeView === "board" && !selected && !projectPage && !epicPage;
+  const boardVisible = activeView === "board" && !projectPage && !epicPage;
   const filterProject = board.projects.find((project) => project.id === chosenFilter);
   const filterGroup = board.projectGroups.find((group) => group.id === chosenFilter);
   // A deleted project or group no longer filters.
@@ -214,7 +207,7 @@ export function App() {
         return;
       }
       const pane = paneStep(event);
-      if (pane && inWorkspace && !selectedId) {
+      if (pane && inWorkspace) {
         event.preventDefault();
         workspace.current?.focusSteppedPane(pane);
         return;
@@ -251,7 +244,7 @@ export function App() {
         } else if (key === "p" && !event.shiftKey) {
           event.preventDefault();
           if (!board.busy) setModal("project");
-        } else if (key === "d" && inWorkspace && !selectedId) {
+        } else if (key === "d" && inWorkspace) {
           event.preventDefault();
           if (!event.repeat) workspace.current?.splitFocusedPane(event.shiftKey ? "column" : "row");
         }
@@ -259,8 +252,7 @@ export function App() {
       }
       if (!isPlain(event)) return;
       if (event.key === "Escape") {
-        if (selectedId) closeDetail();
-        else if (
+        if (
           (journalOpen || taskWorkspaceActive) &&
           !event.repeat &&
           !document.querySelector(":popover-open")
@@ -309,8 +301,6 @@ export function App() {
         (detailBrowserFocused.current || detailBrowserPane.current.contains(document.activeElement))
       )
         setDetailBrowser(undefined);
-      else if (detailDiff.current?.contains(document.activeElement)) setDiffTaskId(null);
-      else if (selectedId) closeDetail();
       else if (epicPage) closeEpic();
       else if (projectPage) setProjectPageId(null);
       else if (journalOpen) closeJournal();
@@ -330,10 +320,6 @@ export function App() {
   useEffect(() => {
     currentTab.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [activeView]);
-
-  useEffect(() => {
-    setDiffTaskId(null);
-  }, [selectedId]);
 
   // The app menu's About and Check for Updates open Settings → About.
   useEffect(() =>
@@ -389,9 +375,6 @@ export function App() {
       setDetailBrowser({ taskId, url: preview.url, key: window.crypto.randomUUID() });
     }
   }
-  function closeDetail() {
-    if (!dirty || window.confirm("Discard unsaved changes?")) setSelectedId(null);
-  }
   function closeEpic() {
     if (!dirty || window.confirm("Discard unsaved changes?")) setEpicPageId(null);
   }
@@ -400,7 +383,6 @@ export function App() {
     showView(next);
   }
   function showView(next: string) {
-    setSelectedId(null);
     setProjectPageId(null);
     setEpicPageId(null);
     setView(next);
@@ -444,7 +426,6 @@ export function App() {
     if (!journalPage) board.setError("Turn on Notes in Settings → Mods to open the journal.");
     else if (!journalOpen) {
       if (dirty && !window.confirm("Discard unsaved changes?")) return;
-      setSelectedId(null);
       setJournalFrom(activeView);
       setView("journal");
     }
@@ -470,59 +451,54 @@ export function App() {
     if (id === filterId && boardVisible) return;
     if (dirty && !window.confirm("Discard unsaved changes?")) return;
     setChosenFilter(id);
-    setSelectedId(null);
     setProjectPageId(null);
     setEpicPageId(null);
     setView("board");
   }
   function openProjectPage(id: string) {
-    if (projectPage?.id === id && !selectedId && !epicPage) {
-      closeDetail();
-      return;
-    }
+    if (projectPage?.id === id && !epicPage) return;
     if (dirty && !window.confirm("Discard unsaved changes?")) return;
-    setSelectedId(null);
     setProjectPageId(id);
     setEpicPageId(null);
     setView("board");
   }
   function openEpic(id: string) {
-    if (epicPage?.id === id && !selectedId) return;
+    if (epicPage?.id === id) return;
     if (dirty && !window.confirm("Discard unsaved changes?")) return;
-    setSelectedId(null);
     setEpicPageId(id);
     setView("board");
   }
   /** Returns whether the workspace opened; the user can stay on unsaved changes. */
   function openTaskWorkspace(taskId: string): boolean {
+    if (!board.tasks.some((task) => task.id === taskId)) {
+      board.setError("This task is unavailable on this device.");
+      return false;
+    }
+    const id = taskWorkspaceId(taskId);
+    // The journal closes when a task opens, so go back to the page under it.
+    const from = journalOpen ? journalFrom : activeView;
+    if (from === id) {
+      setView(id);
+      return true;
+    }
     if (dirty && !window.confirm("Discard unsaved changes?")) return false;
-    const id = `workspace:${taskId}`;
-    setTaskWorkspaces((current) =>
-      current.some((item) => item.id === id) ? current : [...current, { id, taskId }],
-    );
-    setSelectedId(null);
-    setProjectPageId(null);
-    setEpicPageId(null);
+    setTaskWorkspaces((current) => openTask(current, taskId, from));
+    // An open project or epic page stays open under the workspace.
     setView(id);
     return true;
   }
-  /** Opens a toast's task like its board card does. Returns false if the user kept their edits. */
-  function openToastTask(id: string): boolean {
-    // Already open, so leave its unsaved edits alone.
-    if (id === selectedId) return true;
-    return openTaskWorkspace(id);
-  }
-  function selectTask(id: string) {
-    if (id !== selectedId && dirty && !window.confirm("Discard unsaved changes?")) return;
-    if (journalOpen) closeJournal();
-    setSelectedId(id);
+  /** Leaves a task workspace for the last view on its trail that is still open. */
+  function leaveTaskWorkspace(item: TaskWorkspace) {
+    const open = [...pages, ...taskWorkspaces.map(({ id }) => id)];
+    if (boardEditor) open.push("board-editor");
+    const back = viewBefore(item, open);
+    // A workspace can also close while another page is shown.
+    setView((current) => (current === item.id ? back : current));
   }
   function openReference({ kind, id }: Reference) {
-    const records = kind === "epic" ? board.epics : board.tasks;
-    if (!records.some((record) => record.id === id))
-      board.setError(`This ${kind} is unavailable on this device.`);
-    else if (kind === "epic") openEpic(id);
-    else selectTask(id);
+    if (kind === "task") openTaskWorkspace(id);
+    else if (board.epics.some((epic) => epic.id === id)) openEpic(id);
+    else board.setError("This epic is unavailable on this device.");
   }
   async function moveTasks(tasks: Task[], columnId: string) {
     const column = findColumn(board.layout, columnId);
@@ -536,16 +512,11 @@ export function App() {
     try {
       // The board writes one task at a time and can ask before deleting unmerged work.
       for (const task of tasks) {
-        const { id } = task;
         try {
-          if (dirty && id === selectedId && runs)
-            throw new Error("Save your changes before queuing this task.");
           const moved = await board.moveTask(task, columnId, tasks.length > 1);
           if (!moved) continue;
           const outcome = columnMoveOutcome(board.layout, task, moved.task);
           if (outcome) outcomes.push(outcome);
-          if (moved.task.status === "done")
-            setSelectedId((current) => (current === id ? null : current));
         } catch (reason) {
           const message = errorMessage(reason);
           failures.push(tasks.length > 1 ? `${task.title}: ${message}` : message);
@@ -604,8 +575,6 @@ export function App() {
                   const { id } = tab;
                   const name = tabName(tab);
                   const current = activeView === id;
-                  // Under a task's detail, a click goes back to the workspace instead.
-                  const renames = current && !selected;
                   return (
                     <span
                       key={id}
@@ -623,8 +592,8 @@ export function App() {
                       ) : (
                         <button
                           aria-current={current ? "page" : undefined}
-                          title={renames ? `${name} · Click to rename` : name}
-                          onClick={() => (renames ? setRenamingTab(id) : changeView(id))}
+                          title={current ? `${name} · Click to rename` : name}
+                          onClick={() => (current ? setRenamingTab(id) : changeView(id))}
                         >
                           <span className={styles.tabName}>{name}</span>
                         </button>
@@ -660,7 +629,7 @@ export function App() {
               projects={board.projects}
               describe={(count) => `${count} ${count === 1 ? "task" : "tasks"} working`}
               icon={<span className={styles.pillSpinner} aria-hidden="true" />}
-              onSelect={selectTask}
+              onSelect={openTaskWorkspace}
             />
             <StatusCounter
               statuses={["needs_input", "pending_approval"]}
@@ -670,7 +639,7 @@ export function App() {
                 `${count} ${count === 1 ? "task needs" : "tasks need"} your attention`
               }
               icon={<AttentionIcon />}
-              onSelect={selectTask}
+              onSelect={openTaskWorkspace}
             />
             <button
               className={styles.iconButton}
@@ -715,7 +684,7 @@ export function App() {
           announcement={announcement}
           durationMs={toastDuration.seconds * 1_000}
           canOpenTask={(id) => board.tasks.some((task) => task.id === id)}
-          onOpenTask={openToastTask}
+          onOpenTask={openTaskWorkspace}
           onDismiss={dismiss}
         />
         {board.error && (
@@ -753,7 +722,6 @@ export function App() {
                 cardWorkspaces={board.cardWorkspaces}
                 terminalTaskIds={terminalTaskIds}
                 showWarmCacheIndicators={boardVisible && board.showWarmCacheIndicators}
-                selectedId={selectedId}
                 busy={board.busy || movingCards}
                 onSelect={openTaskWorkspace}
                 onMove={moveTasks}
@@ -762,7 +730,7 @@ export function App() {
               />
             </section>
             {boardEditor && (
-              <section className={styles.boardPane} hidden={!editingBoard || !!selected}>
+              <section className={styles.boardPane} hidden={!editingBoard}>
                 <BoardEditor
                   layout={board.layout}
                   previous={board.previous}
@@ -782,51 +750,53 @@ export function App() {
                   key={id}
                   setting={tabLayoutSetting(id)}
                   ref={activeView === id ? workspace : null}
-                  active={activeView === id && !selected}
+                  active={activeView === id}
                   board={board}
                   mods={mods}
                   theme={modTheme}
                   terminalTaskIds={terminalTaskIds}
-                  onOpenTask={selectTask}
+                  onOpenTask={openTaskWorkspace}
                   onOpenTaskInTab={onOpenTaskInTab}
                   onOpenProject={openProjectPage}
                   onOpenEpic={openEpic}
                   onCloseWorkspace={() => removeTab(id)}
                 />
               ))}
-            {taskWorkspaces.map(({ id, taskId }) => (
-              <Workspace
-                key={id}
-                setting={taskLayoutSetting(taskId)}
-                initialTaskId={taskId}
-                ref={activeView === id ? workspace : null}
-                active={activeView === id && !selected}
-                shown={activeView === id}
-                board={board}
-                mods={mods}
-                theme={modTheme}
-                terminalTaskIds={terminalTaskIds}
-                onOpenTask={selectTask}
-                onOpenTaskInTab={onOpenTaskInTab}
-                onOpenProject={openProjectPage}
-                onOpenEpic={openEpic}
-                onTerminalPaneChange={updateTerminalPane}
-                onHideWorkspace={() => changeView("board")}
-                onCloseWorkspace={() => {
-                  setTaskWorkspaces((current) => current.filter((item) => item.id !== id));
-                  setView((current) => (current === id ? "board" : current));
-                }}
-              />
-            ))}
+            {taskWorkspaces.map((item) => {
+              const { id, taskId } = item;
+              return (
+                <Workspace
+                  key={id}
+                  setting={taskLayoutSetting(taskId)}
+                  initialTaskId={taskId}
+                  ref={activeView === id ? workspace : null}
+                  active={activeView === id}
+                  board={board}
+                  mods={mods}
+                  theme={modTheme}
+                  terminalTaskIds={terminalTaskIds}
+                  onOpenTask={openTaskWorkspace}
+                  onOpenTaskInTab={onOpenTaskInTab}
+                  onOpenProject={openProjectPage}
+                  onOpenEpic={openEpic}
+                  onTerminalPaneChange={updateTerminalPane}
+                  onHideWorkspace={() => leaveTaskWorkspace(item)}
+                  onCloseWorkspace={() => {
+                    setTaskWorkspaces((current) => current.filter((item) => item.id !== id));
+                    leaveTaskWorkspace(item);
+                  }}
+                />
+              );
+            })}
             {journalOpen && (
               <JournalPane
                 page={journalPage}
                 sdk={mods.sdk}
                 theme={modTheme}
-                onOpenTask={selectTask}
+                onOpenTask={openTaskWorkspace}
               />
             )}
-            {projectPage && !epicPage && !selected && (
+            {projectPage && !epicPage && (
               <ProjectDetail
                 key={projectPage.id}
                 project={projectPage}
@@ -848,10 +818,10 @@ export function App() {
                         if (!board.busy) setModal("editProject");
                       }
                 }
-                onSelectTask={selectTask}
+                onSelectTask={openTaskWorkspace}
               />
             )}
-            {epicPage && !selected && (
+            {epicPage && (
               <EpicDetail
                 key={epicPage.id}
                 epic={epicPage}
@@ -859,47 +829,20 @@ export function App() {
                 terminalTaskIds={terminalTaskIds}
                 onClose={closeEpic}
                 onOpenProject={() => openProjectPage(epicPage.projectId)}
-                onSelectTask={selectTask}
+                onSelectTask={openTaskWorkspace}
                 onDirtyChange={setDirty}
               />
             )}
-            {selected && (
-              <TaskDetail
-                key={selected.id}
-                task={selected}
-                project={board.projects.find((item) => item.id === selected.projectId)}
-                board={board}
-                hasShortcutFocus={() => !document.activeElement?.closest("[data-agent-pane]")}
-                onClose={() => {
-                  if (!taskFileDirty || window.confirm("Discard unsaved file changes?"))
-                    setSelectedId(null);
-                }}
-                onOpenFile={(preview) => openDetailPreview(selected.id, preview)}
-                onOpenInTab={onOpenTaskInTab && (() => onOpenTaskInTab(selected.id))}
-                onOpenProject={() => openProjectPage(selected.projectId)}
-                onOpenEpic={openEpic}
-                onDirtyChange={setDirty}
-                onOpenDiff={
-                  codeDiff
-                    ? () => {
-                        if (diffTaskId === selected.id)
-                          focusFrame(detailDiff.current?.querySelector("iframe") ?? null);
-                        else setDiffTaskId(selected.id);
-                      }
-                    : undefined
-                }
-              />
-            )}
-            {detailFile && (detailFile.taskId === selected?.id || agentFileOpen) && (
+            {detailFile && agentFileOpen && (
               <section
                 ref={detailFiles}
-                className={styles.detailDiff}
+                className={styles.sidePane}
                 tabIndex={-1}
                 aria-label="Files pane"
               >
                 <button
                   type="button"
-                  className={`${styles.iconButton} ${styles.closeDetailDiff}`}
+                  className={`${styles.iconButton} ${styles.closeSidePane}`}
                   aria-label="Close Files pane"
                   title="Close Files pane"
                   onClick={closeDetailFiles}
@@ -916,56 +859,30 @@ export function App() {
                 />
               </section>
             )}
-            {detailBrowser &&
-              (detailBrowser.taskId === selected?.id ||
-                (agentOpen && detailBrowser.taskId === conversation.task?.id)) && (
-                <section
-                  ref={detailBrowserPane}
-                  className={styles.detailDiff}
-                  aria-label="Browser pane"
-                >
-                  <button
-                    type="button"
-                    className={`${styles.iconButton} ${styles.closeDetailDiff}`}
-                    aria-label="Close Browser pane"
-                    title="Close Browser pane"
-                    onClick={() => setDetailBrowser(undefined)}
-                  >
-                    <CloseIcon />
-                  </button>
-                  <BrowserPane
-                    key={detailBrowser.key}
-                    url={detailBrowser.url}
-                    active
-                    covered={false}
-                    onNavigate={() => {}}
-                    onFocus={() => {
-                      detailBrowserFocused.current = true;
-                    }}
-                  />
-                </section>
-              )}
-            {selected && codeDiff && diffTaskId === selected.id && (
-              <section ref={detailDiff} className={styles.detailDiff} aria-label="Code Diff pane">
+            {detailBrowser && agentOpen && detailBrowser.taskId === conversation.task?.id && (
+              <section
+                ref={detailBrowserPane}
+                className={styles.sidePane}
+                aria-label="Browser pane"
+              >
                 <button
                   type="button"
-                  className={`${styles.iconButton} ${styles.closeDetailDiff}`}
-                  aria-label="Close Code Diff pane"
-                  title="Close Code Diff pane"
-                  onClick={() => setDiffTaskId(null)}
+                  className={`${styles.iconButton} ${styles.closeSidePane}`}
+                  aria-label="Close Browser pane"
+                  title="Close Browser pane"
+                  onClick={() => setDetailBrowser(undefined)}
                 >
                   <CloseIcon />
                 </button>
-                <CodeDiffHost
-                  key={selected.id}
-                  page={codeDiff}
-                  projectId={selected.projectId}
-                  taskId={selected.id}
-                  taskStatus={selected.status}
-                  sdk={mods.sdk}
+                <BrowserPane
+                  key={detailBrowser.key}
+                  url={detailBrowser.url}
                   active
-                  theme={modTheme}
-                  onOpenTask={selectTask}
+                  covered={false}
+                  onNavigate={() => {}}
+                  onFocus={() => {
+                    detailBrowserFocused.current = true;
+                  }}
                 />
               </section>
             )}
@@ -991,7 +908,7 @@ export function App() {
                 : filterProject?.id) ??
               ""
             }
-            epic={selected ? undefined : epicPage}
+            epic={epicPage}
             board={board}
             onClose={() => setModal(null)}
           />
@@ -1043,7 +960,7 @@ export function App() {
             projects={board.projects}
             onOpenTask={(id) => {
               setModal(null);
-              selectTask(id);
+              openTaskWorkspace(id);
             }}
             onClose={() => setModal(null)}
           />

@@ -6,11 +6,15 @@ import { App } from "./App";
 import { Board } from "./board/Board";
 import { JournalPane } from "./board/JournalPane";
 import { SearchDialog } from "./board/SearchDialog";
-import { TaskDetail } from "./board/TaskDetail";
+import { ProjectDetail } from "./board/ProjectDetail";
+import { StatusCounter } from "./board/StatusCounter";
+import type { ReferenceNavigation } from "./board/TaskReferences";
 import type { AgentCatalog } from "./board/agent-catalog";
 import type * as CatalogModule from "./board/agent-catalog";
 import { standardLayout } from "../../shared/board-layout";
 import type * as TabsModule from "./workspace/use-workspace-tabs";
+import { UsageDialog } from "./usage/UsageDialog";
+import { Workspace } from "./workspace/Workspace";
 import { ToastHost } from "./toasts/ToastHost";
 import type { Toast } from "./toasts/use-toasts";
 
@@ -21,7 +25,7 @@ const mocks = vi.hoisted(() => ({
     visibility: { disabledProviders: [], disabledModels: { codex: ["hidden"] } },
     tasks: [] as Task[],
     epics: [],
-    projects: [],
+    projects: [] as object[],
     projectGroups: [],
     busy: false,
     loading: false,
@@ -35,6 +39,7 @@ const mocks = vi.hoisted(() => ({
   loadCatalog: vi.fn(),
   setState: vi.fn(),
   view: "board",
+  taskWorkspaces: [] as object[],
   pages: [] as object[],
   workspace: { splitFocusedPane: vi.fn(), focusSteppedPane: vi.fn(), scrollIntoView: vi.fn() },
   tabs: {
@@ -66,7 +71,13 @@ vi.mock("./board/agent-catalog", async (importOriginal) => ({
 vi.mock("react", async (importOriginal) => ({
   ...(await importOriginal<typeof ReactModule>()),
   useState: (initial: unknown) => [
-    initial === "board" ? mocks.view : initial === null ? mocks.modal : initial,
+    initial === "board"
+      ? mocks.view
+      : initial === null
+        ? mocks.modal
+        : Array.isArray(initial) && mocks.taskWorkspaces.length
+          ? mocks.taskWorkspaces
+          : initial,
     mocks.setState,
   ],
   useEffect: (effect: () => void) => effect(),
@@ -115,6 +126,8 @@ beforeEach(() => {
   mocks.board.layout = standardLayout;
   vi.clearAllMocks();
   mocks.view = "board";
+  mocks.taskWorkspaces = [];
+  mocks.board.projects = [];
   mocks.modal = null;
   mocks.pages = [];
   mocks.board.busy = false;
@@ -434,26 +447,25 @@ it("opens a search result in the same task workspace as its board card", () => {
   const [registerWorkspace, view] = shown();
   expect(view).toBe("workspace:found");
   const workspaces = registerWorkspace([]);
-  expect(workspaces).toEqual([{ id: view, taskId: task.id }]);
-  expect(registerWorkspace(workspaces)).toBe(workspaces);
+  expect(workspaces).toEqual([{ id: view, taskId: task.id, trail: ["board"] }]);
+  expect(registerWorkspace(workspaces)).toEqual(workspaces);
 
   const board = find(App(), Board)?.props as ReactModule.ComponentProps<typeof Board>;
   mocks.setState.mockClear();
   board.onSelect(task.id);
   const [registerFromBoard, boardView] = shown();
   expect(boardView).toBe(view);
-  expect(registerFromBoard(workspaces)).toBe(workspaces);
+  expect(registerFromBoard(workspaces)).toEqual(workspaces);
 });
 
 it("opens a task in a new workspace tab named after it, and reports a failed save", async () => {
   mocks.board.tasks = [card("found")];
   vi.stubGlobal("window", { ...window, crypto: { randomUUID: () => "pane" } });
-  // State that starts as null, including the selected task, reads the mocked modal.
-  mocks.modal = "found";
-  const props = find(App(), TaskDetail)?.props as ReactModule.ComponentProps<typeof TaskDetail>;
+  mocks.taskWorkspaces = [{ id: "workspace:found", taskId: "found", trail: ["board"] }];
+  const props = find(App(), Workspace)?.props as ReactModule.ComponentProps<typeof Workspace>;
   mocks.setState.mockClear();
   mocks.tabs.addWithLayout.mockResolvedValueOnce("new");
-  props.onOpenInTab?.();
+  props.onOpenTaskInTab?.("found");
   await vi.waitFor(() => expect(mocks.setState).toHaveBeenCalledWith("new"));
   expect(mocks.tabs.addWithLayout).toHaveBeenCalledExactlyOnceWith("Task found", {
     paneId: "pane",
@@ -462,7 +474,7 @@ it("opens a task in a new workspace tab named after it, and reports a failed sav
 
   mocks.setState.mockClear();
   mocks.tabs.addWithLayout.mockRejectedValueOnce(new Error("Disk full"));
-  props.onOpenInTab?.();
+  props.onOpenTaskInTab?.("found");
   await vi.waitFor(() => expect(mocks.board.setError).toHaveBeenCalledWith("Disk full"));
   expect(mocks.setState).not.toHaveBeenCalled();
 });
@@ -475,6 +487,61 @@ it("opens a toast's task in its workspace, unless the task is gone", () => {
   mocks.setState.mockClear();
   expect(host.onOpenTask("found")).toBe(true);
   expect(shown()[1]).toBe("workspace:found");
+});
+
+it("opens a task reference link in the task's workspace, unless the task is gone", () => {
+  mocks.board.tasks = [card("found")];
+  const { value: open } = App().props as ReactModule.ComponentProps<typeof ReferenceNavigation>;
+  mocks.setState.mockClear();
+  open?.({ kind: "task", id: "found" });
+  expect(shown()[1]).toBe("workspace:found");
+
+  mocks.setState.mockClear();
+  open?.({ kind: "task", id: "archived" });
+  expect(mocks.setState).not.toHaveBeenCalled();
+  expect(mocks.board.setError).toHaveBeenCalledWith("This task is unavailable on this device.");
+});
+
+it("opens tasks in workspaces from counts, usage, projects, the journal, and panes", () => {
+  mocks.board.tasks = [card("found")];
+  mocks.board.projects = [{ id: "project", name: "Project" }];
+  mocks.pages = [modPage("bottleneck.notes", "Notes")];
+  const opens = (open: (id: string) => unknown) => {
+    mocks.setState.mockClear();
+    open("found");
+    expect(shown().at(-1)).toBe("workspace:found");
+  };
+
+  opens(
+    (find(App(), StatusCounter)?.props as ReactModule.ComponentProps<typeof StatusCounter>)
+      .onSelect,
+  );
+  mocks.modal = "usage";
+  opens(
+    (find(App(), UsageDialog)?.props as ReactModule.ComponentProps<typeof UsageDialog>).onOpenTask,
+  );
+  // The open project page is state that starts as null, which reads the mocked modal.
+  mocks.modal = "project";
+  opens(
+    (find(App(), ProjectDetail)?.props as ReactModule.ComponentProps<typeof ProjectDetail>)
+      .onSelectTask,
+  );
+  mocks.modal = null;
+  mocks.view = "journal";
+  opens(
+    (find(App(), JournalPane)?.props as ReactModule.ComponentProps<typeof JournalPane>).onOpenTask,
+  );
+  mocks.view = "workspace:other";
+  mocks.taskWorkspaces = [{ id: "workspace:other", taskId: "other", trail: ["first"] }];
+  const pane = find(App(), Workspace)?.props as ReactModule.ComponentProps<typeof Workspace>;
+  opens(pane.onOpenTask);
+
+  // Leaving goes back to the page the task was opened from.
+  mocks.setState.mockClear();
+  pane.onHideWorkspace?.();
+  const [leave] = shown();
+  expect(leave("workspace:other")).toBe("first");
+  expect(leave("third")).toBe("third");
 });
 
 it("waits for each card move and reports individual failures after moving the rest", async () => {
