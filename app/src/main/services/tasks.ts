@@ -1,7 +1,15 @@
 import { MAX_ATTACHMENTS, type Operations } from "#api";
-import { taskSchema, uuidv7, type Task } from "#schema";
+import { taskSchema, uuidv7, type BoardLayout, type Task } from "#schema";
 import type { z } from "zod";
 
+import {
+  boardLayoutKey,
+  landingColumnId,
+  placeTask,
+  readLayout,
+  resolveColumn,
+  type TurnOutcome,
+} from "../../shared/board-layout.js";
 import { executionKey, permissionModeKey } from "../../shared/execution.js";
 import { cleanTags } from "../../shared/task-tags.js";
 import { taskWorktreeKey } from "../../shared/worktrees.js";
@@ -69,6 +77,17 @@ export function createTasksService(
     return parsed.data;
   }
 
+  /**
+   * `updatedAt` orders and ages cards by activity, so only a state change brings it to the current
+   * time. Other edits add 1 ms, which keeps the card's place but still shows that it changed.
+   */
+  function touch(previous: Task, next: Task): Task {
+    const stateChanged =
+      next.status !== previous.status || next.needsInputReason !== previous.needsInputReason;
+    const updatedAt = previous.updatedAt + 1;
+    return validate({ ...next, updatedAt: stateChanged ? Math.max(now(), updatedAt) : updatedAt });
+  }
+
   function commit(
     task: Task,
     kind: string,
@@ -77,6 +96,8 @@ export function createTasksService(
   ) {
     return transaction(db, () => {
       tasks.save(task);
+      // An edit can leave `updatedAt` in the past, so record when it really happened.
+      const timestamp = Math.max(now(), task.updatedAt);
       const event = events.insert({
         id: uuidv7(),
         taskId: task.id,
@@ -84,18 +105,38 @@ export function createTasksService(
         kind,
         message,
         data,
-        createdAt: task.updatedAt,
-        updatedAt: task.updatedAt,
+        createdAt: timestamp,
+        updatedAt: timestamp,
         deletedAt: null,
         deviceId,
       });
       const log = db.prepare(
         "INSERT INTO change_log (entity, entity_id, changed_at) VALUES (?, ?, ?)",
       );
-      log.run("task", task.id, task.updatedAt);
-      log.run("event", event.id, event.updatedAt);
+      log.run("task", task.id, timestamp);
+      log.run("event", event.id, timestamp);
       return task;
     });
+  }
+
+  function boardLayout(): BoardLayout {
+    const saved = savedSettings.find({ scope: "app", projectId: null, key: boardLayoutKey });
+    return readLayout(saved?.deletedAt === null ? saved.value : null).layout;
+  }
+
+  /** Moves the card along with a status change, following the board's rules. */
+  function withColumn(previous: Task, next: Task, outcome?: TurnOutcome): Task {
+    if (previous.status === next.status || next.conversation) return next;
+    const layout = boardLayout();
+    const from = resolveColumn(layout, previous);
+    return placeTask(
+      layout,
+      next,
+      landingColumnId(layout, from, next.status, {
+        reason: next.needsInputReason,
+        outcome,
+      }),
+    );
   }
 
   /** A task's own settings are saved under its project, so they move with the task. */
@@ -124,18 +165,16 @@ export function createTasksService(
             effortLevel: previous.effortLevel ?? run.effort.level,
           }
         : assignTaskAgent(db, previous);
-      commit(
-        validate({ ...assigned, updatedAt: Math.max(now(), previous.updatedAt + 1) }),
-        "task.updated",
-        "Task agent assigned",
-        { agentAssigned: true, fields: ["provider", "model", "effortLevel"] },
-      );
+      commit(touch(previous, assigned), "task.updated", "Task agent assigned", {
+        agentAssigned: true,
+        fields: ["provider", "model", "effortLevel"],
+      });
     }
   });
 
   function create(
     input: Input<"tasks.create">,
-    marks: Pick<Task, "epic" | "epicId" | "conversation"> = {},
+    marks: Pick<Task, "epicId" | "conversation"> = {},
   ): Task {
     const project = projects.get(input.projectId);
     if (!project || project.deletedAt !== null)
@@ -175,16 +214,11 @@ export function createTasksService(
     /** Writes fields that `tasks.update` does not accept, for the epics service. */
     save(task: Task, message: string): Task {
       const previous = requireTask(task.id);
-      return commit(
-        validate({ ...task, updatedAt: Math.max(now(), previous.updatedAt + 1) }),
-        "task.updated",
-        message,
-        {},
-      );
+      return commit(touch(previous, task), "task.updated", message, {});
     },
-    update(input: Input<"tasks.update">): Task {
+    /** `outcome` is what a finished agent left, which the board's rules can check. */
+    update(input: Input<"tasks.update">, outcome?: TurnOutcome): Task {
       const previous = requireTask(input.id);
-      if (previous.epic) throw new ApiError("invalid_input", "Edit this card from the epic page.");
       if (
         previous.epicId &&
         input.projectId !== undefined &&
@@ -258,7 +292,7 @@ export function createTasksService(
           : previous[field] !== validated[field],
       );
       if (changed.length === 0 && uploads.length === 0) return previous;
-      const task = { ...validated, updatedAt: Math.max(now(), previous.updatedAt + 1) };
+      const task = touch(previous, withColumn(previous, validated, outcome));
       return transaction(db, () => {
         if (task.projectId !== previous.projectId)
           moveSettings(task.id, previous.projectId, task.projectId);
@@ -274,29 +308,47 @@ export function createTasksService(
             ...(assigning ? { agentAssigned: true } : {}),
           });
         }
-        if (uploads.length > 0) attachments?.send(task.id, null, uploads, task.updatedAt);
+        if (uploads.length > 0) attachments?.send(task.id, null, uploads, now());
         return task;
       });
     },
+    /** Records that a card moved to a column. The caller does what the column asks for. */
+    move(
+      id: string,
+      columnId: string,
+      data: { from: string; by: "user" | "agent"; ran: boolean },
+    ): Task {
+      const previous = requireTask(id);
+      const next = { ...previous, updatedAt: Math.max(now(), previous.updatedAt + 1) };
+      return commit(placeTask(boardLayout(), next, columnId), "task.moved", "Card moved", {
+        ...data,
+        to: columnId,
+      });
+    },
     /**
-     * Replaces a model alias with the exact model that ran, so later turns stay on it. This isn't
-     * the user's edit, so the task keeps its place and age on the board.
+     * Keeps a card's column correct under a new layout. The user didn't edit the task, so it
+     * keeps its place and age on the board.
+     */
+    relocate(previous: Task, layout: BoardLayout, columnId: string) {
+      const next = placeTask(layout, previous, columnId);
+      if (JSON.stringify(next.placement) === JSON.stringify(previous.placement)) return;
+      commit({ ...next, updatedAt: previous.updatedAt + 1 }, "task.updated", "Board changed", {
+        fields: ["placement"],
+      });
+    },
+    /**
+     * Replaces a model alias with the exact model that ran, so later turns stay on it.
      */
     recordModel(id: string, model: string) {
       const previous = tasks.get(id);
       if (!previous || previous.model === model) return;
-      commit(
-        validate({ ...previous, model, updatedAt: previous.updatedAt + 1 }),
-        "task.updated",
-        "Task model recorded",
-        { fields: ["model"] },
-      );
+      commit(touch(previous, { ...previous, model }), "task.updated", "Task model recorded", {
+        fields: ["model"],
+      });
     },
     archive(id: string): Task {
       return transaction(db, () => {
         const previous = requireTask(id);
-        if (previous.epic)
-          throw new ApiError("invalid_input", "Epic cards cannot be archived yet.");
         const timestamp = Math.max(now(), previous.updatedAt + 1);
         return commit(
           { ...previous, deletedAt: timestamp, updatedAt: timestamp },

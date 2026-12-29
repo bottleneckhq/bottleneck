@@ -37,9 +37,41 @@ export type {
 } from "./enums.js";
 
 export {
+  BOARD_COLUMN_IDS,
+  MAX_BOARD_COLUMNS,
+  MAX_COLUMN_BUTTONS,
+  MAX_COLUMN_INSTRUCTIONS_LENGTH,
+  MAX_COLUMN_NAME_LENGTH,
+  MAX_COLUMN_RULES,
+  boardColumnSchema,
+  boardLayoutSchema,
+  buttonActionSchema,
+  columnArrivalSchema,
+  columnButtonSchema,
+  finishConditionSchema,
+  finishRuleSchema,
+  needsInputConditionSchema,
+  needsInputRuleSchema,
+  taskPlacementSchema,
+} from "./board.js";
+export type {
+  BoardColumn,
+  BoardLayout,
+  ButtonAction,
+  ColumnArrival,
+  ColumnButton,
+  FinishCondition,
+  FinishRule,
+  NeedsInputCondition,
+  NeedsInputRule,
+  TaskPlacement,
+} from "./board.js";
+
+export {
   artifactSchema,
   attachmentArtifactSchema,
   effortBudgetSchema,
+  epicSchema,
   eventSchema,
   GENERAL_PROJECT_ID,
   MAX_TAG_LENGTH,
@@ -53,6 +85,7 @@ export type {
   Artifact,
   AttachmentArtifact,
   EffortBudget,
+  Epic,
   Event,
   Project,
   Run,

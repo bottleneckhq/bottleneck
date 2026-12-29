@@ -1,13 +1,5 @@
-import { createHash, randomBytes } from "node:crypto";
-import {
-  lstatSync,
-  mkdirSync,
-  readFileSync,
-  realpathSync,
-  renameSync,
-  unlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { randomBytes } from "node:crypto";
+import { lstatSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { z } from "zod";
@@ -20,7 +12,6 @@ const pairingSchema = z.object({
   socket: z.string(),
   key: z.string().regex(/^[a-f0-9]{64}$/),
   origin: z.string(),
-  allowedOrigins: z.array(z.string()).optional(),
   electron: z.string(),
   appPath: z.string(),
   userData: z.string(),
@@ -62,22 +53,6 @@ export function browserReviewRegistration(options: {
   const socket = join(directory, "bridge.sock");
   const launcher = join(directory, "native-host");
   const config = join(options.userData, "browser-review.json");
-  const origins = [extensionOrigin];
-  const extensionDir = join(options.appPath, "..", "chrome-extension");
-  if (
-    !options.packaged &&
-    lstatSync(join(extensionDir, "manifest.json"), { throwIfNoEntry: false })?.isFile()
-  ) {
-    // The first unpacked builds used Chromium's path-based ID. An existing installation
-    // can keep that ID on reload even after the manifest gains a public key.
-    const checkoutId = createHash("sha256")
-      .update(realpathSync(extensionDir))
-      .digest("hex")
-      .slice(0, 32)
-      .replace(/[0-9a-f]/g, (digit) => String.fromCharCode(97 + Number.parseInt(digit, 16)));
-    const checkoutOrigin = `chrome-extension://${checkoutId}/`;
-    if (checkoutOrigin !== extensionOrigin) origins.push(checkoutOrigin);
-  }
   // Chrome and Brave look in the Chrome native host directory on macOS.
   const manifest = join(
     options.appData,
@@ -113,7 +88,6 @@ export function browserReviewRegistration(options: {
       socket,
       key: current?.key ?? randomBytes(32).toString("hex"),
       origin: extensionOrigin,
-      allowedOrigins: origins,
       electron: options.electron,
       appPath: options.appPath,
       userData: options.userData,
@@ -135,7 +109,7 @@ export function browserReviewRegistration(options: {
         description: "Bottleneck local page review",
         path: launcher,
         type: "stdio",
-        allowed_origins: origins,
+        allowed_origins: [extensionOrigin],
       }),
       0o644,
     );
@@ -148,14 +122,13 @@ export function browserReviewRegistration(options: {
       const registered = registeredOrigins();
       if (!registered) return false;
       const saved = readBrowserReviewPairing(config);
-      const matches = (values: readonly string[]) =>
-        values.length === origins.length && origins.every((origin) => values.includes(origin));
       // The launcher holds absolute paths, which change when the app moves or Electron is upgraded.
       const moved =
         saved?.electron !== options.electron ||
         saved.appPath !== options.appPath ||
         saved.packaged !== options.packaged;
-      if (moved || !matches(registered) || !matches(saved.allowedOrigins ?? [saved.origin])) pair();
+      // Older versions also allowed the ID of an extension checkout beside the app.
+      if (moved || registered.length !== 1 || saved.origin !== extensionOrigin) pair();
       return true;
     },
     disconnect() {

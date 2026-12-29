@@ -16,13 +16,18 @@ import (
 	"github.com/bottleneckhq/bottleneck/cli/internal/worktree"
 )
 
-var taskReference = regexp.MustCompile(`(?i)^bottleneck-task#([0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$`)
+var referencePattern = regexp.MustCompile(`(?i)^bottleneck-(task|epic)#([0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$`)
 
-func taskID(argument string) string {
-	if match := taskReference.FindStringSubmatch(argument); match != nil {
-		return strings.ToLower(match[1])
+// recordID reads a task or epic argument: a bare ID, or a reference of that kind.
+func recordID(kind, argument string) (string, error) {
+	match := referencePattern.FindStringSubmatch(argument)
+	if match == nil {
+		return argument, nil
 	}
-	return argument
+	if found := strings.ToLower(match[1]); found != kind {
+		return "", fmt.Errorf("that is a reference to a Bottleneck %s. Read it with bottleneck %ss", found, found)
+	}
+	return strings.ToLower(match[2]), nil
 }
 
 func taskCommand(command string, args []string, input *os.File, output io.Writer) error {
@@ -67,13 +72,16 @@ func taskCommand(command string, args []string, input *os.File, output io.Writer
 		return errors.New("enter a commit message")
 	}
 
-	id := taskID(words[0])
+	id, err := recordID("task", words[0])
+	if err != nil {
+		return err
+	}
 	s, err := store.Open()
 	if err != nil {
 		return err
 	}
 	defer s.Close()
-	t, err := mutableTask(&s.Conn, id)
+	t, err := requireTask(&s.Conn, id)
 	if err != nil {
 		return err
 	}
@@ -100,7 +108,7 @@ func taskCommand(command string, args []string, input *os.File, output io.Writer
 func archiveTask(s *store.Store, id string, output io.Writer) error {
 	var task *store.Task
 	err := s.Tx(func(c *store.Conn) (err error) {
-		task, err = mutableTask(c, id)
+		task, err = requireTask(c, id)
 		if err != nil {
 			return err
 		}
@@ -140,15 +148,12 @@ func lockTask(id string) (*os.File, error) {
 	return f, nil
 }
 
-func mutableTask(c *store.Conn, id string) (*store.Task, error) {
+func requireTask(c *store.Conn, id string) (*store.Task, error) {
 	t, err := c.Task(id)
-	if err != nil {
-		return nil, err
+	if err == nil && t == nil {
+		err = fmt.Errorf("no task has the ID %q", id)
 	}
-	if t == nil {
-		return nil, fmt.Errorf("no task has the ID %q", id)
-	}
-	return t, t.RequireMutable()
+	return t, err
 }
 
 type taskEdit struct {
@@ -162,7 +167,7 @@ func (e taskEdit) save(s *store.Store, id string, output io.Writer) error {
 		o.provider == nil && o.model == nil && o.effort == nil && o.mode == nil {
 		return errors.New("specify at least one field to edit. See bottleneck edit --help")
 	}
-	before, err := mutableTask(&s.Conn, id)
+	before, err := requireTask(&s.Conn, id)
 	if err != nil {
 		return err
 	}
@@ -218,7 +223,7 @@ func (e taskEdit) save(s *store.Store, id string, output io.Writer) error {
 	}
 	var fields []string
 	if err := s.Tx(func(c *store.Conn) error {
-		current, err := mutableTask(c, id)
+		current, err := requireTask(c, id)
 		if err != nil {
 			return err
 		}
@@ -288,7 +293,7 @@ func (e taskEdit) save(s *store.Store, id string, output io.Writer) error {
 func requestTurn(s *store.Store, id, reply string, output io.Writer) error {
 	var t *store.Task
 	err := s.Tx(func(c *store.Conn) (err error) {
-		t, err = mutableTask(c, id)
+		t, err = requireTask(c, id)
 		if err != nil {
 			return err
 		}
@@ -347,7 +352,7 @@ func idleTask(c *store.Conn, t *store.Task, action string) error {
 }
 
 func mergeTask(s *store.Store, id string, subject *string, output io.Writer) error {
-	t, err := mutableTask(&s.Conn, id)
+	t, err := requireTask(&s.Conn, id)
 	if err != nil {
 		return err
 	}
@@ -395,7 +400,7 @@ func finishTask(s *store.Store, id string, discard bool, output io.Writer) error
 	var t *store.Task
 	var alreadyDone bool
 	err := s.Tx(func(c *store.Conn) (err error) {
-		t, err = mutableTask(c, id)
+		t, err = requireTask(c, id)
 		if err != nil {
 			return err
 		}

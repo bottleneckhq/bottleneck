@@ -33,6 +33,7 @@ ID was typed in a terminal during that turn, and is never sent again as a reply.
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Projects              | Syncable identity/name/default branch; project IDs are required on tasks; General has a fixed ID                                                                                     |
 | Tasks                 | Syncable intent (`title`, `body`), status/reason, assigned provider/model/effort preferences, and a list of `tags`                                                                   |
+| Epics                 | Syncable title and notes (`body`) for a collection of tasks in one project; each task names its epic in `epicId`                                                                     |
 | Runs                  | Syncable attempts with provider, model preference, effort budget shape, session ID, timing, usage, and exit reason                                                                   |
 | Events                | Syncable timeline: task changes, user/agent messages, commands, errors, and run markers                                                                                              |
 | Artifacts             | Contract and SQL table for branch/worktree/diff/attachment metadata; image attachments and [task worktrees](worktrees.md) implemented                                                |
@@ -40,8 +41,9 @@ ID was typed in a terminal during that turn, and is never sent again as a reply.
 | Project/device data   | Local `project_device_local` rows: repository and extra directory paths                                                                                                              |
 | Other device paths    | Local `artifact_device_local` and `cli_executable_device_local` rows for absolute worktree and CLI paths                                                                             |
 | Device-local metadata | Local `meta` table: persistent device ID, remembered run PIDs (`execution.process.<runId>`), CLI theme settings (`cli.themes`), and the CLI composer's unsent draft (`cli.composer`) |
+| Usage history         | Local `usage_device_local` rows: tokens and estimated cost by hour, provider session, and model, copied from the session logs agents keep on this device                             |
 | Change log            | Local outbox entries identifying changed entities; no uploader, merge engine, or replay protocol yet                                                                                 |
-| Journal               | Local `~/.bottleneck/app/journal.md`, not in SQLite; the app adds notes at the top and saves edits from the journal pane, and the user and General's agents edit it                                                           |
+| Journal               | Local `~/.bottleneck/app/journal.md`, not in SQLite; the app adds notes at the top and saves edits from the journal pane, and the user and General's agents edit it                  |
 | Mod code              | Manifest, browser JavaScript, and optional CSS files in personal mod folders; bundled assets ship with the app                                                                       |
 | Provider sessions     | Provider-managed local files, referenced by run session IDs; not copied by storing the run                                                                                           |
 
@@ -50,6 +52,14 @@ nullable `deletedAt`, and origin `deviceId`. Origin device does not itself
 assign future execution. Device-local rows use entity/device keys and no
 tombstone. Local bookkeeping rows such as migration history and the change
 log are not syncable domain records and do not have the common record shape.
+
+A task's `updatedAt` orders and ages it by activity. It moves to the current
+time when the task is created or archived, or when its status or needs-input
+reason changes, which includes runs starting, pausing, and finishing. Any other
+edit, such as a title, tag, prompt, or agent change, adds 1 ms: the card keeps
+its place, and views still see a change. The edit's timeline event and change
+log entry hold its real time, so future sync must not resolve task edits by
+`updatedAt` alone.
 
 Syncable schemas preserve unknown fields, and their SQL tables have an
 `extra` JSON column. Known device-path field names are rejected in syncable
@@ -65,14 +75,36 @@ creates the tables; mods, replies, and activity pagination reuse them.
 paths; see [task worktrees](worktrees.md#implementation).
 `0005-epics.ts` added an earlier epic design, and `0006-simple-epics.ts` drops its
 table and index. Epic membership is saved in task `extra`. Both require an updated
-app and CLI. See [epics](epics.md).
+app and CLI. Epics stayed marked task records until `0009-epics-table.ts` moved them to
+their own table; it also requires an updated app and CLI. See [epics](epics.md).
 `0007-task-archive.ts` raises the minimum compatible migration to 7. Earlier
 clients can mistake an archived task for a deletion and remove its files.
 Update and restart both programs before archiving from either one.
 The agent conversation is a General task with `conversation`
 in `extra`; `tasks.list` and the CLI leave it out. `ui.agentSeenAt` records the last reply seen.
+`0008-usage-history.ts` adds the device-local usage history.
 Do not rewrite applied migrations: add the next numbered migration when a
 reviewed storage change needs one.
+
+## Usage history
+
+Agents delete their session logs; Claude Code does so after 30 days by default. Main
+therefore saves what `usage.report` reads from them in `usage_device_local`, with one row
+per hour, provider session, vendor, and model. Rows hold token counts, estimated cost, and
+session IDs, never prompts or paths. They stay on the device, outside the outbox, and are not
+pruned. Task links are not stored: each report finds them from the session IDs.
+
+Every report saves the hours it read. Main also saves 30 seconds after startup and every six
+hours, so history builds without opening Usage. That save reads from the hour in the
+`usage.saved_through` `meta` key, or a year back the first time. The key moves forward only
+when every agent's logs could be read and saved.
+
+For each agent and hour, a report uses either the logs or the saved rows, whichever has more
+tokens, and never adds them. Agents delete logs one session at a time and can copy responses
+into a later session's log, so adding them could count a response twice. Cost is saved
+because it depends on each prompt's size, which totals lose. While an hour's logs remain, its
+cost follows current prices; after that it keeps the last one. The CLI's Usage page reads only
+the logs.
 
 ## Mutation and execution ownership
 
@@ -87,12 +119,113 @@ event still qualify for worktree and attachment cleanup. Project creation writes
 paths together, logging only the project record. Setting updates preserve ID
 and origin device and commit their outbox entry in the same transaction.
 
-Task status moves use `tasks.update`. Entering `needs_input` requires a reason;
+Task status changes use `tasks.update`. Entering `needs_input` requires a reason;
 leaving clears it. At the live handler, moving an inactive task to Working
 requests Queued, and only the dispatcher starts its attempt. Dispatcher and
 execution-store code coordinate status changes through the task service.
 There is no separate queue/approve command API or installed state-machine
-library.
+library. Moving a card on the board uses `tasks.move`; see below.
+
+### Board columns
+
+A card's column and its task's status are separate. The status is what the agent
+is doing, and the dispatcher, merging, recovery, and the CLI depend on its six
+values. Columns belong to the user. The app setting `board.layout` holds them for
+every project, and `app/src/shared/board-layout.ts` holds the rules that main and
+the renderer share.
+
+In Edit board, the workflow map shows the draft's columns, arrival actions,
+Task Detail actions, and the usual moves during an agent run. Solid arrows are
+automatic moves, and dashed arrows involve the user. Select a column to edit
+its rules and inspect its default statuses and outgoing routes. Use
+**Board column order** to arrange the board independently of how the map lays
+out its paths, and **Where cards go** to change the six default destinations.
+
+A column's `show` is `always`, `withCards` (only while it has cards), `hidden` (a
+narrow strip with a count while it has cards), or `never` (nothing on the board, even
+with cards). A column that never shows still follows its rules, and its cards stay in it.
+
+`layout.landing` names the column for each status. A card in any other column has
+`placement: { columnId, status }` in its task's `extra`. A placement counts only
+while its `status` matches the task's, so a program that changes the status without
+knowing about columns can't leave a card behind. The CLI also removes the placement
+when it changes a status. The app's task service sets it in the same transaction as
+the status change. While an agent works in a column that runs agents, its card stays
+there, unless that column is where queued or working cards go. When it finishes, the
+card goes where the first matching rule in the column's `finishRules` sends it, then to the
+column's `whenFinished`, or to the landing column for `pending_approval`.
+
+A rule is `{ when, to }`. `when` has a `kind`, so later conditions can carry their own values.
+Rules that name a missing column are skipped.
+
+| List | `when` | Matches |
+| ---- | ------ | ------- |
+| `finishRules` | `{ kind: "merge", unmerged }` | Whether any of the task's worktrees has changes to merge. A task without one has none |
+| `finishRules` | `{ kind: "folder", changed }` | Whether the project folder's repository has uncommitted changes, whoever made them. Only for tasks without a worktree. Matches neither value when Git can't read the folder |
+| `needsInputRules` | `{ kind: "reason", reason }` | The task's `needsInputReason`. Failed turns count as `question` unless their message is about signing in or permission |
+
+The dispatcher reads what a turn left (`workspaces.turnOutcome`) after saving its worktree, and
+passes it through the execution store to the task service, which places the card in the same
+transaction as the status change. It isn't part of the `tasks.update` API. If it can't be read,
+or the user or another program finishes the task, `finishRules` don't apply.
+
+`needsInputRules` count only on the column where working cards go, and also cover a queued
+task that can't start. Other agent columns keep a card that needs input, so it still follows
+their rules when it finishes. A reply from any column these rules name queues the task, as from
+the usual one. No rule can lead to a column that finishes tasks.
+
+The CLI doesn't read the layout. A card whose turn ran in a terminal goes to the landing
+column for its status, whatever the column's rules or `whenFinished` say.
+
+`tasks.move` does what the column does when a card arrives, or the `action` it is given:
+
+| Arrival  | Effect |
+| -------- | ------ |
+| `none`   | Moves the card. A done card, or a stopped one that needed input, is marked for review, or becomes a draft if it never ran |
+| `run`    | Queues the task. If it has run before, the column's instructions are sent as a `user.message` with `data.boardColumnId` |
+| `finish` | Marks the task done. Never merges, and fails if that would delete unmerged work, unless `discardUnmerged` is set |
+| `stop`   | Stops the agent and returns the task to Draft |
+
+A column's `buttons` are the ones at the bottom of Task Detail. A button stores a label, an
+`action`, and `to`, the column the card goes to. The action is one of those above or `merge`,
+and replaces what `to` does when a card arrives: a button that only moves a card to a column
+that runs agents starts none, while dragging the card there does. Only `finish` and `merge`
+can send unfinished cards to a column that finishes tasks.
+
+`merge` starts the merge the user approves. The card stays where it is until its changes land,
+then goes to `to` in the transaction that records the merge. It is marked done if that column
+finishes tasks, and otherwise waits for review there; `to` can be the button's own column. The
+destination belongs to that one merge, so a merge that stops, or sends conflicts to the agent,
+leaves the card alone and the button is pressed again. `tasks.merge` has no destination.
+
+`main: true` marks the button that is highlighted and pressed
+with ⌘⇧↵; without it, that is the first. While the main button can't act, the shortcut does
+nothing, except that a main Merge with nothing to merge gives way to the button that marks the
+task done. `renderer/src/board/task-buttons.ts` leaves out buttons that can't
+act on the task yet.
+
+Layouts saved before buttons had an action are upgraded when read (`upgradeLayout`). Each
+button takes its column's arrival action. One that led to a finishing column, which used to
+merge too, becomes a Merge that leaves the card in place and a Done, if the column has room.
+
+Arrival actions
+run only when the user moves a card, or when an agent finishes successfully and its card
+changes column. A finished agent can start only a column that has instructions. The
+execution store asks for that after it records the end of the run. A column runs an agent
+once per card this way until the user replies to the card or moves it. The limit is read from
+`task.moved` events, so it survives a restart. `board.notice` events explain in the
+activity why a column didn't start its agent.
+
+Choosing a board preset preselects where to move cards from a removed column when
+all of its cards share a destination in the preset. You can change that destination
+before saving. Choose a destination if the cards would go to different columns.
+
+`board.save` is the only way to write a layout. It rejects one that has no column to
+run agents or finish tasks, strands cards, loops agents, or finishes tasks without the
+user. Unusual orders only warn in the editor. Cards in a removed column move in the
+same transaction. Saving never starts or stops an agent. An unreadable layout shows
+the standard board and stays saved until the user replaces it. `settings.update` refuses both layout keys, and
+mods can't call `board.save`.
 
 Native permissions add four operations: `tasks.execution` reads selected,
 pending, and effective mode plus local pending requests; `tasks.setPermissionMode`
@@ -159,6 +292,10 @@ UUID to open the task from the local board, or report that it is unavailable.
 The dispatcher explains the syntax to agents when it sends a prompt containing a reference,
 and General's and Bot's instructions explain how to cite one. The CLI accepts the
 reference in any task ID argument.
+
+Epic references use `bottleneck-epic#<uuid>` and work the same way: the epic's page copies
+them, links read "Epic" and a number, and they open the epic. `bottleneck epics` accepts them.
+Task commands reject them, and `bottleneck epics` rejects task references.
 
 Images pasted or dropped into New task, a draft task's prompt, or a reply are uploaded with
 `attachments.create` and stored as `<data folder>/attachments/<id>.<ext>` on that
@@ -286,10 +423,12 @@ worktree is ready. Past worktree artifacts keep their merge history.
 | `execution.worktree`            | Project; `{ enabled, copyFiles, setupCommand, checkCommand, directories? }` for [task worktrees](worktrees.md). `directories` holds the same three setup fields per extra directory, by folder name. The commands run on this device outside the agent sandbox, so future sync must not activate them on another device without consent                                                                                                                                                                                                                                                                                                              |
 | `tasks.<taskId>.worktree`       | Project; boolean override of `execution.worktree.enabled`, used until the task's first run                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `tasks.<taskId>.permissionMode` | Project; `{ provider, mode }` stores a native mode preference. It carries no filesystem/network grants. Approving a Claude plan saves the mode chosen for implementation. Choosing a mode never assigns the task's agent: an unassigned task still resolves its agent, model, and effort when queued, and applies the saved mode only if it resolves to the saved provider. A different provider does not inherit the saved identifier. Moving an unstarted task copies this setting and `tasks.<taskId>.execution` to its new project. With no new setting, a legacy read-only setting selects Plan; otherwise the provider's initial mode is used. |
-| `ui.taskComposer`               | App; persisted unsent composer prompt, project, and agent choices; cleared after successful creation. Agent fields the user has not changed (dropdown or `#`), tracked per field in `chosen`, only preview defaults and are created as unassigned nulls                                                                                                                                                                                                                                                                                                                                                                                              |
+| `ui.taskComposer`               | App; persisted unsent composer prompt, project, epic, and agent choices; cleared after successful creation. Agent fields the user has not changed (dropdown or `#`), tracked per field in `chosen`, only preview defaults and are created as unassigned nulls. An epic without an `id` is created along with the task                                                                                                                                                                                                                                                                                                                                |
 | `ui.taskComposer.lastProject`   | App; project from the last task successfully created in New task, retained after clearing the unsent prompt                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `ui.taskReply.<taskId>`         | App; unsent task detail reply `{ body, attachments, comments }`, autosaved while typing and null once sent or cleared. Every open view of the task shares it. `comments` are about lines of the task's diff; a mod that declares `comments` can change them through the shell                                                                                                                                                                                                                                                                                                                                                                        |
 | `appearance.theme`              | App; current theme preferences                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `board.layout`                  | App; the board's columns, their rules, and the column for each status. Missing means the standard board. Written only by `board.save`. |
+| `board.previousLayout`          | App; the layout before the last save, for **Undo last save**. Written only by `board.save`. |
 | `ui.mods`                       | App; disabled mod IDs in `disabledIds` and mod order in `order`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `ui.projectGroups`              | App; the project filter's groups as `{ groups: [{ id, name, projectIds }] }` in display order. A project is in at most one group. IDs of deleted projects are ignored                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `ui.showWarmCacheIndicators`    | App; boolean, defaults to false, edited in Settings → Experimental. Shows a flame beside the board card timestamp for an eligible warm prompt cache.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
@@ -298,9 +437,14 @@ worktree is ready. Past worktree artifacts keep their merge history.
 | `ui.enableJournal`              | App; boolean, defaults to false, edited in Settings → Experimental. Lets Cmd/Ctrl+J add a note to the journal and lists its keybinds.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `mod.<modId>:<key>`             | App; main-derived mod namespace for SDK storage                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `ui.workspaceTabs`              | App; the navbar's workspace tabs in order, as `{ tabs: [{ id, number, name? }] }`. `number` names the tab until it has a `name`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `ui.workspaceTabs.<tabId>`      | App; that workspace's split tree, with a `ratio` (the first side's share) on resized splits, and Task Detail, Task List, Browser, Files, or mod selection per pane. Live terminal sessions and unsaved task edits stay in memory; unsent replies persist in `ui.taskReply.<taskId>`. Null once the tab closes.                                                                                                                                                                                                                                                                                                                                              |
+| `ui.workspaceTabs.<tabId>`      | App; that workspace's split tree, with a `ratio` (the first side's share) on resized splits, and Task Detail, Task List, Browser, Files, or mod selection per pane, with the `paneData` JSON its mod saved. Live terminal sessions and unsaved task edits stay in memory; unsent replies persist in `ui.taskReply.<taskId>`. Null once the tab closes.                                                                                                                                                                                                                                                                                               |
 | `ui.workspaceLayout`            | App; the single Workspace page's layout from before tabs. Copied to the first tab when `ui.workspaceTabs` is missing, and otherwise unused.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `ui.taskWorkspace.<taskId>`     | App; split layout of the workspace opened from that task's board card, in the `ui.workspaceTabs.<tabId>` format. The assigned task pane stays in the layout when the workspace closes.                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `ui.taskWorkspace.<taskId>`     | App; split layout of the task workspace opened from the board or global task search, in the `ui.workspaceTabs.<tabId>` format. The assigned task pane stays in the layout when the workspace closes.                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+
+Settings → Notifications stores `ui.toastDurationSeconds` as an app-scoped
+integer from 1 to 60. Missing or invalid values default to 5 seconds. Toasts
+count only the time when they are neither hovered nor focused and no modal is
+open. Saving a new duration also updates the countdown for visible toasts.
 
 Mod settings calls are restricted to their own app namespace: mods cannot
 read/write project or core settings through `settings.*`. Declared domain
@@ -354,6 +498,13 @@ preview the current defaults for the rest; prompts saved with the older
 serialized through the same setting API. Closing the dialog flushes pending
 edits; successful creation cancels pending edits before clearing the saved
 prompt, so a delayed autosave cannot restore it.
+
+Edits to a draft that has never started autosave to the task itself through
+`tasks.update`, 1 second after the last change and when its detail closes, its
+workspace is hidden, or the window unloads. Each save writes only the fields
+that differ from the last known task. New images are written only on leaving or
+by an explicit save, because saved prompt images can't be removed. Leaving asks
+first only when a save failed or an image is still being read.
 
 ## Planned boundaries
 

@@ -1,7 +1,7 @@
 import { readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { formatTaskReference } from "../shared/task-references.js";
+import { formatEpicReference, formatTaskReference } from "../shared/task-references.js";
 
 const managedStart =
   "<!-- bottleneck:start — Bottleneck replaces this section on launch. Add your own notes outside it. -->";
@@ -23,6 +23,7 @@ what needs them, plan work, or want tasks filed:
     bottleneck tasks                     Every open task, with what it waits for
     bottleneck tasks --project <name>    One project's open tasks
     bottleneck tasks <id>                One task in full, including finished ones
+    bottleneck epics <id>                An epic's notes and all its tasks
     bottleneck add --project <name> --title "<short title>" <<'EOF'
     <the prompt>
     EOF
@@ -36,6 +37,9 @@ what needs them, plan work, or want tasks filed:
 References look like \`${formatTaskReference("<uuid>")}\`. Use the whole reference in place of
 <id> to look up a task. When mentioning a task, give its title and a reference in that format
 so the user can open it from the conversation.
+
+An epic is a collection of tasks with a shared goal, not a task. Its references look like
+\`${formatEpicReference("<uuid>")}\` and work only with \`epics\`. Epics are edited in the app.
 
 \`add\` puts a task in To do. Use \`edit\` to correct a task in place. Use \`start\`, \`reply\`, \`merge\`,
 \`done\`, or \`archive\` only when the user asks for that action. Archiving hides a task and keeps its

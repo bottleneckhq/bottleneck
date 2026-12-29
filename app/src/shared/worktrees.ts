@@ -1,10 +1,38 @@
-import type { TaskStatus } from "#schema";
+import type { WorkspaceState } from "#api";
+import type { Task, TaskStatus } from "#schema";
 
 /** A stopped task, or one that needs input, can still merge changes saved in its worktree. */
 export const canMergeWorktree = (status: TaskStatus, unmerged: boolean) =>
   status === "pending_approval" ||
   status === "done" ||
   ((status === "draft" || status === "needs_input") && unmerged);
+
+type FinishingTask = Pick<Task, "status"> & Partial<Pick<Task, "needsInputReason">>;
+
+/**
+ * Whether this task's worktree can be merged now, even if nothing in it changed. A task waiting on
+ * a permission still has a live run, which must end first.
+ */
+export const isMergeable = (task: FinishingTask, workspace: WorkspaceState | null | undefined) =>
+  task.status !== "done" &&
+  task.needsInputReason !== "permission" &&
+  workspace?.phase === "ready" &&
+  canMergeWorktree(task.status, workspace.unmerged);
+
+/**
+ * Whether marking the task done now would lose work: saved changes, ones that couldn't be saved,
+ * or ones an agent waiting on a permission hasn't saved yet.
+ */
+export const discardsWork = (task: FinishingTask, workspace: WorkspaceState | null | undefined) =>
+  task.status !== "done" &&
+  workspace != null &&
+  (workspace.unmerged ||
+    (workspace.phase === "ready" &&
+      (workspace.error !== null || task.needsInputReason === "permission")));
+
+/** Why a task wasn't marked done. The renderer recognizes it, and asks before trying again. */
+export const unmergedWorkError =
+  "This task has unmerged changes, which marking it done would delete. Merge it first, or choose “Done without merging” in its task actions.";
 
 /** Project setting: whether its tasks use Git worktrees, and how to prepare and check one. */
 export const worktreeConfigKey = "execution.worktree";

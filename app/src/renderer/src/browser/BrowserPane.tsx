@@ -1,4 +1,5 @@
 import {
+  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -18,15 +19,13 @@ import {
 } from "../../../shared/browser";
 import { RefreshIcon } from "../board/icons";
 import { errorMessage } from "../board/task-display";
+import { ToastDismiss } from "../toasts/use-toasts";
 import styles from "./Browser.module.css";
 
-/** True when a shell dialog or popover would be drawn behind the page, which sits above the shell. */
-export function isOverlapped(element: HTMLElement | null): boolean {
-  if (!element) return false;
-  if (document.querySelector("dialog:modal")) return true;
+function overlappingElements(element: HTMLElement, selector: string): HTMLElement[] {
   const page = element.getBoundingClientRect();
-  return [...document.querySelectorAll(":popover-open")].some((popover) => {
-    const rect = popover.getBoundingClientRect();
+  return [...document.querySelectorAll<HTMLElement>(selector)].filter((overlay) => {
+    const rect = overlay.getBoundingClientRect();
     return (
       rect.left < page.right &&
       rect.right > page.left &&
@@ -34,6 +33,16 @@ export function isOverlapped(element: HTMLElement | null): boolean {
       rect.bottom > page.top
     );
   });
+}
+
+/** True when shell UI would be drawn behind the page, which sits above the shell. */
+export function isOverlapped(element: HTMLElement | null): boolean {
+  if (!element) return false;
+  return (
+    Boolean(document.querySelector("dialog:modal")) ||
+    overlappingElements(element, ":popover-open, [data-browser-overlay], [data-toast-card]")
+      .length > 0
+  );
 }
 
 function useOverlapped(element: RefObject<HTMLElement | null>, watching: boolean): boolean {
@@ -53,9 +62,18 @@ function useOverlapped(element: RefObject<HTMLElement | null>, watching: boolean
     const schedule = () => {
       frame ||= requestAnimationFrame(check);
     };
+    const toastSettled = (event: AnimationEvent) => {
+      if (event.target instanceof Element && event.target.hasAttribute("data-toast-card"))
+        schedule();
+    };
     check();
     // Popovers and dialogs report opening and closing; check those at once.
     document.addEventListener("toggle", check, true);
+    // Toasts slide in, and resizing can move the cards or the page without a DOM mutation.
+    document.addEventListener("animationend", toastSettled);
+    window.addEventListener("resize", schedule);
+    const pageSize = new ResizeObserver(schedule);
+    if (element.current) pageSize.observe(element.current);
     const observer = new MutationObserver(schedule);
     observer.observe(document.body, {
       subtree: true,
@@ -66,6 +84,9 @@ function useOverlapped(element: RefObject<HTMLElement | null>, watching: boolean
     return () => {
       cancelAnimationFrame(frame);
       document.removeEventListener("toggle", check, true);
+      document.removeEventListener("animationend", toastSettled);
+      window.removeEventListener("resize", schedule);
+      pageSize.disconnect();
       observer.disconnect();
     };
   }, [watching]);
@@ -85,7 +106,7 @@ function dispatchShortcut({ key, code, shiftKey }: BrowserShortcut): boolean {
 /**
  * A web page in a Workspace pane. Main draws the page in a native view over the page area,
  * so this component keeps that view's bounds in step and hides it, leaving a snapshot,
- * while a shell menu, dialog, or pane drag would otherwise be drawn behind it.
+ * while a shell menu, dialog, toast card, or pane drag would otherwise be drawn behind it.
  */
 export function BrowserPane({
   url,
@@ -109,6 +130,7 @@ export function BrowserPane({
   const [edit, setEdit] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<string | null>(null);
+  const dismissToast = useContext(ToastDismiss);
   const page = useRef<HTMLDivElement>(null);
   const address = useRef<HTMLInputElement>(null);
   const latest = useRef({ onNavigate, onFocus });
@@ -202,6 +224,8 @@ export function BrowserPane({
       if (returning.current && document.activeElement === document.body)
         void call({ action: "focus", id });
       returning.current = false;
+      // A click on the placeholder kept focus in the shell until the native page returned.
+      if (document.activeElement === page.current) void call({ action: "focus", id });
       return;
     }
     if (!showing.current.placed) return;
@@ -318,8 +342,19 @@ export function BrowserPane({
         onFocus={() => {
           if (showing.current.shown) void call({ action: "focus", id });
         }}
+        onClick={(event) => {
+          if (shown || !active || !hasPage || covered) return;
+          if (event.target !== event.currentTarget && !(event.target instanceof HTMLImageElement))
+            return;
+          const placeholder = event.currentTarget;
+          placeholder.focus();
+          for (const card of overlappingElements(placeholder, "[data-toast-card]")) {
+            const id = card.dataset.toastCard;
+            if (id) dismissToast?.(id);
+          }
+        }}
       >
-        {snapshot && <img className={styles.snapshot} src={snapshot} alt="" />}
+        {snapshot && <img className={styles.snapshot} src={snapshot} alt="" draggable={false} />}
         {problem && (
           <p className={styles.status} role="alert">
             {problem}

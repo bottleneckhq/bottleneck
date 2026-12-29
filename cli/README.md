@@ -4,7 +4,8 @@ A terminal board for your coding agents. It shows what needs you across every
 project, runs Claude Code and Codex in the background, and moves each card as its
 agent works.
 
-It shares one local database with the desktop app. Neither needs the other.
+It shares one local database with the desktop app. Neither needs the other. This board
+has its own five columns. Columns you customize in the desktop app don't show here.
 
 ## Install
 
@@ -71,9 +72,10 @@ ChatGPT before you open one of those cards.
 
 ### Search tasks
 
-`ctrl+k` lists your tasks, most recently updated first. Type words from a title or
+`ctrl+k` lists your tasks, most recent activity first. Type words from a title or
 prompt to narrow it to the best matches. Exact text comes first, then tasks with every
-word, then tasks with some of them, and word endings and small typos still match. Choose with the arrows, and press `enter`, or click a task, to
+word, then tasks with some of them, and word endings and small typos still match.
+Choose with the arrows, and press `enter`, or click a task, to
 open it. As on the board, that edits a task in To do and opens the agent for any other.
 
 It finds every finished task, including ones too old for the board to show. If you're
@@ -175,8 +177,8 @@ hidden in the desktop app are left out.
 with a breakdown by model. Press `←` and `→` to change the range. The totals include
 sessions started outside Bottleneck, and follow the same rules as the desktop app's.
 They come from the logs Claude Code, Codex, and OpenCode keep on this computer, which
-Bottleneck only reads, so history an agent has deleted is missing. The logs are read
-each time you open Usage.
+Bottleneck only reads, so history an agent has deleted is missing. The desktop app saves
+its totals and can show more. The logs are read each time you open Usage.
 
 ### Merging
 
@@ -221,6 +223,7 @@ closed. The app's Bottleneck agent uses them.
 bottleneck tasks                     # Every open task: what it waits for, what was last said
 bottleneck tasks --project my-app    # One project's
 bottleneck tasks <id>                # One task in full
+bottleneck epics <id>                # An epic's notes and all its tasks
 bottleneck add "Fix the login page"  # Adds it to To do, in the current folder's project
 bottleneck add --project my-app --title "Fix login" < prompt.md
 bottleneck models codex              # Model IDs and supported effort levels
@@ -307,6 +310,8 @@ Run it after changing how tasks, runs, or events are stored in either one.
 
 ## Epics
 
-An epic is a collection of tasks. The board labels Epic cards and their tasks,
-which work like any other task. Edit an epic in the Bottleneck desktop app.
+An epic is a collection of tasks. The board labels its tasks, which work like any
+other task. `bottleneck epics <id>` shows an epic's notes, progress, and every task in it.
+It accepts a UUID or the `bottleneck-epic#<uuid>` reference copied from the epic's page.
+Edit an epic in the Bottleneck desktop app.
 Upgrade the app and CLI together when using a shared database with epics.

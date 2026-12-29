@@ -21,7 +21,7 @@ function Icon({ children, className }: { children: ReactNode; className?: string
   );
 }
 
-/** The Bottleneck mark from brand/logo/mark.svg, drawn in the current text color. */
+/** The Bottleneck mark, drawn in the current text color. */
 export function BottleneckMark({ className }: { className?: string | undefined }) {
   return (
     <svg
@@ -247,6 +247,14 @@ export function TrashIcon() {
   return (
     <Icon>
       <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5" />
+    </Icon>
+  );
+}
+
+export function BoltIcon() {
+  return (
+    <Icon>
+      <path d="M13 3 5 14h6l-1 7 8-11h-6l1-7Z" />
     </Icon>
   );
 }

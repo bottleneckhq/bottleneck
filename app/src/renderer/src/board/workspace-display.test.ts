@@ -4,7 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
 
-import { mergesWhenDone, workspaceLabel } from "./workspace-display";
+import { isMergeable, workspaceLabel } from "./workspace-display";
 import { BranchChanges, ConflictWarning, WorktreeStatus } from "./Worktree";
 import { WorktreeFields } from "./WorktreeFields";
 
@@ -23,15 +23,15 @@ const review = { status: "pending_approval" } as const;
 const done = { status: "done" } as const;
 
 test("reviewed worktrees and stopped or waiting ones with saved changes merge when finished", () => {
-  expect(mergesWhenDone(review, ready)).toBe(true);
-  expect(mergesWhenDone({ status: "draft" }, ready)).toBe(true);
-  expect(mergesWhenDone({ status: "draft" }, { ...ready, unmerged: false })).toBe(false);
+  expect(isMergeable(review, ready)).toBe(true);
+  expect(isMergeable({ status: "draft" }, ready)).toBe(true);
+  expect(isMergeable({ status: "draft" }, { ...ready, unmerged: false })).toBe(false);
   const waiting = { status: "needs_input", needsInputReason: "question" } as const;
-  expect(mergesWhenDone(waiting, ready)).toBe(true);
-  expect(mergesWhenDone(waiting, { ...ready, unmerged: false })).toBe(false);
-  expect(mergesWhenDone({ ...waiting, needsInputReason: "permission" }, ready)).toBe(false);
-  expect(mergesWhenDone(review, { ...ready, phase: "none" })).toBe(false);
-  expect(mergesWhenDone(review, null)).toBe(false);
+  expect(isMergeable(waiting, ready)).toBe(true);
+  expect(isMergeable(waiting, { ...ready, unmerged: false })).toBe(false);
+  expect(isMergeable({ ...waiting, needsInputReason: "permission" }, ready)).toBe(false);
+  expect(isMergeable(review, { ...ready, phase: "none" })).toBe(false);
+  expect(isMergeable(review, null)).toBe(false);
 });
 
 test("cards label unmerged changes in review and done and keep progress and errors visible", () => {
@@ -41,7 +41,7 @@ test("cards label unmerged changes in review and done and keep progress and erro
   expect(workspaceLabel(review, { ...ready, error: "Conflict" })).toBe("Worktree error");
   const merged = { ...ready, phase: "merged", unmerged: false } as const;
   expect(workspaceLabel(review, merged)).toBeNull();
-  expect(mergesWhenDone(review, merged)).toBe(false);
+  expect(isMergeable(review, merged)).toBe(false);
   expect(workspaceLabel(done, ready)).toBe("Unmerged");
   expect(workspaceLabel(done, { ...ready, unmerged: false })).toBeNull();
   expect(workspaceLabel(done, merged)).toBeNull();

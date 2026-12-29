@@ -112,6 +112,17 @@ test("creates projects through the public API and keeps paths out of syncable da
   ]);
 });
 
+test("board columns can't be saved as a plain setting, which would skip their checks", async () => {
+  const { client, settings } = setup();
+  for (const key of ["board.layout", "board.previousLayout"]) {
+    const identity = { scope: "app", projectId: null, key } as const;
+    await expect(client.call("settings.update", { ...identity, value: {} })).rejects.toThrow(
+      "invalid_input: Use board.save",
+    );
+    expect(settings.get(identity)).toBeNull();
+  }
+});
+
 test("accepts a linked Git worktree and optional branch defaults", async () => {
   const { client } = setup();
   const { project } = await client.call("projects.create", {

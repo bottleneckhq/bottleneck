@@ -29,10 +29,21 @@ export function zoomWindow(window: BrowserWindow, step: number | null): void {
   syncWindowButtons(window);
 }
 
+/** Shows the window behind every other app's, without taking the keyboard. */
+export function showBehind(window: BrowserWindow): void {
+  // showInactive puts the window on top, and blur then sends it to the back. Hide that moment.
+  window.setOpacity(0);
+  window.showInactive();
+  window.blur();
+  window.setOpacity(1);
+}
+
 export function createMainWindow(options: {
   preloadPath: string;
   icon: string;
   isTrustedUrl: (url: string) => boolean;
+  /** Opens the window behind other apps, for a copy that an agent launched. */
+  background: boolean;
 }): BrowserWindow {
   const window = new BrowserWindow({
     width: 1280,
@@ -59,6 +70,8 @@ export function createMainWindow(options: {
       contextIsolation: true,
       nodeIntegration: false,
       webviewTag: false,
+      // Agents test and capture their window while other windows cover it.
+      backgroundThrottling: !options.background,
     },
   });
 
@@ -80,6 +93,6 @@ export function createMainWindow(options: {
   // Chromium remembers the zoom level across reloads and launches.
   window.webContents.on("did-navigate", () => syncWindowButtons(window));
   window.on("leave-full-screen", () => syncWindowButtons(window));
-  window.once("ready-to-show", () => window.show());
+  window.once("ready-to-show", () => (options.background ? showBehind(window) : window.show()));
   return window;
 }

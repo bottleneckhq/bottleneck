@@ -19,6 +19,7 @@ import {
   FILES_READ_CHANNEL,
   FILES_SAVE_CHANNEL,
   PICK_FOLDER_CHANNEL,
+  PICK_FOLDERS_CHANNEL,
   PROJECT_PATHS_CHANNEL,
   READ_JOURNAL_CHANNEL,
   SAVE_JOURNAL_CHANNEL,
@@ -83,22 +84,31 @@ export function registerIpc(
   );
   // Start beside the last folder picked this session, else this device's newest project folder.
   let lastPicked: string | null = null;
-  ipcMain.handle(PICK_FOLDER_CHANNEL, async (event): Promise<string | null> => {
+  const pickFolders = async (event: IpcMainInvokeEvent, multiple: boolean): Promise<string[]> => {
     if (!trusted(event))
       throw new Error("Folder selection is only available in Bottleneck's window");
     const previous = lastPicked ?? projects.lastRepoPath();
     const result = await dialog.showOpenDialog(window, {
       defaultPath: previous ? dirname(previous) : homedir(),
-      properties: ["openDirectory", "createDirectory", "promptToCreate"],
+      properties: [
+        "openDirectory",
+        "createDirectory",
+        "promptToCreate",
+        ...(multiple ? (["multiSelections"] as const) : []),
+      ],
     });
-    const path = result.canceled ? undefined : result.filePaths[0];
-    if (!path) return null;
+    const paths = result.canceled ? [] : result.filePaths;
     // On Windows promptToCreate can return a directory that does not exist yet.
-    await mkdir(path, { recursive: true });
-    lastPicked = path;
+    await Promise.all(paths.map((path) => mkdir(path, { recursive: true })));
+    lastPicked = paths[0] ?? lastPicked;
     // Saving a project resolves links too, and worktree setup goes by the folder's real name.
-    return realpath(path);
-  });
+    return Promise.all(paths.map((path) => realpath(path)));
+  };
+  ipcMain.handle(
+    PICK_FOLDER_CHANNEL,
+    async (event): Promise<string | null> => (await pickFolders(event, false))[0] ?? null,
+  );
+  ipcMain.handle(PICK_FOLDERS_CHANNEL, (event) => pickFolders(event, true));
   ipcMain.handle(
     PROJECT_PATHS_CHANNEL,
     async (event, projectId: unknown): Promise<ProjectPaths | null> => {

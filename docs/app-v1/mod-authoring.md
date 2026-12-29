@@ -387,7 +387,7 @@ const sdk = window.bottleneckMod;
 | `openTask(taskId)`             | Opens task detail. Rejects if the mod's page is not the active page.                                    |
 | `openPane(modId, data?)`       | From a visible Workspace pane, opens an enabled mod to its right. Reuses the adjacent pane opened by the caller for that mod. |
 | `onPaneData(listener)`         | Reports the current data (initially `null`) and changes. Returns an unsubscribe function.                |
-| `savePaneData(data)`           | Saves an edit to data that Bottleneck keeps for the pane. Only its own journal pane has any, so it rejects in personal mods. |
+| `savePaneData(data)`           | Replaces this Workspace pane's data, which is saved with the workspace. Rejects if the save fails. |
 | `getTaskId()`                  | The task this frame was opened for, else its task workspace's, else `null`. Read it once visible.       |
 | `isVisible()`                  | Whether the page is currently shown.                                                                    |
 | `onVisibilityChange(listener)` | Calls `listener(visible)` immediately and on every change. Returns an unsubscribe function.             |
@@ -404,9 +404,15 @@ succeeded.
 Call `openPane` in response to a user action. The optional payload is a JSON
 value with a maximum serialized length of 16,384 UTF-16 code units. The
 destination validates its own data format and uses its own declared
-permissions. Pane data is held in memory and discarded when the pane is
-closed or its content is replaced. A saved workspace restores its pane layout
-without the data.
+permissions. Pane data is saved with the workspace, and discarded when the pane
+is closed or its content is replaced.
+
+Use `savePaneData` to remember what a pane shows, such as its selected project.
+The same size limit applies. `onPaneData` reports the data before the page first
+becomes visible when the workspace or app reopens, and again after each save.
+Each save replaces the previous data and is recorded in the change log, so save
+when the user makes a choice, not on a timer. Use [storage](#storage) for data
+that all of the mod's panes share.
 
 The page starts hidden. Visibility becomes true after Bottleneck sends the
 first context message. Start loading data in `onVisibilityChange`, as in the
@@ -442,7 +448,8 @@ All IDs are UUIDv7 strings. All timestamps are UTC Unix epoch milliseconds.
 Every input is validated before it is sent; unknown or missing required
 fields reject the call. Each entity has `id`, `createdAt`, `updatedAt`,
 `deletedAt`, and `deviceId` in addition to the fields shown. List and get
-operations omit deleted records.
+operations omit deleted records. A task's `updatedAt` is the time of its last
+status or needs-input change. Other edits, such as a new title, add only 1 ms.
 
 | Operation            | Input                                                                                                   | Output                                                                              |
 | -------------------- | ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
@@ -453,6 +460,12 @@ operations omit deleted records.
 | `projects.diff`      | `{ id, compare? }`                                                                                      | `{ projectId, branch, files, truncated }`: its folder's diff, by default uncommitted |
 | `projects.diffFile`  | `{ id, path, compare? }`                                                                                | `{ projectId, file }`: one file of that diff with every unchanged line              |
 | `projects.diffOptions` | `{ id }`                                                                                                | `{ projectId, branch, branches, commits }` for `compare`                            |
+| `board.get`          | `{}`                                                                                                    | `{ layout, previous, problem }`: the board's columns and rules                      |
+| `epics.list`         | `{ projectId? }`                                                                                        | `{ epics: Epic[] }`, oldest first                                                   |
+| `epics.create`       | `{ projectId, title, body }`                                                                            | `{ epic: Epic }`; General cannot have epics                                         |
+| `epics.update`       | `{ id, title, body }`                                                                                   | `{ epic: Epic }`                                                                    |
+| `epics.addTask`      | `{ id, title, body }`                                                                                   | `{ task: Task }`, a draft in the epic                                               |
+| `epics.setTask`      | `{ taskId, epicId }` (null `epicId` removes the task from its epic)                                     | `{ task: Task }`                                                                    |
 | `tasks.list`         | `{ projectId?, status? }`                                                                               | `{ tasks: Task[] }` without the agent conversation                                  |
 | `tasks.get`          | `{ id }`                                                                                                | `{ task: Task }`                                                                    |
 | `tasks.diff`         | `{ id, directory?, compare? }`                                                                          | `{ taskId, branch, files, truncated }`: a bounded diff, by default pending changes  |
@@ -460,6 +473,7 @@ operations omit deleted records.
 | `tasks.diffOptions`  | `{ id, directory? }`                                                                                    | `{ taskId, branch, targetBranch, branches, latestTurn, commits }` for `compare`     |
 | `tasks.create`       | `{ projectId, title, body, provider?, model?, effortLevel?, tags?, attachments? }`                      | `{ task: Task }` with status `draft`                                                |
 | `tasks.update`       | `{ id, projectId?, title?, body?, status?, needsInputReason?, provider?, model?, effortLevel?, tags?, attachments? }` | `{ task: Task }` |
+| `tasks.move`         | `{ id, columnId, action?, discardUnmerged? }`                                                           | `{ task: Task, workspace }`: the merge it started, or null                          |
 | `tasks.delete`       | `{ id }`                                                                                                | `{ task: Task }`, now archived                                                      |
 | `tasks.respond`      | `{ id, message, attachments?, comments? }`                                                              | `{ task: Task }`                                                                    |
 | `attachments.create` | `{ filename, dataUrl }` (PNG or JPEG)                                                                   | `{ attachment: { id, filename, mediaType, byteSize } }` to pass in `attachments`    |
@@ -469,7 +483,7 @@ operations omit deleted records.
 | `events.list`        | `{ taskId, afterId?, beforeId?, order?: "asc" \| "desc", limit?: 1–500 }`                               | `{ events: Event[] }`; default oldest first, limit 100                              |
 | `agents.catalog`     | `{ provider }`                                                                                          | `{ provider, models: { id, label, isDefault, supportedEfforts, defaultEffort }[] }` |
 | `agents.usage`       | `{ provider }`                                                                                          | `{ provider, checkedAt, observedAt, primary, weekly, detail }`                      |
-| `usage.report`       | `{ range: "24h" \| "7d" \| "30d" \| "90d" }`                                     | `{ range, checkedAt, periods, sessions, usage: { period, provider, model, taskId, tokens, cost }[], unreadable, prices }`; all agent sessions on this device, with estimated cost in US dollars. `taskId` is null for sessions with no listed task |
+| `usage.report`       | `{ range: "24h" \| "7d" \| "30d" \| "90d" \| "1y" }`                             | `{ range, checkedAt, periods, sessions, usage: { period, provider, model, taskId, tokens, cost }[], unreadable, prices }`; all agent sessions on this device, with estimated cost in US dollars. `taskId` is null for sessions with no listed task |
 | `meta.versions`      | `{}`                                                                                                    | `{ apiVersion, minSupportedVersion, latestVersion }`                                |
 | `settings.get`       | Use `sdk.storage.get`                                                                                   |                                                                                     |
 | `settings.update`    | Use `sdk.storage.set`                                                                                   |                                                                                     |
@@ -477,11 +491,14 @@ operations omit deleted records.
 Entity fields:
 
 - **Project:** `name`, `defaultBranch` (string or null).
-- **Task:** `projectId`, `title`, `body`, `status`, `needsInputReason`,
-  `provider`, `model`, `effortLevel`, `tags`. `status` is one of `draft`, `queued`,
+- **Epic:** `projectId`, `title`, `body` (notes on the plan and goal). Its tasks are the
+  ones with its ID in `epicId`.
+- **Task:** `projectId`, `epicId` (absent when the task has no epic), `title`, `body`, `status`, `needsInputReason`,
+  `provider`, `model`, `effortLevel`, `tags`, and optional `placement`. `status` is one of `draft`, `queued`,
   `working`, `needs_input`, `pending_approval`, or `done`.
-  `needsInputReason` is `question`, `permission`, `auth`, or `budget` when
-  status is `needs_input`, and null otherwise. `tags` is a list of short labels
+  When status is `needs_input`, `needsInputReason` is `question`, `permission`,
+  `auth`, `budget`, or null if someone moved the task there by hand. It is null
+  for every other status. `tags` is a list of short labels
   (empty when there are none). Sending `tags` replaces the whole list. Each tag
   can have up to 50 characters after trimming, and repeats that differ only by
   case are dropped.
@@ -518,8 +535,20 @@ Entity fields:
   has them in `data.comments`, without `id`, and its `message` can be empty.
 - **Provider:** `claude`, `codex`, `grok`, `antigravity`, `opencode`, or `custom`.
 
+Board columns belong to the user and are separate from `status`. Read them with
+`board.get`. A card is in `placement.columnId` when `placement.status` equals the task's
+`status` and that column exists; otherwise it is in `layout.landing[status]`. Don't assume
+a column's name or that the standard columns exist. Don't work out where a card will go from a
+column's `whenFinished`, `finishRules`, or `needsInputRules`; read its placement once it moves.
+A mod cannot call `board.save`.
+
 Some operations change real work. Setting a task's status to `queued` starts
-an agent. `tasks.respond` sends a reply to a waiting agent. `tasks.delete`
+an agent. `tasks.move` does what the column's `arrival.action` says: `run` starts an
+agent, `finish` marks the task done without merging, and `stop` stops the agent. Pass
+`action` to do that instead of what the column does, or `merge` to ask the user to approve a
+merge and move the card once its changes land. Finishing a task with unmerged work fails.
+Passing `discardUnmerged: true` deletes that work, so do it only after the user agrees.
+`tasks.respond` sends a reply to a waiting agent. `tasks.delete`
 archives a task and returns it with `deletedAt` set. Its history and files are kept.
 Make actions like these explicit buttons. Ask for confirmation in the page
 before archiving.
@@ -599,7 +628,7 @@ send it to mods.
   and agent messages are untrusted text.
 - **Keyboard shortcuts.** Bottleneck's shortcuts always win, and your page never
   sees these keys, so choose others for your own:
-  - Everywhere, including text fields: Cmd+`n`, `p`, `j`, `k`, `t`, and `,`,
+  - Everywhere, including text fields: Cmd+`n`, `p`, `j`, `k`, `t`, `u`, and `,`,
     Cmd+1–9, and Cmd+Shift+`[` and `]`.
   - In a Workspace pane: Cmd+`[` and `]`, Cmd+D, and Cmd+Shift+D.
   - Outside text fields: `a`, `m`, and `e`, with or without Shift, and `?`. Use a real
@@ -688,7 +717,7 @@ layout preference. Start new mods from it.
         const reason =
           task.status === "pending_approval"
             ? "Plan approval"
-            : reasons[task.needsInputReason];
+            : (reasons[task.needsInputReason] ?? "Needs input");
         detail.textContent = `${names.get(task.projectId) ?? "Unknown project"} · ${reason}`;
         button.append(name, detail);
         button.addEventListener("click", () =>

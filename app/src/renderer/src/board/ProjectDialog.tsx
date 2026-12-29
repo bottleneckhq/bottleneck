@@ -98,11 +98,12 @@ export function ProjectDialog({
     setPicking(true);
     setError(null);
     try {
-      const path = await window.bottleneck.pickFolder();
-      if (!path) return;
       if (extra) {
-        setExtraPaths((current) => (current.includes(path) ? current : [...current, path]));
+        const paths = await window.bottleneck.pickFolders();
+        setExtraPaths((current) => [...new Set([...current, ...paths])]);
       } else {
+        const path = await window.bottleneck.pickFolder();
+        if (!path) return;
         setRepoPath(path);
         setName((current) => current || folderName(path));
       }
@@ -208,7 +209,7 @@ export function ProjectDialog({
                 void pickFolder(true);
               }}
             >
-              Add directory…
+              Add directories…
             </button>
           </div>
           <WorktreeFields

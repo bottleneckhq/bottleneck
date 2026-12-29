@@ -86,9 +86,6 @@ func Clean(s *store.Store, taskID string) (removed int, err error) {
 					return removed, err
 				}
 			} else {
-				if task.Epic {
-					return removed, nil
-				}
 				if task.Status != store.Done || task.Run.Active() {
 					return removed, nil
 				}

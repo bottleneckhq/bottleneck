@@ -422,6 +422,8 @@ export function createModRegistry(options: {
     const candidate = request as ApiRequest;
     if (!entry.manifest.operations.includes(candidate.operation))
       return fail("Operation is not declared by this mod");
+    // Column rules can start agents by themselves, so only the user's own editor changes them.
+    if (candidate.operation === "board.save") return fail("Mods cannot change the board's columns");
     let scoped = request;
     if (candidate.operation === "settings.get" || candidate.operation === "settings.update") {
       const input = candidate.input as Record<string, unknown> | null;

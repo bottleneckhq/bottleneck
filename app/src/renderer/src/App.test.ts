@@ -1,20 +1,25 @@
-import type { Task } from "#schema";
+import { BOARD_COLUMN_IDS, type Task } from "#schema";
 import type * as ReactModule from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { App } from "./App";
 import { Board } from "./board/Board";
 import { JournalPane } from "./board/JournalPane";
+import { SearchDialog } from "./board/SearchDialog";
 import type { AgentCatalog } from "./board/agent-catalog";
 import type * as CatalogModule from "./board/agent-catalog";
+import { standardLayout } from "../../shared/board-layout";
 import type * as TabsModule from "./workspace/use-workspace-tabs";
+import { ToastHost } from "./toasts/ToastHost";
+import type { Toast } from "./toasts/use-toasts";
 
 const mocks = vi.hoisted(() => ({
   modal: null as string | null,
   board: {
     defaults: { provider: "codex", model: "deep", effortLevel: "high" },
     visibility: { disabledProviders: [], disabledModels: { codex: ["hidden"] } },
-    tasks: [],
+    tasks: [] as Task[],
+    epics: [],
     projects: [],
     projectGroups: [],
     busy: false,
@@ -22,10 +27,9 @@ const mocks = vi.hoisted(() => ({
     journalEnabled: false,
     saveDefaults: vi.fn().mockResolvedValue(undefined),
     setError: vi.fn(),
-    updateTask: vi.fn(),
-    shouldMerge: vi.fn(),
-    mergeTask: vi.fn(),
-    confirmDone: vi.fn(),
+    layout: null as unknown,
+    problem: null,
+    moveTask: vi.fn(),
   },
   loadCatalog: vi.fn(),
   setState: vi.fn(),
@@ -44,6 +48,9 @@ const mocks = vi.hoisted(() => ({
 vi.mock("./board/use-board", () => ({ useBoard: () => mocks.board }));
 vi.mock("./agent/use-conversation", () => ({ useConversation: () => ({ unread: false }) }));
 vi.mock("./theme/use-theme", () => ({ useTheme: () => ({ themeId: "default" }) }));
+vi.mock("./toasts/use-toast-duration", () => ({
+  useToastDuration: () => ({ seconds: 12 }),
+}));
 vi.mock("./mods/use-mods", () => ({ useMods: () => ({ pages: mocks.pages }) }));
 vi.mock("./workspace/use-workspace-tabs", async (importOriginal) => ({
   ...(await importOriginal<typeof TabsModule>()),
@@ -103,12 +110,14 @@ class Element {
 }
 
 beforeEach(() => {
+  mocks.board.layout = standardLayout;
   vi.clearAllMocks();
   mocks.view = "board";
   mocks.modal = null;
   mocks.pages = [];
   mocks.board.busy = false;
   mocks.board.loading = false;
+  mocks.board.tasks = [];
   mocks.board.journalEnabled = false;
   mocks.loadCatalog.mockResolvedValue(catalog);
   dialog = null;
@@ -239,6 +248,21 @@ it("opens the journal note with Cmd/Ctrl+J from any page, but not over a dialog"
   dialog = {};
   await press({ key: "j", metaKey: true });
   expect(mocks.setState).not.toHaveBeenCalledWith("journal");
+});
+
+it("shows usage details with Cmd/Ctrl+U from any page, but not over a dialog", async () => {
+  const event = await press({ key: "u", metaKey: true });
+  expect(event.preventDefault).toHaveBeenCalledOnce();
+  mocks.view = "first";
+  await press({ key: "u", ctrlKey: true, target: new Element() as unknown as HTMLElement });
+  expect(mocks.setState.mock.calls.filter(([value]) => value === "usage")).toHaveLength(2);
+
+  mocks.setState.mockClear();
+  await press({ key: "u" });
+  await press({ key: "U", metaKey: true, shiftKey: true });
+  dialog = {};
+  await press({ key: "u", metaKey: true });
+  expect(mocks.setState).not.toHaveBeenCalledWith("usage");
 });
 
 /** What App set besides null, which it sets on every render here. */
@@ -373,45 +397,141 @@ it("opens one workspace per Cmd/Ctrl+T press, from the board or a workspace", as
 
 const moveCards = () =>
   (find(App(), Board)?.props as ReactModule.ComponentProps<typeof Board>).onMove;
-const card = (id: string) => ({ id, title: `Task ${id}`, needsInputReason: null }) as Task;
+const card = (id: string, status: Task["status"] = "draft") =>
+  ({ id, title: `Task ${id}`, status, needsInputReason: null }) as Task;
+const publishedToasts = () =>
+  mocks.setState.mock.calls.flatMap(([update]) =>
+    typeof update === "function" ? ((update({ toasts: [] })?.toasts ?? []) as Toast[]) : [],
+  );
 
-it("waits for each card move and reports individual failures after moving the rest", async () => {
-  mocks.board.updateTask
-    .mockRejectedValueOnce(new Error("Could not move"))
-    .mockResolvedValueOnce(undefined);
-
-  const moving = moveCards()([card("a"), card("b")], "needs_input");
-  expect(mocks.board.updateTask).toHaveBeenCalledExactlyOnceWith({
-    id: "a",
-    status: "needs_input",
-    needsInputReason: "question",
-  });
-  await moving;
-
-  expect(mocks.board.updateTask).toHaveBeenLastCalledWith({
-    id: "b",
-    status: "needs_input",
-    needsInputReason: "question",
-  });
-  expect(mocks.board.setError).toHaveBeenCalledWith("Task a: Could not move");
+it("uses the saved toast duration in the notification stack", () => {
+  expect(find(App(), ToastHost)?.props).toHaveProperty("durationMs", 12_000);
 });
 
-it("checks merge and discard rules per card when moving a group to Done", async () => {
-  const [review, canceled, done] = [card("review"), card("canceled"), card("done")] as const;
-  mocks.board.shouldMerge.mockResolvedValueOnce(true).mockResolvedValue(false);
-  mocks.board.mergeTask.mockResolvedValueOnce({ phase: "ready" });
-  mocks.board.confirmDone.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+it("opens a search result in the same task workspace as its board card", () => {
+  const task = card("found");
+  mocks.board.tasks = [task];
+  mocks.modal = "search";
+  const search = find(App(), SearchDialog)?.props as ReactModule.ComponentProps<
+    typeof SearchDialog
+  >;
+  mocks.setState.mockClear();
+  search.onSelect(task.id);
+  const [registerWorkspace, view] = shown();
+  expect(view).toBe("workspace:found");
+  const workspaces = registerWorkspace([]);
+  expect(workspaces).toEqual([{ id: view, taskId: task.id }]);
+  expect(registerWorkspace(workspaces)).toBe(workspaces);
 
-  await moveCards()([review, canceled, done], "done");
+  const board = find(App(), Board)?.props as ReactModule.ComponentProps<typeof Board>;
+  mocks.setState.mockClear();
+  board.onSelect(task.id);
+  const [registerFromBoard, boardView] = shown();
+  expect(boardView).toBe(view);
+  expect(registerFromBoard(workspaces)).toBe(workspaces);
+});
 
-  expect(mocks.board.mergeTask).toHaveBeenCalledExactlyOnceWith(review);
-  expect(mocks.board.confirmDone.mock.calls).toEqual([
-    [canceled, true],
-    [done, true],
-  ]);
-  expect(mocks.board.updateTask).toHaveBeenCalledExactlyOnceWith({
-    id: done.id,
-    status: "done",
-    needsInputReason: null,
+it("opens a toast's task in its workspace, unless the task is gone", () => {
+  mocks.board.tasks = [card("found")];
+  const host = find(App(), ToastHost)?.props as ReactModule.ComponentProps<typeof ToastHost>;
+  expect(host.canOpenTask("found")).toBe(true);
+  expect(host.canOpenTask("archived")).toBe(false);
+  mocks.setState.mockClear();
+  expect(host.onOpenTask("found")).toBe(true);
+  expect(shown()[1]).toBe("workspace:found");
+});
+
+it("waits for each card move and reports individual failures after moving the rest", async () => {
+  const { needsInput } = BOARD_COLUMN_IDS;
+  mocks.board.moveTask.mockRejectedValueOnce(new Error("Could not move")).mockResolvedValueOnce({
+    task: { ...card("b"), placement: { columnId: needsInput, status: "draft" } },
+    workspace: null,
   });
+
+  const moving = moveCards()([card("a"), card("b")], needsInput);
+  expect(mocks.board.moveTask).toHaveBeenCalledExactlyOnceWith(card("a"), needsInput, true);
+  await moving;
+
+  expect(mocks.board.moveTask).toHaveBeenLastCalledWith(card("b"), needsInput, true);
+  expect(mocks.board.setError).toHaveBeenCalledWith("Task a: Could not move");
+  expect(publishedToasts()).toEqual([
+    expect.objectContaining({
+      message: "Moved to Needs input",
+      description: "Task b",
+      taskId: "b",
+    }),
+  ]);
+});
+
+it("asks before one move starts several agents", async () => {
+  const confirm = vi.fn(() => false);
+  vi.stubGlobal("window", { ...window, confirm });
+  const { queued } = BOARD_COLUMN_IDS;
+  await moveCards()([card("a"), card("b")], queued);
+  expect(confirm).toHaveBeenCalledExactlyOnceWith("Start 2 agents?");
+  expect(mocks.board.moveTask).not.toHaveBeenCalled();
+  // Cards that are already running don't count.
+  mocks.board.moveTask.mockResolvedValue(null);
+  await moveCards()([card("a"), card("b", "working")], queued);
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(mocks.board.moveTask).toHaveBeenCalledTimes(2);
+});
+
+it("reports only the tasks that moved in a group dropped on Done", async () => {
+  const [review, canceled, draft] = [
+    card("review", "pending_approval"),
+    card("canceled"),
+    card("draft"),
+  ] as const;
+  mocks.board.moveTask
+    .mockResolvedValueOnce({ task: { ...review, status: "done" }, workspace: null })
+    .mockResolvedValueOnce(null)
+    .mockResolvedValueOnce({ task: { ...draft, status: "done" }, workspace: null });
+
+  await moveCards()([review, canceled, draft], BOARD_COLUMN_IDS.done);
+
+  for (const [index, task] of [review, canceled, draft].entries())
+    expect(mocks.board.moveTask).toHaveBeenNthCalledWith(
+      index + 1,
+      task,
+      BOARD_COLUMN_IDS.done,
+      true,
+    );
+  expect(publishedToasts()).toEqual([
+    expect.objectContaining({ message: "2 tasks moved to Done" }),
+  ]);
+});
+
+it("reports the returned status for a Working drop", async () => {
+  const task = card("abc");
+  mocks.board.tasks = [task];
+  mocks.board.moveTask.mockResolvedValueOnce({
+    task: { ...task, title: "Saved title", status: "queued" },
+    workspace: null,
+  });
+
+  await moveCards()([task], BOARD_COLUMN_IDS.working);
+
+  expect(publishedToasts()).toEqual([
+    expect.objectContaining({
+      message: "Queued",
+      description: "Saved title",
+    }),
+  ]);
+});
+
+it("publishes one summary for confirmed batch outcomes", async () => {
+  vi.stubGlobal("window", { ...window, confirm: vi.fn(() => true) });
+  const [first, second, third] = [card("a"), card("b"), card("c")] as const;
+  mocks.board.moveTask
+    .mockResolvedValueOnce({ task: { ...first, status: "queued" }, workspace: null })
+    .mockResolvedValueOnce({ task: { ...second, status: "queued" }, workspace: null })
+    .mockResolvedValueOnce({ task: { ...third, status: "working" }, workspace: null });
+
+  await moveCards()([first, second, third], BOARD_COLUMN_IDS.working);
+
+  expect(publishedToasts()).toEqual([
+    expect.objectContaining({ message: "2 tasks queued · 1 task moved to Working" }),
+  ]);
+  expect(publishedToasts()[0]).not.toHaveProperty("taskId");
 });

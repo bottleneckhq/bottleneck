@@ -82,9 +82,6 @@ func Merge(s *store.Store, taskID, message string, choice Choice) (into []string
 	if task == nil {
 		return nil, errors.New("this task was deleted")
 	}
-	if err := task.RequireMutable(); err != nil {
-		return nil, err
-	}
 	m := &merger{s: s, task: task, status: task.Status, message: message, choice: choice}
 	err = m.merge()
 	if err != nil {

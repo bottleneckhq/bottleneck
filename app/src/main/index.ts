@@ -9,6 +9,7 @@ import { copyDataFolder, databaseFile } from "./db/data-folder.js";
 import { migrate } from "./db/migrate.js";
 import { migrations } from "./db/migrations/index.js";
 import { createHandlers } from "./handlers.js";
+import { createUsageHistory } from "./usage/history.js";
 import { createModelPrices } from "./usage/prices.js";
 import { createUsageReports, sessionTasks } from "./usage/report.js";
 import { registerIpc } from "./ipc/register.js";
@@ -17,6 +18,7 @@ import { createEventsRepository } from "./repositories/events.js";
 import { createProjectsService } from "./services/projects.js";
 import { createSettingsService } from "./services/settings.js";
 import { createTasksService } from "./services/tasks.js";
+import { createBoardService } from "./services/board.js";
 import { createTaskRepliesService } from "./services/task-replies.js";
 import { createAttachmentsService } from "./services/attachments.js";
 import { prepareImage } from "./attachment-images.js";
@@ -25,6 +27,7 @@ import { registerPermissions } from "./permissions.js";
 import { registerBrowser } from "./browser.js";
 import { createMergeConfirmation } from "./merge-confirmation.js";
 import { createTaskNotifier } from "./notifications.js";
+import { isBackgroundLaunch } from "./background-launch.js";
 import { createMainWindow } from "./window.js";
 import { registerAppMenu } from "./app-menu.js";
 import { searchTasksWithAgent } from "./agents/agent-search.js";
@@ -87,6 +90,8 @@ let dispatcher: Dispatcher | undefined;
 let shutdown: Promise<void> | undefined;
 let stopped = false;
 const browserBackground = process.argv.includes("--browser-review-background");
+// Read before start() sets BOTTLENECK_HOOKS for the agents this app runs.
+const backgroundLaunch = isBackgroundLaunch(process.env, app.isPackaged);
 let wantsWindow = !browserBackground;
 let revealWindow: (() => Promise<void>) | undefined;
 let openingWindow: Promise<void> | undefined;
@@ -157,6 +162,8 @@ async function start(): Promise<void> {
   } catch (error) {
     console.error("Could not replace saved Claude aliases with exact versions", error);
   }
+  const replies = createTaskRepliesService(db, deviceId, tasks, Date.now, attachments);
+  const board = createBoardService(db, deviceId, settings, tasks, replies);
   const execution = createExecutionStore(
     db,
     deviceId,
@@ -165,6 +172,7 @@ async function start(): Promise<void> {
     Date.now,
     attachments,
     botFolder,
+    board.agentFinished,
   );
   const notifyTask = createTaskNotifier({
     isSupported: () => Notification.isSupported(),
@@ -188,7 +196,6 @@ async function start(): Promise<void> {
       reason: "permission",
     });
   });
-  const replies = createTaskRepliesService(db, deviceId, tasks, Date.now, attachments);
   const workspaces = createWorkspaces({
     db,
     deviceId,
@@ -222,6 +229,15 @@ async function start(): Promise<void> {
 
   const projects = createProjectsService(db, deviceId);
   const merges = createMergeConfirmation();
+  const usageReports = createUsageReports(
+    createModelPrices(join(userData, "model-prices.json")),
+    () =>
+      sessionTasks(
+        execution.runs.list(),
+        tasks.list({}).filter((task) => !task.conversation),
+      ),
+    createUsageHistory(db, deviceId),
+  );
   const handlers = createHandlers({
     appVersion: app.getVersion(),
     discoverModels: (provider) => modelDiscovery[provider](executablePath(provider)),
@@ -234,14 +250,10 @@ async function start(): Promise<void> {
     replies,
     attachments,
     workspaces,
-    epics: createEpicsService(tasks),
+    board,
+    epics: createEpicsService(db, deviceId, tasks),
     conversations: createConversationsService(db, tasks, replies),
-    usageReports: createUsageReports(createModelPrices(join(userData, "model-prices.json")), () =>
-      sessionTasks(
-        execution.runs.list(),
-        tasks.list({}).filter((task) => !task.conversation),
-      ),
-    ),
+    usageReports,
     async confirmMerge(details) {
       const window = BrowserWindow.getAllWindows()[0];
       if (!window || window.isDestroyed() || !window.isVisible()) return null;
@@ -329,9 +341,10 @@ async function start(): Promise<void> {
       preloadPath: join(here, "../preload/index.cjs"),
       icon,
       isTrustedUrl,
+      background: backgroundLaunch,
     });
     registerPermissions(window, isTrustedUrl);
-    registerBrowser(window, isTrustedUrl, app.getVersion());
+    registerBrowser(window, isTrustedUrl, app.getVersion(), backgroundLaunch);
     registerAppMenu(
       window,
       process.platform === "darwin" ? () => void manageBrowserExtension(window) : undefined,
@@ -344,6 +357,8 @@ async function start(): Promise<void> {
           // electron-vite exits with its original child. Relaunch against the
           // freshly built renderer rather than the departing development server.
           delete process.env["ELECTRON_RENDERER_URL"];
+          // This app set it for its agents. Kept, it would reopen the user's copy in the background.
+          if (!backgroundLaunch) delete process.env["BOTTLENECK_HOOKS"];
           app.relaunch({
             execPath: process.execPath,
             args: [
@@ -468,6 +483,14 @@ async function start(): Promise<void> {
   // A failed window load exits the app, so agents must not be running before this point.
   dispatching = true;
   taskDispatcher.start();
+  const saveUsage = () => {
+    // Quitting closes the database.
+    if (database)
+      usageReports.save().catch((error) => console.error("Could not save usage", error));
+  };
+  // Not while the app is still starting. Claude Code deletes logs after 30 days by default.
+  setTimeout(saveUsage, 30_000);
+  setInterval(saveUsage, 6 * 60 * 60 * 1000);
 }
 
 // One process owns this device's database and dispatcher.
@@ -486,7 +509,7 @@ if (browserHostIndex !== -1) {
       console.error("Browser review host failed", error);
       app.exit(1);
     });
-} else if (!app.requestSingleInstanceLock()) {
+} else if (!app.requestSingleInstanceLock({ background: backgroundLaunch })) {
   app.quit();
 } else {
   void app
@@ -496,7 +519,7 @@ if (browserHostIndex !== -1) {
       console.error("Bottleneck could not start", error);
       database?.close();
       database = undefined;
-      if (!browserBackground)
+      if (!browserBackground && !backgroundLaunch)
         dialog.showErrorBox("Bottleneck could not start", "Check the app logs for details.");
       app.exit(1);
     });
@@ -515,7 +538,9 @@ function focusMainWindow(): void {
   }, console.error);
 }
 
-app.on("second-instance", (_event, args) => {
+app.on("second-instance", (_event, args, _folder, data) => {
+  // An agent's copy that shares this data folder must not bring the user's window forward.
+  if ((data as { background?: boolean } | null)?.background) return;
   if (!args.includes("--browser-review-background")) focusMainWindow();
 });
 
@@ -539,7 +564,7 @@ app.on("before-quit", (event) => {
     .catch((error: unknown) => {
       console.error("Could not finish stopping Codex", error);
       shutdown = undefined;
-      if (!browserBackground || BrowserWindow.getAllWindows().length) {
+      if (!backgroundLaunch && (!browserBackground || BrowserWindow.getAllWindows().length)) {
         dialog.showErrorBox(
           "Could not finish stopping Codex",
           "Check the app logs, then quit again.",

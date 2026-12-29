@@ -18,7 +18,28 @@ const task = {
   effortLevel: null,
   tags: [],
 };
-const epic = { ...task, epic: {} };
+const column = {
+  id,
+  name: "Review",
+  tone: "pending_approval",
+  show: "always",
+  stacked: false,
+  arrival: { action: "run", instructions: "Check it." },
+  whenFinished: null,
+  buttons: [{ label: null, action: "merge", to: id }],
+};
+const layout = {
+  columns: [column],
+  landing: {
+    draft: id,
+    queued: id,
+    working: id,
+    needs_input: id,
+    pending_approval: id,
+    done: id,
+  },
+};
+const epic = { ...record, projectId: id, title: "Epic", body: "Goal" };
 const run = {
   ...record,
   taskId: id,
@@ -210,8 +231,9 @@ const examples = {
       commits: [{ commit: "a".repeat(40), message: "Example", committedAt: 1 }],
     },
   },
-  "epics.create": { input: { projectId: id, title: "Epic", body: "Goal" }, output: { task: epic } },
-  "epics.update": { input: { id, title: "Epic", body: "Goal" }, output: { task: epic } },
+  "epics.list": { input: { projectId: id }, output: { epics: [epic] } },
+  "epics.create": { input: { projectId: id, title: "Epic", body: "Goal" }, output: { epic } },
+  "epics.update": { input: { id, title: "Epic", body: "Goal" }, output: { epic } },
   "epics.addTask": { input: { id, title: "Task", body: "Work" }, output: { task } },
   "epics.setTask": { input: { taskId: id, epicId: null }, output: { task } },
   "conversations.current": { input: {}, output: { task: { ...task, conversation: {} } } },
@@ -219,12 +241,24 @@ const examples = {
     input: { message: "What needs me today?", provider: "claude" },
     output: { task: { ...task, conversation: {} } },
   },
+  "board.get": { input: {}, output: { layout, previous: null, problem: null } },
+  "board.save": {
+    input: { layout, moves: [{ from: id, to: column.id }] },
+    output: { layout, previous: layout, problem: null },
+  },
   "tasks.list": { input: { projectId: id, status: "queued" }, output: { tasks: [task] } },
   "tasks.get": { input: { id }, output: { task } },
   "tasks.create": { input: { projectId: id, title: "Fix CI", body: "" }, output: { task } },
   "tasks.update": {
     input: { id, title: "Updated", body: "", status: "needs_input", needsInputReason: "question" },
     output: { task },
+  },
+  "tasks.move": {
+    input: { id, columnId: column.id, discardUnmerged: true },
+    output: {
+      task: { ...task, placement: { columnId: column.id, status: "draft" } },
+      workspace: null,
+    },
   },
   "tasks.delete": { input: { id }, output: { task: { ...task, deletedAt: 2 } } },
   "tasks.respond": { input: { id, message: "Please adjust the result." }, output: { task } },
@@ -377,7 +411,7 @@ test.each([
 test.each([
   ["projects.list", { projects: {} }],
   ["projects.get", { project: { ...project, repoPath: "/repo" } }],
-  ["tasks.list", { tasks: [{ ...task, status: "needs_input" }] }],
+  ["tasks.list", { tasks: [{ ...task, status: "unknown" }] }],
   ["tasks.get", { task: { ...task, title: "" } }],
   ["tasks.create", { task: { ...task, projectId: "invalid" } }],
   ["tasks.update", { task: { ...task, needsInputReason: "question" } }],

@@ -1,9 +1,10 @@
-import { GENERAL_PROJECT_ID, type Task, type TaskStatus } from "#schema";
+import { GENERAL_PROJECT_ID, type Task } from "#schema";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { modDocsUrl } from "../../shared/browser";
 import type { FileSelection } from "../../shared/files";
 import type { MergeRequest } from "../../shared/ipc";
+import type { Reference } from "../../shared/task-references";
 import { codeDiffMod } from "../mods/code-diff/manifest";
 import { notesMod } from "../mods/notes/manifest";
 import styles from "./App.module.css";
@@ -15,13 +16,16 @@ import { AgentVisibilityContext } from "./board/agent-visibility";
 import { AgentUsage } from "./board/AgentUsage";
 import { Board } from "./board/Board";
 import { Composer } from "./board/Composer";
+import { EpicDetail } from "./board/EpicDetail";
 import { JournalDialog } from "./board/JournalDialog";
 import { JournalPane } from "./board/JournalPane";
+import type { TaskFilePreview } from "./board/links";
 import { MergeDialog } from "./board/MergeDialog";
 import { ProjectDetail } from "./board/ProjectDetail";
 import { TaskDetail } from "./board/TaskDetail";
 import { TaskIdMenu } from "./board/TaskIdMenu";
-import { TaskReferenceNavigation } from "./board/TaskReferences";
+import { ReferenceNavigation } from "./board/TaskReferences";
+import { BrowserPane } from "./browser/BrowserPane";
 import { fileSelectionKey, FilesPane } from "./files/FilesPane";
 import { CodeDiffHost } from "./mods/CodeDiffHost";
 import { focusFrame } from "./mods/ModHost";
@@ -57,8 +61,10 @@ import {
   BottleneckMark,
 } from "./board/icons";
 import { ProjectFilter, type ProjectFilterHandle } from "./board/ProjectFilter";
+import { BoardEditor } from "./board/BoardEditor";
 import { StatusCounter } from "./board/StatusCounter";
-import { errorMessage } from "./board/task-display";
+import { epicTitlesById, errorMessage } from "./board/task-display";
+import { findColumn } from "../../shared/board-layout";
 import { useBoard } from "./board/use-board";
 import { useTheme } from "./theme/use-theme";
 import { UsageDialog } from "./usage/UsageDialog";
@@ -68,9 +74,15 @@ import { Workspace, type WorkspaceHandle } from "./workspace/Workspace";
 import { browserContent, tabLayoutSetting, taskLayoutSetting } from "./workspace/layout";
 import { TabNameInput } from "./workspace/TabNameInput";
 import { tabName, useWorkspaceTabs } from "./workspace/use-workspace-tabs";
+import { ToastHost } from "./toasts/ToastHost";
+import { batchToast, columnMoveOutcome, type TaskOutcome } from "./toasts/task-toasts";
+import { useToastDuration } from "./toasts/use-toast-duration";
+import { ToastDismiss, ToastPublisher, useToasts } from "./toasts/use-toasts";
 
 export function App() {
-  const board = useBoard();
+  const { toasts, announcement, publish, dismiss } = useToasts();
+  const toastDuration = useToastDuration();
+  const board = useBoard(publish);
   const [agentOpen, setAgentOpen] = useState(false);
   const conversation = useConversation(agentOpen);
   const theme = useTheme();
@@ -84,10 +96,19 @@ export function App() {
   const detailDiff = useRef<HTMLElement>(null);
   const detailFiles = useRef<HTMLElement>(null);
   const [detailFile, setDetailFile] = useState<{ taskId: string; selection: FileSelection }>();
+  const detailBrowserPane = useRef<HTMLElement>(null);
+  const detailBrowserFocused = useRef(false);
+  const [detailBrowser, setDetailBrowser] = useState<{
+    taskId: string;
+    url: string;
+    key: string;
+  }>();
   const [filesDirty, setFilesDirty] = useState(false);
   const [projectPageId, setProjectPageId] = useState<string | null>(null);
-  const [epicPageId, setEpicPageId] = useState<string>();
+  /** The open epic, which closes back to the project page under it or the board. */
+  const [epicPageId, setEpicPageId] = useState<string | null>(null);
   const [view, setView] = useState("board");
+  const [boardEditor, setBoardEditor] = useState<{ columnId: string | null } | null>(null);
   const [openedViews, setOpenedViews] = useState<string[]>([]);
   const [taskWorkspaces, setTaskWorkspaces] = useState<{ id: string; taskId: string }[]>([]);
   const [openTerminalTaskIds, setOpenTerminalTaskIds] = useState<ReadonlySet<string>>(
@@ -118,8 +139,10 @@ export function App() {
   );
   const journalOpen = view === "journal" && journalPage !== undefined;
   const [journalFrom, setJournalFrom] = useState("");
-  const activeView = journalOpen || taskWorkspaceActive || pages.includes(view) ? view : "board";
-  const inWorkspace = activeView !== "board" && !journalOpen;
+  const editingBoard = view === "board-editor" && boardEditor !== null;
+  const activeView =
+    editingBoard || journalOpen || taskWorkspaceActive || pages.includes(view) ? view : "board";
+  const inWorkspace = activeView !== "board" && !editingBoard && !journalOpen;
   const workspace = useRef<WorkspaceHandle>(null);
   const currentTab = useRef<HTMLSpanElement>(null);
   const [modal, setModal] = useState<
@@ -139,22 +162,24 @@ export function App() {
   const selected = board.tasks.find((task) => task.id === selectedId);
   const projectPage =
     activeView === "board" ? board.projects.find((item) => item.id === projectPageId) : undefined;
-  const boardVisible = activeView === "board" && !selected && !projectPage;
+  const epicPage =
+    activeView === "board" ? board.epics.find((item) => item.id === epicPageId) : undefined;
+  const boardVisible = activeView === "board" && !selected && !projectPage && !epicPage;
   const filterProject = board.projects.find((project) => project.id === chosenFilter);
   const filterGroup = board.projectGroups.find((group) => group.id === chosenFilter);
   // A deleted project or group no longer filters.
   const filterId = filterProject?.id ?? filterGroup?.id ?? "";
   const visible = useMemo(
     () =>
-      board.tasks.filter(
-        (task) =>
-          !task.epic &&
-          (filterGroup
-            ? filterGroup.projectIds.includes(task.projectId)
-            : !filterId || task.projectId === filterId),
+      board.tasks.filter((task) =>
+        filterGroup
+          ? filterGroup.projectIds.includes(task.projectId)
+          : !filterId || task.projectId === filterId,
       ),
     [board.tasks, filterGroup, filterId],
   );
+
+  const epicTitles = useMemo(() => epicTitlesById(board.epics), [board.epics]);
 
   const toggleAgent = () => setAgentOpen((open) => !open);
 
@@ -221,6 +246,9 @@ export function App() {
         } else if (key === "t" && !event.shiftKey) {
           event.preventDefault();
           if (!event.repeat) openNewWorkspace();
+        } else if (key === "u" && !event.shiftKey) {
+          event.preventDefault();
+          setModal("usage");
         } else if (key === "p") {
           event.preventDefault();
           if (!board.busy) setModal("project");
@@ -240,7 +268,8 @@ export function App() {
         ) {
           if (journalOpen) closeJournal();
           else workspace.current?.leaveWorkspace();
-        } else if (projectPage) setProjectPageId(null);
+        } else if (epicPage) closeEpic();
+        else if (projectPage) setProjectPageId(null);
         return;
       }
       if (isEditable(event.target)) return;
@@ -276,13 +305,27 @@ export function App() {
       if (rebuilding || modal || dialogOpen() || board.loading) return;
       if (document.activeElement?.closest("[data-agent-pane]")) setAgentOpen(false);
       else if (detailFiles.current?.contains(document.activeElement)) closeDetailFiles();
+      else if (
+        detailBrowserPane.current &&
+        (detailBrowserFocused.current || detailBrowserPane.current.contains(document.activeElement))
+      )
+        setDetailBrowser(undefined);
       else if (detailDiff.current?.contains(document.activeElement)) setDiffTaskId(null);
       else if (selectedId) closeDetail();
+      else if (epicPage) closeEpic();
       else if (projectPage) setProjectPageId(null);
       else if (journalOpen) closeJournal();
       else if (inWorkspace) workspace.current?.closeFocusedPane();
     }),
   );
+
+  useEffect(() => {
+    const leaveBrowser = () => {
+      detailBrowserFocused.current = false;
+    };
+    window.addEventListener("focus", leaveBrowser);
+    return () => window.removeEventListener("focus", leaveBrowser);
+  }, []);
 
   // More tabs can be open than fit, so scroll to the one shown.
   useEffect(() => {
@@ -340,8 +383,18 @@ export function App() {
     if (filesDirty && !window.confirm("Discard unsaved file changes?")) return;
     setDetailFile({ taskId, selection });
   }
+  function openDetailPreview(taskId: string, preview: TaskFilePreview) {
+    if (preview.kind === "files") selectDetailFile(taskId, preview.selection);
+    else {
+      detailBrowserFocused.current = false;
+      setDetailBrowser({ taskId, url: preview.url, key: window.crypto.randomUUID() });
+    }
+  }
   function closeDetail() {
     if (!dirty || window.confirm("Discard unsaved changes?")) setSelectedId(null);
+  }
+  function closeEpic() {
+    if (!dirty || window.confirm("Discard unsaved changes?")) setEpicPageId(null);
   }
   function changeView(next: string) {
     if (dirty && !window.confirm("Discard unsaved changes?")) return;
@@ -350,8 +403,9 @@ export function App() {
   function showView(next: string) {
     setSelectedId(null);
     setProjectPageId(null);
+    setEpicPageId(null);
     setView(next);
-    if (next !== "board")
+    if (next !== "board" && next !== "board-editor")
       setOpenedViews((current) => (current.includes(next) ? current : [...current, next]));
   }
   function openNewWorkspace() {
@@ -402,73 +456,102 @@ export function App() {
     setChosenFilter(id);
     setSelectedId(null);
     setProjectPageId(null);
+    setEpicPageId(null);
     setView("board");
   }
-  function openProjectPage(id: string, epicId?: string) {
-    if (projectPage?.id === id && !selectedId && !epicId) {
+  function openProjectPage(id: string) {
+    if (projectPage?.id === id && !selectedId && !epicPage) {
       closeDetail();
       return;
     }
     if (dirty && !window.confirm("Discard unsaved changes?")) return;
     setSelectedId(null);
     setProjectPageId(id);
-    setEpicPageId(epicId);
+    setEpicPageId(null);
     setView("board");
   }
-  function openBoardTask(taskId: string) {
+  function openEpic(id: string) {
+    if (epicPage?.id === id && !selectedId) return;
+    if (dirty && !window.confirm("Discard unsaved changes?")) return;
+    setSelectedId(null);
+    setEpicPageId(id);
+    setView("board");
+  }
+  /** Returns whether the workspace opened; the user can stay on unsaved changes. */
+  function openTaskWorkspace(taskId: string): boolean {
+    if (dirty && !window.confirm("Discard unsaved changes?")) return false;
     const id = `workspace:${taskId}`;
     setTaskWorkspaces((current) =>
       current.some((item) => item.id === id) ? current : [...current, { id, taskId }],
     );
+    setSelectedId(null);
+    setProjectPageId(null);
+    setEpicPageId(null);
     setView(id);
+    return true;
+  }
+  /** Opens a toast's task like its board card does. Returns false if the user kept their edits. */
+  function openToastTask(id: string): boolean {
+    // Already open, so leave its unsaved edits alone.
+    if (id === selectedId) return true;
+    return openTaskWorkspace(id);
   }
   function selectTask(id: string) {
-    const task = board.tasks.find((item) => item.id === id);
-    if (task?.epic) {
-      openProjectPage(task.projectId, id);
-      return;
-    }
     if (id !== selectedId && dirty && !window.confirm("Discard unsaved changes?")) return;
     if (journalOpen) closeJournal();
     setSelectedId(id);
   }
-  function openTaskReference(id: string) {
-    if (board.tasks.some((task) => task.id === id)) selectTask(id);
-    else board.setError("This task is unavailable on this device.");
+  function openReference({ kind, id }: Reference) {
+    const records = kind === "epic" ? board.epics : board.tasks;
+    if (!records.some((record) => record.id === id))
+      board.setError(`This ${kind} is unavailable on this device.`);
+    else if (kind === "epic") openEpic(id);
+    else selectTask(id);
   }
-  async function moveTasks(tasks: Task[], status: TaskStatus) {
+  async function moveTasks(tasks: Task[], columnId: string) {
+    const column = findColumn(board.layout, columnId);
+    if (!column) return;
+    const runs = column.arrival.action === "run";
+    const starting = tasks.filter(({ status }) => status !== "queued" && status !== "working");
+    if (runs && starting.length > 1 && !window.confirm(`Start ${starting.length} agents?`)) return;
     setMovingCards(true);
     const failures: string[] = [];
+    const outcomes: TaskOutcome[] = [];
     try {
-      // The board writes one task at a time and can prompt before finishing worktree tasks.
+      // The board writes one task at a time and can ask before deleting unmerged work.
       for (const task of tasks) {
         const { id } = task;
         try {
-          if (dirty && id === selectedId && (status === "queued" || status === "working"))
+          if (dirty && id === selectedId && runs)
             throw new Error("Save your changes before queuing this task.");
-          // A worktree task merges first and stays in review to verify. Moving it again finishes it.
-          if (status === "done" && (await board.shouldMerge(task))) {
-            const { phase } = await board.mergeTask(task);
-            if (phase !== "merged") continue;
-          } else {
-            if (status === "done" && !(await board.confirmDone(task, tasks.length > 1))) continue;
-            await board.updateTask({
-              id,
-              status,
-              needsInputReason:
-                status === "needs_input" ? (task.needsInputReason ?? "question") : null,
-            });
-          }
-          if (status === "done") setSelectedId((current) => (current === id ? null : current));
+          const moved = await board.moveTask(task, columnId, tasks.length > 1);
+          if (!moved) continue;
+          const outcome = columnMoveOutcome(board.layout, task, moved.task);
+          if (outcome) outcomes.push(outcome);
+          if (moved.task.status === "done")
+            setSelectedId((current) => (current === id ? null : current));
         } catch (reason) {
           const message = errorMessage(reason);
           failures.push(tasks.length > 1 ? `${task.title}: ${message}` : message);
         }
       }
+      const notice = batchToast(outcomes);
+      if (notice) publish(notice);
       if (failures.length > 0) board.setError(failures.join("\n"));
     } finally {
       setMovingCards(false);
     }
+  }
+  function editBoard(columnId: string | null = null) {
+    if (dirty && !window.confirm("Discard unsaved changes?")) return;
+    setModal(null);
+    showView("board-editor");
+    // Keeps unsaved edits when the editor is already open.
+    setBoardEditor((current) => current ?? { columnId });
+  }
+  function closeBoardEditor() {
+    setBoardEditor(null);
+    setView((current) => (current === "board-editor" ? "board" : current));
   }
 
   const shell = (
@@ -611,6 +694,14 @@ export function App() {
             </button>
           </div>
         </header>
+        <ToastHost
+          toasts={toasts}
+          announcement={announcement}
+          durationMs={toastDuration.seconds * 1_000}
+          canOpenTask={(id) => board.tasks.some((task) => task.id === id)}
+          onOpenTask={openToastTask}
+          onDismiss={dismiss}
+        />
         {board.error && (
           <div className={styles.errorBanner} role="alert">
             <span>{board.error}</span>
@@ -626,10 +717,20 @@ export function App() {
         ) : (
           <div className={styles.workspace}>
             <section className={styles.boardPane} hidden={!boardVisible}>
+              {board.problem && (
+                <p className={styles.boardProblem} role="status">
+                  {board.problem}
+                  <button type="button" onClick={() => editBoard()}>
+                    Edit board
+                  </button>
+                </p>
+              )}
               <Board
                 key={filterId}
+                layout={board.layout}
                 tasks={visible}
                 projects={board.projects}
+                epicTitles={epicTitles}
                 runningTaskIds={board.runningTaskIds}
                 cliTaskIds={board.cliTaskIds}
                 activityPreviews={board.activityPreviews}
@@ -638,11 +739,26 @@ export function App() {
                 showWarmCacheIndicators={boardVisible && board.showWarmCacheIndicators}
                 selectedId={selectedId}
                 busy={board.busy || movingCards}
-                onSelect={openBoardTask}
+                onSelect={openTaskWorkspace}
                 onMove={moveTasks}
                 onCreate={() => setModal("task")}
+                onEditColumn={editBoard}
               />
             </section>
+            {boardEditor && (
+              <section className={styles.boardPane} hidden={!editingBoard || !!selected}>
+                <BoardEditor
+                  layout={board.layout}
+                  previous={board.previous}
+                  replaces={board.problem !== null}
+                  tasks={board.tasks}
+                  initialColumnId={boardEditor.columnId}
+                  busy={board.busy || movingCards}
+                  onSave={board.saveLayout}
+                  onClose={closeBoardEditor}
+                />
+              </section>
+            )}
             {tabs
               .filter(({ id }) => openedViews.includes(id))
               .map(({ id }) => (
@@ -657,6 +773,7 @@ export function App() {
                   terminalTaskIds={terminalTaskIds}
                   onOpenTask={selectTask}
                   onOpenProject={openProjectPage}
+                  onOpenEpic={openEpic}
                   onCloseWorkspace={() => removeTab(id)}
                 />
               ))}
@@ -674,6 +791,7 @@ export function App() {
                 terminalTaskIds={terminalTaskIds}
                 onOpenTask={selectTask}
                 onOpenProject={openProjectPage}
+                onOpenEpic={openEpic}
                 onTerminalPaneChange={updateTerminalPane}
                 onHideWorkspace={() => changeView("board")}
                 onCloseWorkspace={() => {
@@ -690,13 +808,13 @@ export function App() {
                 onOpenTask={selectTask}
               />
             )}
-            {projectPage && !selected && (
+            {projectPage && !epicPage && !selected && (
               <ProjectDetail
                 key={projectPage.id}
                 project={projectPage}
-                initialEpicId={epicPageId}
-                onOpenEpic={setEpicPageId}
-                onEpicsChange={() => void board.refresh()}
+                epics={board.epics.filter((epic) => epic.projectId === projectPage.id)}
+                onOpenEpic={openEpic}
+                onCreateEpic={board.createEpic}
                 tasks={board.tasks.filter((task) => task.projectId === projectPage.id)}
                 runningTaskIds={board.runningTaskIds}
                 cliTaskIds={board.cliTaskIds}
@@ -715,6 +833,18 @@ export function App() {
                 onSelectTask={selectTask}
               />
             )}
+            {epicPage && !selected && (
+              <EpicDetail
+                key={epicPage.id}
+                epic={epicPage}
+                board={board}
+                terminalTaskIds={terminalTaskIds}
+                onClose={closeEpic}
+                onOpenProject={() => openProjectPage(epicPage.projectId)}
+                onSelectTask={selectTask}
+                onDirtyChange={setDirty}
+              />
+            )}
             {selected && (
               <TaskDetail
                 key={selected.id}
@@ -726,8 +856,9 @@ export function App() {
                   if (!taskFileDirty || window.confirm("Discard unsaved file changes?"))
                     setSelectedId(null);
                 }}
-                onOpenFile={(href) => selectDetailFile(selected.id, { kind: "link", href })}
-                onOpenProject={() => openProjectPage(selected.projectId, selected.epicId)}
+                onOpenFile={(preview) => openDetailPreview(selected.id, preview)}
+                onOpenProject={() => openProjectPage(selected.projectId)}
+                onOpenEpic={openEpic}
                 onDirtyChange={setDirty}
                 onOpenDiff={
                   codeDiff
@@ -766,6 +897,35 @@ export function App() {
                 />
               </section>
             )}
+            {detailBrowser &&
+              (detailBrowser.taskId === selected?.id ||
+                (agentOpen && detailBrowser.taskId === conversation.task?.id)) && (
+                <section
+                  ref={detailBrowserPane}
+                  className={styles.detailDiff}
+                  aria-label="Browser pane"
+                >
+                  <button
+                    type="button"
+                    className={`${styles.iconButton} ${styles.closeDetailDiff}`}
+                    aria-label="Close Browser pane"
+                    title="Close Browser pane"
+                    onClick={() => setDetailBrowser(undefined)}
+                  >
+                    <CloseIcon />
+                  </button>
+                  <BrowserPane
+                    key={detailBrowser.key}
+                    url={detailBrowser.url}
+                    active
+                    covered={false}
+                    onNavigate={() => {}}
+                    onFocus={() => {
+                      detailBrowserFocused.current = true;
+                    }}
+                  />
+                </section>
+              )}
             {selected && codeDiff && diffTaskId === selected.id && (
               <section ref={detailDiff} className={styles.detailDiff} aria-label="Code Diff pane">
                 <button
@@ -795,7 +955,7 @@ export function App() {
                 conversation={conversation}
                 board={board}
                 onClose={() => setAgentOpen(false)}
-                onOpenFile={(taskId, href) => selectDetailFile(taskId, { kind: "link", href })}
+                onOpenFile={openDetailPreview}
                 hasUnsavedFileChanges={agentFileOpen && filesDirty}
               />
             )}
@@ -805,12 +965,14 @@ export function App() {
           <Composer
             projects={board.projects}
             projectId={
+              epicPage?.projectId ??
               projectPage?.id ??
               (filterGroup
                 ? board.projects.find((project) => filterGroup.projectIds.includes(project.id))?.id
                 : filterProject?.id) ??
               ""
             }
+            epic={selected ? undefined : epicPage}
             board={board}
             onClose={() => setModal(null)}
           />
@@ -840,7 +1002,7 @@ export function App() {
             onClose={() => setModal(null)}
             onSelect={(id) => {
               setModal(null);
-              selectTask(id);
+              openTaskWorkspace(id);
             }}
           />
         )}
@@ -872,9 +1034,11 @@ export function App() {
             board={board}
             theme={theme}
             mods={mods}
+            toastDuration={toastDuration}
             page={settingsPage}
             onPageChange={setSettingsPage}
             onOpenDocumentation={workspaceTabs.tabs ? openModDocumentation : undefined}
+            onEditBoard={() => editBoard()}
             onClose={() => setModal(null)}
           />
         )}
@@ -906,8 +1070,12 @@ export function App() {
     </AgentVisibilityContext>
   );
   return (
-    <TaskReferenceNavigation value={openTaskReference}>
-      <TaskIdMenu onError={board.setError}>{shell}</TaskIdMenu>
-    </TaskReferenceNavigation>
+    <ReferenceNavigation value={openReference}>
+      <ToastPublisher value={publish}>
+        <ToastDismiss value={dismiss}>
+          <TaskIdMenu onError={board.setError}>{shell}</TaskIdMenu>
+        </ToastDismiss>
+      </ToastPublisher>
+    </ReferenceNavigation>
   );
 }

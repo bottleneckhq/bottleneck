@@ -2,8 +2,9 @@ import "./style.css";
 
 import { GENERAL_PROJECT_ID } from "#schema";
 
+import { readChoice, type PaneChoice } from "./choice";
 import { layoutGraph } from "./graph";
-import { pageSize, readHistory, type Commit } from "./history";
+import { pageSize, readHistory, type Commit, type HistoryView } from "./history";
 import { keepListed, maxSelected, noSelection, select } from "./selection";
 
 const sdk = window.bottleneckMod;
@@ -27,9 +28,18 @@ function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: strin
 const toolbar = element("div", "toolbar");
 const project = element("select", "project");
 project.setAttribute("aria-label", "Project");
+const historyView = element("select", "history-view");
+historyView.setAttribute("aria-label", "History view");
+const views: Record<HistoryView, string> = {
+  current: "Current branch",
+  local: "Local branches",
+  all: "All branches",
+};
+for (const [value, label] of Object.entries(views)) historyView.add(new Option(label, value));
+historyView.value = "all";
 const load = element("button", "load", "Load history");
 load.type = "button";
-load.title = "Run git log --all in the selected project's folder";
+load.title = "Reload the selected history view";
 const notice = element("p", "notice", "Loading projects…");
 notice.setAttribute("role", "status");
 const timeline = element("div", "timeline");
@@ -48,10 +58,10 @@ const footer = element("footer", "footer");
 const count = element("span", "count");
 const older = element("button", "older", "Load older commits");
 older.type = "button";
-older.title = "Read the next page with git log --all";
+older.title = "Read the next page of the selected history view";
 footer.append(count, older);
 timeline.append(table);
-toolbar.append(project, load);
+toolbar.append(project, historyView, load);
 root.append(toolbar, notice, timeline, footer);
 
 const supported = !/Windows/i.test(navigator.userAgent);
@@ -59,13 +69,15 @@ let commits: Commit[] = [];
 let hasMore = false;
 let catalogLoading = false;
 let catalogLoaded = false;
-let initialHistoryPending = false;
 let active: AbortController | null = null;
 let diffRequest = 0;
 let selection = noSelection;
+/** The project and view this pane last showed. */
+let saved: PaneChoice = {};
 
 function controls() {
   project.disabled = !catalogLoaded;
+  historyView.disabled = !supported || !project.value;
   load.disabled = !supported || !project.value || active !== null;
   load.textContent = commits.length ? "Refresh" : "Load history";
   timeline.hidden = commits.length === 0;
@@ -230,9 +242,9 @@ async function loadProjects() {
       ...available.map(({ name, id }) => new Option(name, id)),
     );
     project.value =
+      available.find(({ id }) => id === saved.projectId)?.id ??
       available.find(({ id }) => id === taskProject)?.id ??
       (available.length === 1 ? available[0]!.id : "");
-    initialHistoryPending = Boolean(project.value);
     catalogLoaded = true;
     showNotice(
       !supported
@@ -260,6 +272,7 @@ async function loadHistory(append: boolean) {
       sdk.terminal,
       project.value,
       append ? commits.length : 0,
+      historyView.value as HistoryView,
       request.signal,
     );
     if (request.signal.aborted) return;
@@ -273,14 +286,13 @@ async function loadHistory(append: boolean) {
     renderHistory();
     controls();
     timeline.scrollTop = append ? scroll : 0;
-    showNotice(commits.length ? "" : "This repository has no commits.");
+    showNotice(commits.length ? "" : "No commits in this view.");
   } catch (error) {
     if (!request.signal.aborted)
       showNotice(error instanceof Error ? error.message : "Could not load Git history.");
   } finally {
     if (active === request) {
       active = null;
-      initialHistoryPending = false;
       controls();
     }
   }
@@ -293,26 +305,33 @@ function cancelLoad() {
   showNotice("");
 }
 
-project.addEventListener("change", () => {
+function changeHistory() {
+  // The shell reports a failed save itself.
+  sdk.savePaneData({ projectId: project.value, historyView: historyView.value }).catch(() => {});
   diffRequest++;
   cancelLoad();
   commits = [];
   hasMore = false;
   selection = noSelection;
   body.replaceChildren();
-  initialHistoryPending = Boolean(project.value);
   if (supported) showNotice("");
   controls();
   void loadHistory(false);
-});
+}
+project.addEventListener("change", changeHistory);
+historyView.addEventListener("change", changeHistory);
 load.addEventListener("click", () => void loadHistory(false));
 older.addEventListener("click", () => void loadHistory(true));
 controls();
+sdk.onPaneData((data) => {
+  // Saved data arrives before the first load. Later reports only repeat this pane's own choices.
+  if (catalogLoaded || catalogLoading) return;
+  saved = readChoice(data);
+  if (saved.historyView) historyView.value = saved.historyView;
+});
 sdk.onVisibilityChange((visible) => {
   if (visible) {
-    void loadProjects().then(() => {
-      if (initialHistoryPending) void loadHistory(false);
-    });
+    void loadProjects().then(() => loadHistory(false));
   } else {
     cancelLoad();
     controls();

@@ -18,6 +18,7 @@ import {
   FILES_READ_CHANNEL,
   FILES_SAVE_CHANNEL,
   PICK_FOLDER_CHANNEL,
+  PICK_FOLDERS_CHANNEL,
   PROJECT_PATHS_CHANNEL,
   READ_JOURNAL_CHANNEL,
   SAVE_JOURNAL_CHANNEL,
@@ -113,6 +114,7 @@ test("opens a native folder dialog attached to the app window and returns the se
   expect(electron.handle.mock.calls.map(([channel]) => channel)).toEqual([
     INVOKE_CHANNEL,
     PICK_FOLDER_CHANNEL,
+    PICK_FOLDERS_CHANNEL,
     PROJECT_PATHS_CHANNEL,
     RESUME_CHANNEL,
     COMPACT_CONTEXT_CHANNEL,
@@ -128,6 +130,23 @@ test("opens a native folder dialog attached to the app window and returns the se
     SAVE_JOURNAL_CHANNEL,
     SEARCH_TASKS_CHANNEL,
   ]);
+});
+
+test("selects several folders at once, only for the app window", async () => {
+  const pickMany = handler<string[]>(PICK_FOLDERS_CHANNEL);
+  await expect(pickMany({ ...event, senderFrame: null })).rejects.toThrow("only available");
+  expect(electron.showOpenDialog).not.toHaveBeenCalled();
+
+  const paths = [join(root, "first"), join(root, "second")];
+  electron.showOpenDialog.mockResolvedValue({ canceled: false, filePaths: paths });
+  await expect(pickMany(event)).resolves.toEqual(paths);
+  expect(electron.showOpenDialog).toHaveBeenCalledWith(window, {
+    defaultPath: homedir(),
+    properties: ["openDirectory", "createDirectory", "promptToCreate", "multiSelections"],
+  });
+
+  electron.showOpenDialog.mockResolvedValue({ canceled: true, filePaths: [] });
+  await expect(pickMany(event)).resolves.toEqual([]);
 });
 
 test("creates merge targets only for a valid request from the app's top-level page", async () => {

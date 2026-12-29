@@ -7,6 +7,8 @@ import { worktreeSources } from "./0004-worktree-sources.js";
 import { epics } from "./0005-epics.js";
 import { simpleEpics } from "./0006-simple-epics.js";
 import { taskArchive } from "./0007-task-archive.js";
+import { usageHistory } from "./0008-usage-history.js";
+import { epicsTable } from "./0009-epics-table.js";
 
 export const migrations = [
   initial,
@@ -16,4 +18,6 @@ export const migrations = [
   epics,
   simpleEpics,
   taskArchive,
+  usageHistory,
+  epicsTable,
 ];

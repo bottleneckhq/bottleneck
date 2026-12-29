@@ -2,6 +2,9 @@ import {
   MAX_TAG_LENGTH,
   agentProviderSchema,
   attachmentArtifactSchema,
+  boardLayoutSchema,
+  buttonActionSchema,
+  epicSchema,
   eventSchema,
   projectSchema,
   runSchema,
@@ -84,6 +87,14 @@ function checkSettingScope(
   }
 }
 
+const boardStateSchema = z.object({
+  layout: boardLayoutSchema,
+  /** The layout before the last save, for undoing it; null before the first save. */
+  previous: boardLayoutSchema.nullable(),
+  /** Why the saved layout can't be used, in which case `layout` is the standard one. */
+  problem: z.string().nullable(),
+});
+
 const usageWindow = z.object({
   usedPercent: z.number().min(0).max(100),
   resetsAt: z.number().int().nonnegative(),
@@ -99,7 +110,7 @@ const usageTokens = z.object({
   output: z.number().int().nonnegative(),
 });
 
-export const usageRanges = ["24h", "7d", "30d", "90d"] as const;
+export const usageRanges = ["24h", "7d", "30d", "90d", "1y"] as const;
 
 export const operations = {
   "attachments.create": operation(
@@ -196,7 +207,7 @@ export const operations = {
     }),
   ),
   // Totals from the session logs agents keep on this device, including sessions started
-  // outside Bottleneck. Costs are estimates at public API prices, in US dollars.
+  // outside Bottleneck. Totals are saved, so they stay after an agent deletes its logs. Costs are estimates at public API prices, in US dollars.
   "usage.report": operation(
     "usage.report",
     z.object({ range: z.enum(usageRanges) }),
@@ -314,6 +325,11 @@ export const operations = {
     projectDiffFileSchema,
   ),
   "projects.diffOptions": operation("projects.diffOptions", idInput, projectDiffOptionsSchema),
+  "epics.list": operation(
+    "epics.list",
+    z.object({ projectId: z.exactOptional(uuidV7Schema) }),
+    z.object({ epics: z.array(epicSchema) }),
+  ),
   "epics.create": operation(
     "epics.create",
     z.object({
@@ -321,12 +337,12 @@ export const operations = {
       title: z.string().trim().min(1).max(200),
       body: z.string().max(12000),
     }),
-    z.object({ task: taskSchema }),
+    z.object({ epic: epicSchema }),
   ),
   "epics.update": operation(
     "epics.update",
     idInput.extend({ title: z.string().trim().min(1).max(200), body: z.string().max(12000) }),
-    z.object({ task: taskSchema }),
+    z.object({ epic: epicSchema }),
   ),
   "epics.addTask": operation(
     "epics.addTask",
@@ -358,6 +374,21 @@ export const operations = {
         message: "Enter a message or attach an image",
       }),
     z.object({ task: taskSchema }),
+  ),
+  /** The board's columns and rules, shared by every project. */
+  "board.get": operation("board.get", z.object({}), boardStateSchema),
+  /**
+   * Replaces the board's columns and rules. Rejects a layout that would strand cards or run agents
+   * in a loop. Cards stay in their columns and no agent starts. Mods cannot call it.
+   */
+  "board.save": operation(
+    "board.save",
+    z.object({
+      layout: boardLayoutSchema,
+      /** Where the cards of each removed column go. Required when it has cards. */
+      moves: z.array(z.object({ from: uuidV7Schema, to: uuidV7Schema })),
+    }),
+    boardStateSchema,
   ),
   /** Lists tasks, without the agent conversation. */
   "tasks.list": operation(
@@ -408,6 +439,20 @@ export const operations = {
     z.object({
       task: taskSchema,
     }),
+  ),
+  // Moves a card to a board column and does what the column does when a card arrives, or `action`
+  // instead. With `merge`, the card stays where it is until its changes land; `workspace` is that
+  // merge's state. It can name the card's own column. Otherwise `workspace` is null.
+  "tasks.move": operation(
+    "tasks.move",
+    z.object({
+      id: uuidV7Schema,
+      columnId: uuidV7Schema,
+      action: z.exactOptional(buttonActionSchema),
+      /** Required to finish a task that has unmerged work, which is deleted. */
+      discardUnmerged: z.exactOptional(z.boolean()),
+    }),
+    z.object({ task: taskSchema, workspace: workspaceStateSchema.nullable() }),
   ),
   "tasks.delete": operation(
     "tasks.delete",

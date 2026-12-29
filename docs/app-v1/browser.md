@@ -23,6 +23,9 @@ disabled there.
   `file:///Users/me/site/index.html`. Files on a network host are refused. **Open in
   your browser** opens the file in its default app, or shows it in the file manager
   if opening it would run something.
+- Previewable `.html` and `.htm` links in task activity and the Bottleneck agent
+  conversation open in Browser beside the conversation. Relative paths resolve
+  from the task's checkout.
 - Only http, https, and local file pages open. Links that would open a new window open in the
   same pane. Popups that need their opener, as some sign-in flows do, don't work.
 - The address bar follows redirects even when focused. Typing takes precedence
@@ -38,7 +41,7 @@ disabled there.
 With the page focused, Cmd/Ctrl+R reloads it, Cmd/Ctrl+Shift+R reloads without
 the cache, Cmd/Ctrl+Alt+I opens its developer tools, and Cmd/Ctrl+L focuses the
 address bar. The shell's own Cmd/Ctrl shortcuts still work: `[`, `]`, 1–9, `,`, B, J, K,
-N, P, T, D, and Shift+D. Editing keys such as copy, paste, undo, and find stay with the
+N, P, T, U, D, and Shift+D. Editing keys such as copy, paste, undo, and find stay with the
 page. Cmd/Ctrl+J opens a journal note only when the experimental journal is on, and
 closing the note returns the keyboard to the page. While the journal is off, the shell
 still takes the key from the page and does nothing.
@@ -56,8 +59,13 @@ A native view is drawn above all of the shell's HTML. The pane
 the view on its page area and hides it whenever shell UI would otherwise be
 behind it:
 
-- A modal dialog is open, or a popover overlaps the page area, such as a pane
-  menu or a picker in a neighboring pane.
+- A modal dialog is open, or a popover or dropdown overlaps the page area, such
+  as a pane menu, a picker in a neighboring pane, or the navbar project filter.
+- A task notification card overlaps the page area. Pages outside the cards
+  stay live, and an affected page becomes live again without reloading once
+  its last overlapping card is dismissed or expires. Click the page snapshot
+  to dismiss its overlapping cards and return keyboard and pointer control to
+  the live page. The next click or scroll goes to the page.
 - A pane is being dragged to a new position.
 
 While hidden for these, a snapshot of the page stands in for it. Large snapshots
@@ -115,6 +123,6 @@ unchanged.
 ## Not included yet
 
 Tabs within a pane, a navbar page, annotating a page into a task (the Chrome
-extension's [page review](../../chrome-extension/README.md) does this outside the
+extension's page review does this outside the
 app), agent control through the debugger, device emulation, downloads beyond
 Electron's default save dialog, and a search engine in the address bar.

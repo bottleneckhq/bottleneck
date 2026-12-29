@@ -1,9 +1,20 @@
 import { operations } from "#api";
-import { expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
+import { openDatabase, type Database } from "../db/connection.js";
+import { migrate } from "../db/migrate.js";
+import { migrations } from "../db/migrations/index.js";
+import { createUsageHistory } from "./history.js";
 import type { Price } from "./prices.js";
 import { createUsageReports, entryCost, sessionTasks, usagePeriods } from "./report.js";
-import type { UsageEntry } from "./sessions.js";
+import type { SessionUsage, UsageEntry } from "./sessions.js";
+
+let db: Database;
+beforeEach(() => {
+  db = openDatabase(":memory:");
+  migrate(db, migrations);
+});
+afterEach(() => db.close());
 
 const now = new Date(2026, 11, 23, 15, 40).getTime();
 const million = 1_000_000;
@@ -31,6 +42,9 @@ test("divides a range into local days, or the past day into hours", () => {
   expect(days).toHaveLength(30);
   expect(days[0]).toBe(new Date(2026, 10, 24).getTime());
   expect(days.at(-1)).toBe(new Date(2026, 11, 23).getTime());
+  const year = usagePeriods("1y", now);
+  expect(year).toHaveLength(365);
+  expect(year[0]).toBe(new Date(2025, 11, 24).getTime());
   const hours = usagePeriods("24h", now);
   expect(hours).toHaveLength(24);
   expect(hours[0]).toBe(new Date(2026, 11, 22, 16).getTime());
@@ -89,6 +103,7 @@ test("totals usage by period, agent, model, and task, keeping unpriced models", 
       }),
     },
     () => sessionTasks([{ provider: "claude", sessionId: "session-3", taskId }], [{ id: taskId }]),
+    createUsageHistory(db, "device"),
     async () => ({
       entries: [
         entry({ output: million }),
@@ -127,4 +142,106 @@ test("totals usage by period, agent, model, and task, keeping unpriced models", 
   expect(report.usage[2]).toMatchObject({ period: new Date(2026, 11, 22).getTime() });
   expect(report.usage[3]).toMatchObject({ model: "codex-auto-review", taskId: null, cost: null });
   expect(report.unreadable).toEqual(["opencode"]);
+});
+
+/** Reports over logs that a test can change, as agents do. */
+function setup(entries: UsageEntry[]) {
+  const logs: SessionUsage = { entries, unreadable: [] };
+  const price = { current: opus as Price | null };
+  const clock = { now };
+  const read = vi.fn(async (since: number) => ({
+    ...logs,
+    entries: logs.entries.filter(({ at }) => at >= since),
+  }));
+  const reports = createUsageReports(
+    { get: async () => ({ source: "bundled", updatedAt: 1, find: () => price.current }) },
+    () => new Map(),
+    createUsageHistory(db, "device"),
+    read,
+    () => clock.now,
+  );
+  const output = async (range: "24h" | "7d" | "1y" = "1y") =>
+    (await reports.report({ range })).usage.reduce((sum, { tokens }) => sum + tokens.output, 0);
+  return { logs, price, clock, read, reports, output };
+}
+const hour = 60 * 60 * 1000;
+
+test("keeps usage after an agent deletes its logs", async () => {
+  const { logs, reports, output } = setup([
+    entry({ output: million, at: now - 40 * 24 * hour }),
+    entry({ output: 5 }),
+  ]);
+  const before = await reports.report({ range: "1y" });
+  logs.entries = [];
+  const after = await reports.report({ range: "1y" });
+  expect(after.usage).toEqual(before.usage);
+  expect(after.sessions).toEqual(before.sessions);
+  // Only the part of the history in the range counts.
+  expect(await output("7d")).toBe(5);
+  // Another device's history is its own.
+  expect(createUsageHistory(db, "other").merge([], 0).rows).toEqual([]);
+});
+
+test("does not count a response twice when one of an hour's logs is deleted", async () => {
+  const first = entry({ output: 10, session: "first" });
+  const other = entry({ output: 7, session: "other" });
+  const { logs, output } = setup([first, other]);
+  expect(await output()).toBe(17);
+  // The first session's log is gone, but a later session that resumed it has a copy.
+  logs.entries = [{ ...first, session: "resumed" }];
+  expect(await output()).toBe(17);
+  // More use in that hour is more than was saved, so the logs count again.
+  logs.entries = [first, other, entry({ output: 4, session: "first" })];
+  expect(await output()).toBe(21);
+  logs.entries = [];
+  expect(await output()).toBe(21);
+});
+
+test("prices saved usage once its price is known, and never loses it", async () => {
+  const { logs, price, reports } = setup([entry({ output: million })]);
+  const cost = async () => (await reports.report({ range: "7d" })).usage[0]!.cost?.output;
+  price.current = null;
+  expect(await cost()).toBeUndefined();
+  price.current = opus;
+  expect(await cost()).toBe(20);
+  price.current = null;
+  expect(await cost()).toBe(20);
+  logs.entries = [];
+  expect(await cost()).toBe(20);
+});
+
+test("saves a year at first, then only what is new, and skips nothing it could not read", async () => {
+  const { logs, clock, read, reports, output } = setup([entry({ output: 3 })]);
+  await reports.save();
+  expect(read).toHaveBeenLastCalledWith(new Date(2025, 11, 24).getTime());
+
+  clock.now += 2 * hour;
+  logs.unreadable = ["codex"];
+  await reports.save();
+  const firstHour = new Date(2026, 11, 23, 15).getTime();
+  expect(read).toHaveBeenLastCalledWith(firstHour);
+
+  clock.now += 2 * hour;
+  logs.unreadable = [];
+  logs.entries.push(entry({ output: 4, at: now + hour }));
+  await reports.save();
+  // Codex could not be read last time, so that time is read again.
+  expect(read).toHaveBeenLastCalledWith(firstHour);
+  await reports.save();
+  expect(read).toHaveBeenLastCalledWith(firstHour + 4 * hour);
+
+  logs.entries = [];
+  expect(await output()).toBe(7);
+});
+
+test("still reports usage when it cannot be saved", async () => {
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  const { read, reports, output } = setup([entry({ output: 3 })]);
+  db.exec("PRAGMA query_only = ON");
+  expect(await output()).toBe(3);
+  await reports.save();
+  await reports.save();
+  expect(error).toHaveBeenCalled();
+  expect(read.mock.calls.at(-1)).toEqual(read.mock.calls.at(-2));
+  error.mockRestore();
 });

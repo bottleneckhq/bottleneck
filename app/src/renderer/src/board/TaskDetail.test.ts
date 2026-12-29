@@ -1,8 +1,10 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { uuidv7, type Project, type Task, type TaskStatus } from "#schema";
+import { BOARD_COLUMN_IDS as ids, uuidv7, type Project, type Task, type TaskStatus } from "#schema";
 
+import { standardLayout } from "../../../shared/board-layout";
+import { updateColumn } from "./board-draft";
 import { TaskDetail } from "./TaskDetail";
 import type { BoardState } from "./use-board";
 
@@ -25,6 +27,7 @@ const board: BoardState = {
   projects: [project],
   projectGroups: [],
   tasks: [task],
+  epics: [],
   runningTaskIds: new Set<string>(),
   cliTaskIds: new Set<string>(),
   activityPreviews: new Map(),
@@ -47,11 +50,19 @@ const board: BoardState = {
   setError: vi.fn(),
   createTask: vi.fn(async () => task),
   updateTask: vi.fn(async () => task),
+  autosaveTask: vi.fn(async () => {}),
   respondTask: vi.fn(async () => task),
   mergeTask: vi.fn(),
-  shouldMerge: vi.fn(async () => false),
+  moveTask: vi.fn(async () => ({ task, workspace: null })),
+  saveLayout: vi.fn(async () => {}),
+  layout: standardLayout,
+  previous: null,
+  problem: null,
   archiveTask: vi.fn(async () => task),
-  confirmDone: vi.fn(async () => true),
+  createEpic: vi.fn(),
+  updateEpic: vi.fn(),
+  addEpicTask: vi.fn(async () => task),
+  setTaskEpic: vi.fn(async () => task),
   createProject: vi.fn(async () => project),
   updateProject: vi.fn(async () => project),
   saveProjectGroups: vi.fn(async () => {}),
@@ -62,7 +73,12 @@ const board: BoardState = {
   saveDefaults: vi.fn(async () => {}),
 };
 
-function render(status: TaskStatus, changes: Partial<Task> = {}, defaults = board.defaults) {
+function render(
+  status: TaskStatus,
+  changes: Partial<Task> = {},
+  defaults = board.defaults,
+  layout = board.layout,
+) {
   return renderToStaticMarkup(
     createElement(TaskDetail, {
       task: {
@@ -72,10 +88,11 @@ function render(status: TaskStatus, changes: Partial<Task> = {}, defaults = boar
         ...changes,
       },
       project,
-      board: { ...board, defaults },
+      board: { ...board, defaults, layout },
       onOpenFile: () => {},
       onClose: vi.fn(),
       onOpenProject: vi.fn(),
+      onOpenEpic: vi.fn(),
       onDirtyChange: vi.fn(),
     }),
   );
@@ -89,16 +106,26 @@ describe("task workspace", () => {
     expect(html).toContain('aria-autocomplete="list"');
     expect(html).toContain('value="A title independent of the prompt"');
     expect(html).toMatch(/<button(?![^>]*disabled)[^>]*>Save draft <kbd>⌘S<\/kbd><\/button>/);
-    expect(html).toMatch(/<button(?![^>]*disabled)[^>]*>Queue <kbd>⌘↵<\/kbd><\/button>/);
+    expect(html).toMatch(/<button(?![^>]*disabled)[^>]*>Queue <kbd>⌘⇧↵<\/kbd><\/button>/);
     expect(html).not.toContain("Done <kbd>");
     expect(html).toContain('aria-label="Task activity"');
     expect(html).not.toContain("<select");
     expect(html).not.toContain('aria-label="Reply to the agent"');
   });
 
+  it("links to the task's epic beside its project", () => {
+    const epic = { ...record, id: uuidv7(), projectId: project.id, title: "Launch plan", body: "" };
+    board.epics.push(epic);
+    const html = render("draft", { epicId: epic.id });
+    board.epics.pop();
+    expect(html).toContain('title="Open project"><span>Bottleneck</span>');
+    expect(html).toContain('title="Open epic: Launch plan"><span>Launch plan</span>');
+    expect(render("draft")).not.toContain("Open epic");
+  });
+
   it("disables Queue when the draft prompt is empty", () => {
     const html = render("draft", { body: "" });
-    expect(html).toMatch(/<button[^>]*disabled[^>]*>Queue <kbd>⌘↵<\/kbd><\/button>/);
+    expect(html).toMatch(/<button[^>]*disabled[^>]*>Queue <kbd>⌘⇧↵<\/kbd><\/button>/);
   });
 
   it.each(["queued", "working"] as const)("shows a feed and Stop for %s", (status) => {
@@ -123,10 +150,35 @@ describe("task workspace", () => {
     expect(review).toMatch(/<button[^>]*>Send<\/button>/);
     const retry = render("needs_input");
     expect(retry).toContain('aria-label="Reply to the agent"');
-    expect(retry).toContain("Retry last attempt");
+    expect(retry).toMatch(
+      /<button[^>]*title="Runs the agent [^>]*>Retry <kbd>⌘⇧↵<\/kbd><\/button>/,
+    );
     expect(retry).toContain("Sign-in needed");
     expect(retry).not.toContain("Starts a new attempt with this prompt.");
     expect(retry).not.toContain("Steer");
+  });
+
+  it("shows the buttons chosen for the task's column instead of its own", () => {
+    const layout = updateColumn(
+      updateColumn(standardLayout, ids.review, {
+        buttons: [
+          { label: "Try again", action: "run", to: ids.queued },
+          { label: "Ship", action: "finish", to: ids.done, main: true },
+        ],
+      }),
+      ids.drafts,
+      { buttons: [{ label: "Park", action: "none", to: ids.review }] },
+    );
+    const review = render("pending_approval", {}, board.defaults, layout);
+    expect(review).toMatch(
+      />Try again<\/button><button[^>]*_primary_[^>]*>Ship <kbd>⌘⇧↵<\/kbd><\/button>/,
+    );
+    expect(review).not.toContain("Done <kbd>");
+    const draft = render("draft", {}, board.defaults, layout);
+    expect(draft).toMatch(
+      />Save draft <kbd>⌘S<\/kbd><\/button><button[^>]*>Park <kbd>⌘⇧↵<\/kbd><\/button>/,
+    );
+    expect(draft).not.toContain("Queue <kbd>");
   });
 
   it("keeps the reply field visible on completed tasks so iteration can continue", () => {
@@ -140,6 +192,15 @@ describe("task workspace", () => {
     expect(html).not.toContain("Stop task");
     expect(html).not.toContain("Done <kbd>");
   });
+
+  it.each(["queued", "working", "needs_input", "pending_approval", "done"] as const)(
+    "offers to rename the task from its title in %s",
+    (status) => {
+      expect(render(status)).toMatch(
+        /<h2[^>]*><button[^>]*title="Click to rename"[^>]*>A title independent of the prompt<\/button><\/h2>/,
+      );
+    },
+  );
 
   it("renders prompt content as text, including agent-supplied HTML", () => {
     const html = render("pending_approval", { body: '<img src=x onerror="alert(1)">' });

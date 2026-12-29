@@ -45,20 +45,25 @@ started in the folder.
    access to your account. Bottleneck merges the latest target branch into the task
    branch, runs the check command if there are changes, then adds the result to
    the target as one commit with that message. The worktree and task branch
-   are removed. The **Unmerged** label clears and the task stays in review. If
-   there was nothing to merge, it becomes Done.
+   are removed. The **Unmerged** label clears and the task goes where its **Merge**
+   button sends it. On the standard board it stays in Review.
 5. **Verify.** Test the change in the project folder as you normally would. Then
    mark the task done, or reply to have the agent fix it.
 
-⌘⇧↵ and dragging to Done follow the same two steps for
-worktrees with changes to merge. The first merges, and the second marks the task
-done. A clean worktree whose commits are already in the target branch goes
-straight to Done and is cleaned up without a merge dialog, check command,
-merging status, or merge message in activity.
+**Merge** and **Done** are separate buttons in task detail. Edit board sets where each sends
+the task, so a **Merge** can also mark it done. **Done**, and moving a card to a column that
+finishes tasks, never merge. If the worktree has unmerged commits or uncommitted edits, they
+ask before deleting them. A clean worktree whose commits are already in the target branch
+goes straight to Done and is cleaned up without a question, check command, merging status,
+or merge message in activity.
 
 The suggested **commit message** comes from the task's own agent. Bottleneck adds a
 short instruction to each prompt in a worktree, and the agent ends its reply with
-a `Commit:` line that activity does not show. No extra model call is made.
+a `Commit:` line that describes the full set of changes to merge. Activity hides
+that line. Bottleneck uses the latest subject from a user-driven turn when
+available. Subjects from turns driven only by Bottleneck's merge-recovery
+replies are a fallback. No extra model call is made.
+If a task continues after a merge, the agent is asked to describe only the changes made since then.
 Project settings let you enable Conventional Commits for these suggestions. By default, agents are asked for a plain imperative subject.
 Prompts that start with `/` are sent unchanged. If no turn in the worktree gave a
 message, Bottleneck shortens the task's prompt instead. If you edit the message and
@@ -190,8 +195,8 @@ results, send the task to Needs input. If the intended resolution is exactly
 what Git left on disk, explicitly stage the file to confirm it.
 
 **Merge** stays available in task detail for a task in Draft or Needs input with
-saved worktree changes, for example after a conflict-resolution turn stops or
-fails. A successful merge with changes returns the task to Review. If conflicts
+saved worktree changes, even if its column has no button that merges, for example after a conflict-resolution turn stops or
+fails. Merging from there returns the task to Review once its changes land. If conflicts
 are still unresolved, the merge dialog lists them and offers **Resolve with
 agent** again. While the agent waits for a permission its turn is still running,
 so task detail shows no **Merge** or **Done** button until you answer or stop it.
@@ -205,7 +210,7 @@ as a reply and starts a turn, and **Dismiss**. Replying yourself, changing the
 target branch, or merging again also clears it. The choice is kept in memory,
 so it is gone after Bottleneck restarts, while the reason stays in activity.
 
-Cards show **Unmerged** in Review and Done while the task has
+Cards show **Unmerged** while a finished or done task has
 saved worktree changes to merge into its local target branch.
 
 **Settings → Experimental → Show merge status** adds a branch icon to worktree
@@ -215,7 +220,7 @@ color. The setting defaults to off.
 
 Marking a task **done without merging** deletes its worktrees and task branches,
 while the task stays on the board. This covers **Done without
-merging** in the task actions menu, dragging to Done, `tasks.update` from a
+merging** in the task actions menu, moving to a column that finishes tasks, `tasks.update` from a
 mod, and `d` in the CLI. The app and CLI ask first when work would be lost; a mod has
 to ask itself. The CLI has its own copy of the merge and removal rules (`internal/worktree`), so change both together. A reply later starts a new worktree from the latest target.
 Tasks finished this way before 2026-12-22 keep their worktrees, and can still be

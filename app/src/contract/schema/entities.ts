@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { taskPlacementSchema } from "./board.js";
 import {
   agentProviderSchema,
   runExitReasonSchema,
@@ -28,12 +29,21 @@ export const GENERAL_PROJECT_ID = "01a15bc1-f400-7529-9f16-c16b4dcfff07";
 /** The maximum length of a tag accepted by the API. */
 export const MAX_TAG_LENGTH = 50;
 
+/** A titled collection of tasks in one project, with notes on the plan and goal in `body`. */
+export const epicSchema = syncableObject({
+  projectId: uuidV7Schema,
+  title: z.string().min(1),
+  body: z.string(),
+});
+
+export type Epic = z.infer<typeof epicSchema>;
+
 export const taskSchema = syncableObject({
   projectId: uuidV7Schema,
-  /** Present on an epic card: a titled collection of tasks, with its notes in `body`. */
-  epic: z.exactOptional(z.object({})),
   /** The epic this task belongs to. */
   epicId: z.exactOptional(uuidV7Schema),
+  /** The board column it was put in. Absent, it is in the layout's column for its status. */
+  placement: z.exactOptional(taskPlacementSchema),
   /**
    * Present on the conversation with Bottleneck's own agent. It runs and takes replies like a
    * task, but `tasks.list` leaves it out, so it never appears on the board.
@@ -56,13 +66,6 @@ export const taskSchema = syncableObject({
   /** Short labels shown on the task's card, such as a ticket number. Older records have none. */
   tags: z.array(z.string().min(1)).default([]),
 }).superRefine((task, ctx) => {
-  if (task.status === "needs_input" && task.needsInputReason === null) {
-    ctx.addIssue({
-      code: "custom",
-      path: ["needsInputReason"],
-      message: "needsInputReason is required when status is needs_input",
-    });
-  }
   if (task.status !== "needs_input" && task.needsInputReason !== null) {
     ctx.addIssue({
       code: "custom",

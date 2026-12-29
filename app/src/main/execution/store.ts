@@ -7,6 +7,7 @@ import {
   type TaskNeedsInputReason,
 } from "#schema";
 
+import type { TurnOutcome } from "../../shared/board-layout.js";
 import {
   permissionModeKey,
   executionKey,
@@ -16,7 +17,11 @@ import {
 } from "../../shared/execution.js";
 import { isClaudeAlias } from "../../shared/claude-models.js";
 import { openCodeMode } from "../../shared/permission-modes.js";
-import { formatTaskReference, taskReferences } from "../../shared/task-references.js";
+import {
+  findReferences,
+  formatEpicReference,
+  formatTaskReference,
+} from "../../shared/task-references.js";
 import type { SessionEvent, SessionRequest, SessionResult } from "../agents/types.js";
 import { saveCache } from "./resume-cache.js";
 import { transaction, type Database } from "../db/connection.js";
@@ -32,6 +37,7 @@ import type { SettingsService } from "../services/settings.js";
 import type { TasksService } from "../services/tasks.js";
 import {
   commitInstruction,
+  nextCommitInstruction,
   folderCopiesInstruction,
   splitCommitMessage,
   type FolderCopy,
@@ -82,6 +88,11 @@ export function createExecutionStore(
   attachments?: AttachmentsService,
   /** Where conversations run, with access to General's folder. Without it they run in General's. */
   botFolder: string | null = null,
+  /**
+   * Called when an agent finishes its work, with the task before and after. Returns whether the
+   * card's new column put the agent back to work.
+   */
+  onFinished?: (before: Task, after: Task) => boolean,
 ) {
   const runs = createRunsRepository(db);
   const events = createEventsRepository(db);
@@ -322,17 +333,30 @@ export function createExecutionStore(
         const asksForCommit = Boolean(folder) && !isCommand;
         if (asksForCommit) askedForCommit.add(run.id);
         const prompt = [turn.prompt];
-        if (!isCommand && taskReferences(turn.prompt).length > 0)
+        const referenced = isCommand
+          ? new Set()
+          : new Set(findReferences(turn.prompt).map(({ kind }) => kind));
+        if (referenced.has("task"))
           prompt.push(
             `A \`${formatTaskReference("<uuid>")}\` token refers to a Bottleneck task. To read it when needed, pass the reference to \`bottleneck tasks\`. Preserve that format when citing the task so it opens in Bottleneck.`,
+          );
+        if (referenced.has("epic"))
+          prompt.push(
+            `A \`${formatEpicReference("<uuid>")}\` token refers to a Bottleneck epic, a collection of tasks with a shared goal. To read its notes and tasks when needed, pass the reference to \`bottleneck epics\`. Preserve that format when citing the epic so it opens in Bottleneck.`,
           );
         if (asksForCommit) {
           if (extra?.copies.length) prompt.push(folderCopiesInstruction(extra.copies));
           const config = readWorktreeConfig(
             settings.get(identity("project", project.id, worktreeConfigKey))?.value,
           );
+          // The CLI records its merges with the same event.
+          const merged = db
+            .prepare(
+              "SELECT 1 FROM events WHERE task_id = ? AND kind = 'workspace.merged' AND deleted_at IS NULL LIMIT 1",
+            )
+            .get(current.id);
           prompt.push(
-            commitInstruction +
+            (merged ? nextCommitInstruction : commitInstruction) +
               (config.conventionalCommits
                 ? " Use a Conventional Commits subject with the appropriate type, for example feat: add search."
                 : " Use a plain imperative subject without a Conventional Commits prefix."),
@@ -421,8 +445,16 @@ export function createExecutionStore(
         });
       });
     },
-    /** Returns what to tell the user, or null when the task isn't waiting on them. */
-    finish(runId: string, result: SessionResult, crashed = false): TaskNotice | null {
+    /**
+     * Returns what to tell the user, or null when the task isn't waiting on them. `outcome` is what
+     * the turn left, for the board's rules.
+     */
+    finish(
+      runId: string,
+      result: SessionResult,
+      crashed = false,
+      outcome?: TurnOutcome,
+    ): TaskNotice | null {
       return transaction(db, () => {
         const previous = runs.get(runId);
         if (!previous || previous.status === "exited") return null;
@@ -442,6 +474,7 @@ export function createExecutionStore(
         });
         const task = taskRecords.get(previous.taskId);
         let notify: TaskNotice | null = null;
+        let finished: Task | null = null;
         if (task?.status === "working") {
           const needsInput = reason(result.message);
           const status = result.cancelled
@@ -451,11 +484,15 @@ export function createExecutionStore(
                 ? "queued"
                 : "pending_approval"
               : "needs_input";
-          tasks.update({
-            id: task.id,
-            status,
-            needsInputReason: result.cancelled || result.ok ? null : needsInput,
-          });
+          const updated = tasks.update(
+            {
+              id: task.id,
+              status,
+              needsInputReason: result.cancelled || result.ok ? null : needsInput,
+            },
+            outcome,
+          );
+          if (!crashed && status === "pending_approval") finished = updated;
           // Crashes found at startup show on the board; they aren't news worth a toast.
           // A conversation has nothing to review; its icon shows the unread reply.
           if (!crashed && status === "pending_approval" && !task.conversation)
@@ -474,6 +511,8 @@ export function createExecutionStore(
           commitMessage ? { commitMessage } : {},
         );
         db.prepare("DELETE FROM meta WHERE key = ?").run(processKey(runId));
+        // After the exit event, so instructions the column sends follow this run's reply.
+        if (task && finished && onFinished?.(task, finished)) return null;
         return notify;
       });
     },

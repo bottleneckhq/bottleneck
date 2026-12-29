@@ -1,9 +1,18 @@
-import type { Operations } from "#api";
-import { GENERAL_PROJECT_ID, type Project, type Run, type Task } from "#schema";
+import type { Operations, WorkspaceState } from "#api";
+import {
+  GENERAL_PROJECT_ID,
+  type BoardLayout,
+  type ButtonAction,
+  type Epic,
+  type Project,
+  type Run,
+  type Task,
+} from "#schema";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { z } from "zod";
 
 import { api } from "../api";
+import { resolveColumn, standardLayout } from "../../../shared/board-layout";
 import {
   initialVisibility,
   readVisibility,
@@ -13,7 +22,7 @@ import {
 } from "./agent-visibility";
 import { useActivityPreviews } from "./use-activity-previews";
 import { useWorkspaceCards } from "./use-workspaces";
-import { mergesWhenDone, discardWarning, discardsWork } from "./workspace-display";
+import { discardWarning, isMerging, unmergedWorkError } from "./workspace-display";
 import {
   agentSearchKey,
   defaultsKey,
@@ -33,6 +42,8 @@ import {
 } from "./project-groups";
 import { errorMessage, isExternalRun } from "./task-display";
 import { lastPermissionModesKey } from "../../../shared/permission-modes";
+import { mergeOutcome, taskToast } from "../toasts/task-toasts";
+import type { PublishToast } from "../toasts/use-toasts";
 
 const warmCacheSetting = {
   scope: "app",
@@ -52,10 +63,18 @@ const journalSetting = { scope: "app", projectId: null, key: "ui.enableJournal" 
 
 const agentSearchSetting = { scope: "app", projectId: null, key: agentSearchKey } as const;
 
-export function useBoard() {
+type SavedBoard = z.output<Operations["board.get"]["output"]>;
+
+export function useBoard(publishToast: PublishToast) {
+  const [columns, setColumns] = useState<SavedBoard>({
+    layout: standardLayout,
+    previous: null,
+    problem: null,
+  });
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectGroups, setProjectGroups] = useState<ProjectGroup[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [epics, setEpics] = useState<Epic[]>([]);
   const [runs, setRuns] = useState<Run[]>([]);
   /** Tasks with a run that hasn't exited; it holds an execution slot whatever the task's column. */
   const runningTaskIds = useMemo(
@@ -94,6 +113,7 @@ export function useBoard() {
       const [
         projectResult,
         taskResult,
+        epicResult,
         runResult,
         settingsResult,
         visibilityResult,
@@ -104,9 +124,11 @@ export function useBoard() {
         journalResult,
         groupsResult,
         agentSearchResult,
+        columnsResult,
       ] = await Promise.all([
         api.call("projects.list", {}),
         api.call("tasks.list", {}),
+        api.call("epics.list", {}),
         api.call("runs.list", {}),
         api.call("settings.get", { scope: "app", projectId: null, key: defaultsKey }),
         api.call("settings.get", { scope: "app", projectId: null, key: visibilityKey }),
@@ -117,11 +139,17 @@ export function useBoard() {
         api.call("settings.get", journalSetting),
         api.call("settings.get", projectGroupsSetting),
         api.call("settings.get", agentSearchSetting),
+        api.call("board.get", {}),
       ]);
       if (!mounted.current || generation !== request.current) return;
       setProjects(projectResult.projects);
       setProjectGroups(readProjectGroups(groupsResult.setting?.value));
       setTasks(taskResult.tasks);
+      setEpics(epicResult.epics);
+      // Unchanged columns keep their identity, so polling doesn't disturb the board editor.
+      setColumns((current) =>
+        JSON.stringify(current) === JSON.stringify(columnsResult) ? current : columnsResult,
+      );
       setRuns(runResult.runs);
       savedDefaults.current = settingsResult.setting?.value ?? null;
       setDefaults(readDefaults(savedDefaults.current));
@@ -186,6 +214,14 @@ export function useBoard() {
     });
   }
 
+  function acceptEpic({ epic }: { epic: Epic }) {
+    setEpics((current) =>
+      current.some((item) => item.id === epic.id)
+        ? current.map((item) => (item.id === epic.id ? epic : item))
+        : [...current, epic],
+    );
+  }
+
   function acceptProject({ project }: { project: Project }) {
     setProjects((current) =>
       // Match projects.list: General first, then by name.
@@ -197,10 +233,69 @@ export function useBoard() {
     );
   }
 
+  /** `moves` says that the task goes to a column of its own once its changes land. */
+  async function watchMerge(task: Task, state: WorkspaceState, updatedAt: number, moves = false) {
+    async function readOutcome(workspace: WorkspaceState) {
+      const { task: saved } = await api.call("tasks.get", { id: task.id });
+      if (!mounted.current) return;
+      const column = resolveColumn(columns.layout, saved);
+      const moved = moves && column.id !== resolveColumn(columns.layout, task).id;
+      return mergeOutcome(task, saved, workspace, moved ? column.name : undefined);
+    }
+    if (isMerging(state)) {
+      const toastId = publishToast(taskToast({ task, action: "merge started" }));
+      watchWorkspace(task.id, state, updatedAt, (workspace) => {
+        void readOutcome(workspace)
+          .then((outcome) => {
+            if (outcome) publishToast(taskToast(outcome), toastId);
+          })
+          .catch(() => {});
+      });
+    } else {
+      watchWorkspace(task.id, state, updatedAt);
+      if (state.phase === "merged") {
+        const outcome = await readOutcome(state).catch(() => undefined);
+        if (outcome) publishToast(taskToast(outcome));
+      }
+    }
+  }
+
+  /**
+   * Moves a card to a column, and does what the column does when a card arrives or `action`
+   * instead. Asks first if marking the task done would delete unmerged work, and returns null when
+   * the user declines.
+   */
+  async function moveTask(
+    task: Task,
+    columnId: string,
+    showTitle = false,
+    action?: ButtonAction,
+  ): Promise<{ task: Task; workspace: WorkspaceState | null } | null> {
+    const input = { id: task.id, columnId, ...(action && { action }) };
+    if (action === "merge") {
+      // A merge waits for the user to approve it, so it doesn't hold up other changes.
+      const result = await api.call("tasks.move", input);
+      if (result.workspace) await watchMerge(task, result.workspace, result.task.updatedAt, true);
+      await refresh().catch(() => {});
+      return result;
+    }
+    try {
+      return await mutate(() => api.call("tasks.move", input), acceptTask);
+    } catch (reason) {
+      // Only the main process can tell whether the task's worktree holds work that would be lost.
+      if (!errorMessage(reason).includes(unmergedWorkError)) throw reason;
+    }
+    if (!window.confirm(showTitle ? `${task.title}\n\n${discardWarning}` : discardWarning))
+      return null;
+    return mutate(() => api.call("tasks.move", { ...input, discardUnmerged: true }), acceptTask);
+  }
+
   return {
+    ...columns,
     projects,
     projectGroups,
     tasks,
+    epics,
     runningTaskIds,
     cliTaskIds,
     activityPreviews,
@@ -225,27 +320,44 @@ export function useBoard() {
     updateTask: async (input: z.input<Operations["tasks.update"]["input"]>) =>
       (await mutate(() => api.call("tasks.update", input), acceptTask)).task,
     /**
+     * Saves a task in the background, without disabling the board or waiting for its other changes.
+     * `onSaved` runs before the board shows the saved task.
+     */
+    autosaveTask: async (save: () => Promise<Task>, onSaved: (task: Task) => void) => {
+      const saved = await save();
+      // A refresh already under way may have read the task before this.
+      request.current++;
+      onSaved(saved);
+      if (mounted.current) acceptTask({ task: saved });
+    },
+    /**
      * Starts merging a task's worktree. Landed changes wait in review to be verified. With nothing
      * to merge, the task is done and its state is already `merged`.
      */
     mergeTask: async (task: Task) => {
       const state = await api.call("tasks.merge", { id: task.id });
-      watchWorkspace(task.id, state, task.updatedAt);
+      await watchMerge(task, state, task.updatedAt);
       if (state.phase === "merged") await refresh().catch(() => {});
       return state;
     },
-    /** Whether marking this task done should merge it first. */
-    shouldMerge: async (task: Task) =>
-      task.status === "pending_approval" &&
-      mergesWhenDone(task, await api.call("tasks.workspace", { id: task.id })),
-    /** Asks before marking a task done would discard its unmerged work. */
-    confirmDone: async (task: Task, showTitle = false) =>
-      !discardsWork(task, await api.call("tasks.workspace", { id: task.id })) ||
-      window.confirm(showTitle ? `${task.title}\n\n${discardWarning}` : discardWarning),
+    moveTask,
+    saveLayout: async (layout: BoardLayout, moves: { from: string; to: string }[]) => {
+      await mutate(() => api.call("board.save", { layout, moves }), setColumns);
+      await refresh().catch(() => {});
+    },
     respondTask: async (input: z.input<Operations["tasks.respond"]["input"]>) =>
       (await mutate(() => api.call("tasks.respond", input), acceptTask)).task,
     archiveTask: async (id: string) =>
       (await mutate(() => api.call("tasks.delete", { id }), acceptTask)).task,
+    createEpic: async (input: z.input<Operations["epics.create"]["input"]>) =>
+      (await mutate(() => api.call("epics.create", input), acceptEpic)).epic,
+    updateEpic: async (input: z.input<Operations["epics.update"]["input"]>) =>
+      (await mutate(() => api.call("epics.update", input), acceptEpic)).epic,
+    addEpicTask: async (input: z.input<Operations["epics.addTask"]["input"]>) =>
+      (await mutate(() => api.call("epics.addTask", input), acceptTask)).task,
+    /** Moves a task into an epic, or out of its epic when `epicId` is null. */
+    setTaskEpic: async (input: z.input<Operations["epics.setTask"]["input"]>) =>
+      (await mutate(() => api.call("epics.setTask", input), acceptTask)).task,
     createProject: async (input: z.input<Operations["projects.create"]["input"]>) =>
       (await mutate(() => api.call("projects.create", input), acceptProject)).project,
     updateProject: async (input: z.input<Operations["projects.update"]["input"]>) =>

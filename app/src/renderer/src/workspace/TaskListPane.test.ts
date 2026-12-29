@@ -27,6 +27,7 @@ function render(tasks: Task[]) {
     createElement(TaskListPane, {
       board: {
         tasks,
+        epics: [],
         projects: [],
         runningTaskIds: new Set<string>(),
         cliTaskIds: new Set<string>(),

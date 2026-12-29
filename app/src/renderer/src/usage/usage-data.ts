@@ -7,6 +7,14 @@ export type UsageRange = UsageReport["range"];
 export type UsageRow = UsageReport["usage"][number];
 /** What bars, shares, and order go by. */
 export type UsageMetric = "cost" | "tokens";
+/** Each range as it reads after "past". */
+export const rangeNames: Record<UsageRange, string> = {
+  "24h": "24 hours",
+  "7d": "7 days",
+  "30d": "30 days",
+  "90d": "90 days",
+  "1y": "year",
+};
 
 export interface UsageTotal {
   tokenCount: number;
@@ -101,14 +109,41 @@ export interface PeriodUsage extends UsageTotal {
   start: number;
 }
 
-/** One agent's use in each of a report's periods, oldest first. */
-export function usageByPeriod(report: UsageReport | null, provider: AgentProvider): PeriodUsage[] {
+/** Use in each of a report's periods, oldest first: one agent's, or every agent's together. */
+export function usageByPeriod(report: UsageReport | null, provider?: AgentProvider): PeriodUsage[] {
   if (!report) return [];
   const rows = groupBy(
-    report.usage.filter((row) => row.provider === provider),
+    provider ? report.usage.filter((row) => row.provider === provider) : report.usage,
     (row) => row.period,
   );
   return report.periods.map((start) => ({ start, ...sumUsage(rows.get(start) ?? []) }));
+}
+
+/** Cost, unless nothing has a known price, when tokens can still be compared. */
+export const pricedMetric = (usage: readonly UsageTotal[]): UsageMetric =>
+  usage.some(({ cost }) => cost) ? "cost" : "tokens";
+
+/** The lowest round number a chart's scale can end at. */
+export function scaleTop(value: number): number {
+  if (value <= 0) return 1;
+  const power = 10 ** Math.floor(Math.log10(value));
+  return ([1, 1.5, 2, 3, 4, 5, 6, 8].find((step) => step * power >= value) ?? 10) * power;
+}
+
+/**
+ * A shade from 1 to 4 for each period with use, and 0 for none. Shades go by rank among the
+ * periods with use, so one very busy day doesn't make every other day look the same.
+ */
+export function usageLevels(periods: readonly UsageTotal[], metric: UsageMetric): number[] {
+  const values = periods
+    .filter(({ tokenCount }) => tokenCount > 0)
+    .map((period) => metricValue(period, metric))
+    .sort((a, b) => a - b);
+  return periods.map((period) => {
+    if (period.tokenCount === 0) return 0;
+    const rank = values.lastIndexOf(metricValue(period, metric)) + 1;
+    return Math.ceil((rank / values.length) * 4);
+  });
 }
 
 /**
@@ -137,17 +172,6 @@ export function usageCurve(
       return { at, percent: (sum / total) * usedPercent };
     }),
   ];
-}
-
-/** The start of each of the last `count` local days, ending with today. */
-export function pastDays(count: number, now: number): number[] {
-  return Array.from({ length: count }, (_, index) => {
-    const day = new Date(now);
-    day.setHours(0, 0, 0, 0);
-    // By calendar day, since a day can be 23 or 25 hours long.
-    day.setDate(day.getDate() - (count - 1 - index));
-    return day.getTime();
-  });
 }
 
 const compact = new Intl.NumberFormat("en-US", {

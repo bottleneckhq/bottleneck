@@ -51,6 +51,7 @@ test.each<{ key: string; initialTaskId?: string }>([
     theme: {} as ReactModule.ComponentProps<typeof Workspace>["theme"],
     onOpenTask: vi.fn(),
     onOpenProject: vi.fn(),
+    onOpenEpic: vi.fn(),
     onCloseWorkspace: vi.fn(),
     ref: null,
   };
@@ -130,6 +131,7 @@ test.each([true, false])(
         theme: {} as Props["theme"],
         onOpenTask: vi.fn(),
         onOpenProject: vi.fn(),
+        onOpenEpic: vi.fn(),
         onCloseWorkspace: vi.fn(),
         onTerminalPaneChange,
         ref: null,
@@ -170,6 +172,7 @@ test("Cmd/Ctrl+W closes a pane, and the workspace with its last pane", async () 
       theme: {} as Props["theme"],
       onOpenTask: vi.fn(),
       onOpenProject: vi.fn(),
+      onOpenEpic: vi.fn(),
       onCloseWorkspace,
       ref: null,
     });

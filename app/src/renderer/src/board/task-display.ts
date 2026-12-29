@@ -1,5 +1,6 @@
 import {
   type AgentProvider,
+  type Epic,
   type Task,
   type TaskNeedsInputReason,
   type TaskStatus,
@@ -35,8 +36,22 @@ export function taskAgent(task: Task): string {
 }
 
 /** Newest activity first, with a deterministic order for timestamp ties. */
-export function compareBoardTasks(a: Task, b: Task): number {
+export function compareBoardTasks(
+  a: Pick<Task, "id" | "createdAt" | "updatedAt">,
+  b: Pick<Task, "id" | "createdAt" | "updatedAt">,
+): number {
   return b.updatedAt - a.updatedAt || b.createdAt - a.createdAt || b.id.localeCompare(a.id);
+}
+
+/** Epic titles by epic id, for labeling the tasks that belong to them. */
+export function epicTitlesById(epics: readonly Epic[]): Map<string, string> {
+  return new Map(epics.map(({ id, title }) => [id, title]));
+}
+
+/** How far along an epic is, given its tasks. */
+export function epicProgress(tasks: readonly Task[]): string {
+  const done = tasks.filter((task) => task.status === "done").length;
+  return `${done} of ${tasks.length} done`;
 }
 
 export function errorMessage(error: unknown): string {

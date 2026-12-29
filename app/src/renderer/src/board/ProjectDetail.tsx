@@ -1,4 +1,4 @@
-import { GENERAL_PROJECT_ID, taskStatuses, type Project, type Task } from "#schema";
+import { GENERAL_PROJECT_ID, type Epic, type Project, type Task } from "#schema";
 import { useEffect, useMemo, useState } from "react";
 
 import type { ProjectPaths } from "../../../shared/ipc";
@@ -7,9 +7,10 @@ import styles from "../App.module.css";
 import type { TaskActivityPreview } from "./activity-preview";
 import { CloseIcon, GearIcon } from "./icons";
 import { ProjectEpics } from "./ProjectEpics";
-import { StatusBadge } from "./StatusBadge";
+import { StatusCounts } from "./StatusCounts";
 import { TaskCard } from "./TaskCard";
-import { compareBoardTasks } from "./task-display";
+import { compareBoardTasks, epicTitlesById } from "./task-display";
+import type { BoardState } from "./use-board";
 import type { CardWorkspace } from "./use-workspaces";
 
 const RECENT_TASKS_PAGE_SIZE = 24;
@@ -21,6 +22,7 @@ const formatDate = (value: number) =>
 export function ProjectDetail({
   project,
   tasks,
+  epics,
   runningTaskIds,
   cliTaskIds,
   activityPreviews,
@@ -30,13 +32,14 @@ export function ProjectDetail({
   onShowOnBoard,
   onEdit,
   onSelectTask,
-  initialEpicId,
   onOpenEpic,
-  onEpicsChange,
+  onCreateEpic,
 }: {
   project: Project;
   /** This project's tasks. */
   tasks: Task[];
+  /** This project's epics. */
+  epics: Epic[];
   runningTaskIds: ReadonlySet<string>;
   cliTaskIds: ReadonlySet<string>;
   activityPreviews: ReadonlyMap<string, TaskActivityPreview>;
@@ -47,16 +50,12 @@ export function ProjectDetail({
   /** Absent for General, which Bottleneck manages. */
   onEdit?: (() => void) | undefined;
   onSelectTask: (id: string) => void;
-  initialEpicId?: string | undefined;
-  onOpenEpic?: ((id: string | undefined) => void) | undefined;
-  onEpicsChange?: (() => void) | undefined;
+  onOpenEpic: (id: string) => void;
+  onCreateEpic: BoardState["createEpic"];
 }) {
   const [visibleCount, setVisibleCount] = useState(RECENT_TASKS_PAGE_SIZE);
-  const regular = useMemo(() => tasks.filter((task) => !task.epic), [tasks]);
-  const recent = useMemo(() => [...regular].sort(compareBoardTasks), [regular]);
-  const statusCounts = taskStatuses
-    .map((status) => ({ status, count: regular.filter((task) => task.status === status).length }))
-    .filter(({ count }) => count > 0);
+  const epicTitles = useMemo(() => epicTitlesById(epics), [epics]);
+  const recent = useMemo(() => [...tasks].sort(compareBoardTasks), [tasks]);
   const lastActivity = recent[0]?.updatedAt;
   const [paths, setPaths] = useState<ProjectPaths | null>(null);
   // Edits bump updatedAt, so this also picks up changed paths.
@@ -117,7 +116,7 @@ export function ProjectDetail({
               </div>
               <div>
                 <dt>Tasks</dt>
-                <dd>{regular.length}</dd>
+                <dd>{tasks.length}</dd>
               </div>
               <div>
                 <dt>Last activity</dt>
@@ -147,27 +146,15 @@ export function ProjectDetail({
 
           <section className={styles.projectCard}>
             <h3>Task status</h3>
-            <div className={styles.projectStatuses}>
-              {statusCounts.length === 0 ? (
-                <span className={styles.help}>No tasks yet</span>
-              ) : (
-                statusCounts.map(({ status, count }) => (
-                  <span key={status} className={styles.projectStatus}>
-                    <StatusBadge status={status} />
-                    <span className={styles.count}>{count}</span>
-                  </span>
-                ))
-              )}
-            </div>
+            <StatusCounts tasks={tasks} />
           </section>
 
           <ProjectEpics
             project={project}
+            epics={epics}
             tasks={tasks}
-            initialEpicId={initialEpicId}
-            onOpenEpic={onOpenEpic}
-            onSelectTask={onSelectTask}
-            onChange={onEpicsChange}
+            onOpen={onOpenEpic}
+            onCreate={onCreateEpic}
           />
 
           <section className={styles.projectRecent}>
@@ -182,6 +169,7 @@ export function ProjectDetail({
               <TaskCard
                 key={task.id}
                 task={task}
+                epicTitle={task.epicId && epicTitles.get(task.epicId)}
                 selected={false}
                 running={runningTaskIds.has(task.id)}
                 cli={cliTaskIds.has(task.id)}

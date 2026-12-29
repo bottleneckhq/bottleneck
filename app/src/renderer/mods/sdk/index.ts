@@ -23,8 +23,8 @@ export interface ModClient {
   /** Reports current data (null without a payload) and later updates from the Workspace host. */
   onPaneData(listener: (data: PaneData) => void): () => void;
   /**
-   * Saves an edit to this pane's data. Rejects unless the shell opened the pane with data it
-   * keeps, which is only the journal in Notes.
+   * Replaces this Workspace pane's data. It is saved with the workspace, so `onPaneData` reports
+   * it again when the pane reopens. In the journal pane, it saves an edit to the journal.
    */
   savePaneData(data: PaneData): Promise<void>;
   /** The task this frame was opened for, or null for an unbound page. */

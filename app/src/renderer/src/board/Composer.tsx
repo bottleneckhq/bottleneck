@@ -1,9 +1,10 @@
-import { agentProviderSchema, type Project } from "#schema";
+import { agentProviderSchema, GENERAL_PROJECT_ID, type Epic, type Project } from "#schema";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 
 import styles from "../App.module.css";
 import { api } from "../api";
 import { AgentPicker } from "./AgentPicker";
+import { EpicPicker } from "./EpicPicker";
 import type { BoardState } from "./use-board";
 import {
   chooseAgent,
@@ -19,7 +20,7 @@ import { Modal } from "./Modal";
 import { AttachmentList, useImageAttachments } from "./Attachments";
 import { hasCommand } from "./shortcuts";
 import { hiddenModes, visibleModes } from "./agent-visibility";
-import { toggleWorktreeCommand } from "./prompt-shortcuts";
+import { epicCommand, toggleWorktreeCommand } from "./prompt-shortcuts";
 import { errorMessage, titleFromPrompt } from "./task-display";
 import { AddTagButton, TagFields } from "./TaskTags";
 import { saveTaskWorktree, useProjectBranch, useWorktreeDefault } from "./use-workspaces";
@@ -39,15 +40,19 @@ const recovery = createComposerDraftStorage(api);
 export function Composer({
   projects,
   projectId,
+  epic: startingEpic,
   board,
   onClose,
 }: {
   projects: Project[];
   projectId: string;
+  /** The epic to start in, unless there is an unsent prompt. */
+  epic?: Epic | undefined;
   board: BoardState;
   onClose: () => void;
 }) {
   const promptRef = useRef<HTMLTextAreaElement>(null);
+  const epicButton = useRef<HTMLButtonElement>(null);
   const [stored, setDraft] = useState<ComposerDraft>(() =>
     restoreComposerDraft(null, null, projects, projectId, board.defaults),
   );
@@ -107,6 +112,8 @@ export function Composer({
   const worktreeShown =
     worktreeDefault !== null && (worktreeDefault.git || worktreeDefault.enabled || worktreeEnabled);
   const worktreeToggles = worktreeShown && (worktreeDefault.git || worktreeEnabled);
+  const epicsShown = draft.projectId !== "" && draft.projectId !== GENERAL_PROJECT_ID;
+  const epic = epicsShown && draft.epic?.projectId === draft.projectId ? draft.epic : undefined;
   const branch = useProjectBranch(draft.projectId);
   function chooseMode(mode: string) {
     // A mode belongs to the agent shown, but choosing one leaves the agent unassigned.
@@ -133,6 +140,11 @@ export function Composer({
           projects,
           projectId,
           board.defaults,
+          startingEpic && {
+            projectId: startingEpic.projectId,
+            id: startingEpic.id,
+            title: startingEpic.title,
+          },
         );
         setDraft(latest.current);
         setLoading(false);
@@ -183,6 +195,13 @@ export function Composer({
     const tags = latest.current.tags ?? [];
     let created;
     try {
+      let epicId = epic?.id;
+      if (epic && !epicId) {
+        const { projectId, title } = epic;
+        epicId = (await board.createEpic({ projectId, title, body: "" })).id;
+        // Epics can't be deleted, so trying again must reuse this one.
+        changeDraft({ ...latest.current, epic: { projectId, id: epicId, title } });
+      }
       created = await board.createTask({
         projectId: draft.projectId,
         title: titleFromPrompt(draft.body),
@@ -193,6 +212,16 @@ export function Composer({
         ...(tags.length > 0 ? { tags } : {}),
         ...(attachments.length > 0 ? { attachments } : {}),
       });
+      if (epicId) {
+        try {
+          await board.setTaskEpic({ taskId: created.id, epicId });
+        } catch (reason) {
+          board.setError(
+            `Task saved as a draft; it could not be added to its epic: ${errorMessage(reason)}`,
+          );
+          queue = false;
+        }
+      }
       if (savedMode) {
         try {
           await api.call("tasks.setPermissionMode", { id: created.id, mode: savedMode });
@@ -292,6 +321,22 @@ export function Composer({
                 </option>
               ))}
             </select>
+            {epicsShown && (
+              <EpicPicker
+                epics={board.epics}
+                tasks={board.tasks}
+                projectId={draft.projectId}
+                value={epic}
+                disabled={busy}
+                buttonRef={epicButton}
+                onChange={(next) => {
+                  const changed = { ...latest.current };
+                  if (next) changed.epic = next;
+                  else delete changed.epic;
+                  changeDraft(changed);
+                }}
+              />
+            )}
             <AgentPicker
               label="Agent for this task"
               value={{
@@ -314,7 +359,10 @@ export function Composer({
             defaults={board.defaults}
             rules={{
               inheritDefaults: false,
-              commands: worktreeToggles ? [worktreeCommand] : [],
+              commands: [
+                ...(epicsShown ? [epicCommand(() => epicButton.current?.click())] : []),
+                ...(worktreeToggles ? [worktreeCommand] : []),
+              ],
             }}
             promptRef={promptRef}
             autoFocus

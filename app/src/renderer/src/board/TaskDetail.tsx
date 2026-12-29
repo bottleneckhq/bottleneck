@@ -1,6 +1,16 @@
-import { agentProviderSchema, type Project, type Run, type Task, type TaskStatus } from "#schema";
 import {
+  agentProviderSchema,
+  GENERAL_PROJECT_ID,
+  type ButtonAction,
+  type Project,
+  type Run,
+  type Task,
+  type TaskStatus,
+} from "#schema";
+import {
+  useContext,
   useEffect,
+  useEffectEvent,
   useId,
   useRef,
   useState,
@@ -9,10 +19,12 @@ import {
 } from "react";
 
 import styles from "../App.module.css";
-import { formatTaskReference } from "../../../shared/task-references";
+import { resolveColumn } from "../../../shared/board-layout";
 import type { BoardState } from "./use-board";
 import { dialogOpen, hasCommand, isFocusInput } from "./shortcuts";
-import { draftFor, type AgentDraft } from "./task-draft";
+import { taskButtons, type TaskButton } from "./task-buttons";
+import type { AgentDraft } from "./task-draft";
+import { draftTitle, followTask, promptDraftFor, saveTaskEdits } from "./task-edits";
 import { catalogModelLabel, defaultEffort } from "./agent-catalog";
 import { useAgentCatalog } from "./use-agent-catalog";
 import { hiddenModes, visibleModes } from "./agent-visibility";
@@ -25,17 +37,25 @@ import {
   titleFromPrompt,
 } from "./task-display";
 import { TaskActivity } from "./TaskActivity";
-import { taskReferenceLabel } from "./TaskReferences";
+import type { TaskFilePreview } from "./links";
+import { CopyReferenceButton } from "./CopyReferenceButton";
 import { StatusBadge } from "./StatusBadge";
-import { CloseIcon, CopyIcon, MoreIcon } from "./icons";
+import { CloseIcon, MoreIcon } from "./icons";
 import { AgentFields, RefreshModelsButton } from "./TaskFields";
 import { Modal } from "./Modal";
+import { TaskTitle } from "./TaskTitle";
 import { AddTagButton, TagFields } from "./TaskTags";
 import { AgentSummary, TaskReply } from "./TaskReply";
 import { ModelSwitchNotice, ResumeGauge, useResumeEstimate } from "./ResumeGauge";
 import { api } from "../api";
 import { PromptInput } from "./PromptInput";
-import { compactCommand, toggleWorktreeCommand, type PromptCommand } from "./prompt-shortcuts";
+import {
+  compactCommand,
+  epicCommand,
+  toggleWorktreeCommand,
+  type PromptCommand,
+} from "./prompt-shortcuts";
+import { EpicPicker } from "./EpicPicker";
 import {
   saveTaskWorktree,
   useTaskChanges,
@@ -43,8 +63,8 @@ import {
   useWorktreeDefault,
 } from "./use-workspaces";
 import { BranchChanges, ConflictWarning, WorktreeButton, WorktreeStatus } from "./Worktree";
-import { isMerging, mergesWhenDone, discardWarning, discardsWork } from "./workspace-display";
-import type { ComposerDraft } from "./composer-draft";
+import { isMerging, isMergeable, discardWarning, discardsWork } from "./workspace-display";
+import { editedEpic, type ComposerDraft, type ComposerEpic } from "./composer-draft";
 import { AttachmentList, useImageAttachments } from "./Attachments";
 import type { Upload } from "./image-attachments";
 import { hasReplyContent } from "./reply-draft";
@@ -63,11 +83,8 @@ import {
   nextPermissionMode,
   permissionModes,
 } from "../../../shared/permission-modes";
-
-const promptDraftFor = (task: Task): ComposerDraft => ({
-  ...draftFor(task),
-  projectId: task.projectId,
-});
+import { columnMoveOutcome, statusOutcome, taskToast } from "../toasts/task-toasts";
+import { ToastPublisher } from "../toasts/use-toasts";
 
 export type TaskDetailCloseReason = "dismissed" | "saved" | "done" | "archived";
 
@@ -81,6 +98,7 @@ export function TaskDetail({
   onClose,
   confirmArchiveWorkspace,
   onOpenProject,
+  onOpenEpic,
   onDirtyChange,
   onOpenDiff,
   onOpenFile,
@@ -94,8 +112,9 @@ export function TaskDetail({
   onClose: (reason: TaskDetailCloseReason) => void;
   confirmArchiveWorkspace?: (() => boolean) | undefined;
   onOpenProject: () => void;
+  onOpenEpic: (id: string) => void;
   onDirtyChange: (dirty: boolean) => void;
-  onOpenFile: (href: string) => void;
+  onOpenFile: (preview: TaskFilePreview) => void;
   onOpenDiff?: (() => void) | undefined;
 }) {
   const [draft, setDraft] = useState(promptDraftFor(task));
@@ -103,6 +122,8 @@ export function TaskDetail({
   // A mode picked for an unsaved agent; it is applied once that agent is saved.
   const [draftMode, setDraftMode] = useState<{ provider: string; mode: string } | null>(null);
   const [title, setTitle] = useState(task.title);
+  // The title being typed while a started task is renamed in place.
+  const [rename, setRename] = useState<string | null>(null);
   const [addingTag, setAddingTag] = useState(false);
   // Saved as the user types, so closing the task never discards it.
   const { draft: replyDraft, update: updateReply } = useReplyDraft(task.id);
@@ -115,16 +136,27 @@ export function TaskDetail({
   const [error, setError] = useState<string | null>(null);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [editing, setEditing] = useState(false);
+  // The epic picked in the edit dialog, or null for none. Undefined keeps the task's own epic.
+  const [epicChoice, setEpicChoice] = useState<ComposerEpic | null>();
+  const epicButton = useRef<HTMLButtonElement>(null);
+  const projectFieldId = useId();
   // The agent, model, and effort being picked in the agent dialog, saved together.
   const [agentDraft, setAgentDraft] = useState<ComposerDraft | null>(null);
   const [actionsOpen, setActionsOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const taskReference = formatTaskReference(task.id);
+  const epic = board.epics.find((item) => item.id === task.epicId);
+  const publishToast = useContext(ToastPublisher);
   const [resolvingCheck, setResolvingCheck] = useState(false);
   const [finishing, setFinishing] = useState(false);
   const detail = useRef<HTMLElement>(null);
   const actions = useRef<HTMLDivElement>(null);
+  /** The task these edits started from: the last one received or autosaved. */
   const previousTask = useRef(task);
+  const autosaving = useRef(Promise.resolve(true));
+  const [autosaveFailed, setAutosaveFailed] = useState(false);
+  const autosaveError = useRef<string | null>(null);
+  // Refs, since a save queued behind another was given edits from before that one finished.
+  const savedImages = useRef(new Set<string>());
+  const createdEpic = useRef<ComposerEpic | null>(null);
   const [runHistory, setRunHistory] = useState<{ taskId: string; runs: Run[] } | null>(null);
   const runs = runHistory?.taskId === task.id ? runHistory.runs : undefined;
   const hasStarted = runs?.some((run) => run.timing.startedAt !== null);
@@ -141,6 +173,7 @@ export function TaskDetail({
     board.busy || !editableDraft,
   );
   const canEdit = task.status !== "working" && task.status !== "queued";
+  const column = resolveColumn(board.layout, task);
   const canChangePreferences = canEdit || !agentLocked;
   const canComplete =
     isDraft || task.status === "pending_approval" || task.status === "needs_input";
@@ -152,7 +185,7 @@ export function TaskDetail({
   );
   const worktreeDefault = useWorktreeDefault(task.projectId);
   const merging = isMerging(workspace);
-  const mergeable = mergesWhenDone(task, workspace);
+  const mergeable = isMergeable(task, workspace);
   // A live run waiting on a permission can't merge yet, so finishing it would leave its changes on
   // their branch. Only the task actions menu offers that.
   const leavesUnmerged =
@@ -162,6 +195,19 @@ export function TaskDetail({
     !merging &&
     workspace?.unmerged === true &&
     ((canComplete && mergeable) || task.status === "done");
+  const buttons = taskButtons(board.layout, task, {
+    canFinish: offersFinish,
+    canMerge: offersMerge || (merging && workspace?.unmerged === true),
+    answering: Boolean(execution.answering),
+  });
+  // A column without buttons leaves the shortcut to merging or marking the task done.
+  const hasMain = !task.conversation && column.buttons.length > 0;
+  const mainAction = buttons.find(({ main }) => main);
+  const runButton = buttons.find(({ action }) => action === "run");
+  const finishButton = offersFinish ? buttons.find(({ action }) => action === "finish") : undefined;
+  const mergeButton = buttons.find(({ action }) => action === "merge");
+  // Saved work can always be merged here, even from a column without a button for it.
+  const offersOwnMerge = offersFinish && !mergeButton && mergeable && workspace?.unmerged === true;
   const provider = draft.provider
     ? agentProviderSchema.parse(draft.provider)
     : board.defaults.provider;
@@ -185,19 +231,27 @@ export function TaskDetail({
       : null,
   );
   const resumeDescription = useId();
-  const showRetry = task.status === "needs_input" && !execution.answering;
-  const gaugeByRetry = showRetry && resumeEstimate?.retryResumes;
+  const gaugeByRetry = task.status === "needs_input" && runButton && resumeEstimate?.retryResumes;
   const resumeGauge = resumeEstimate && (
     <ResumeGauge id={resumeDescription} cache={resumeEstimate.cache} />
   );
   const modeMatchesAgent =
     !draft.provider || !execution.state || draft.provider === execution.state.provider;
   const pendingMode = !modeMatchesAgent && draftMode?.provider === provider ? draftMode.mode : null;
+  const chosenEpic = editedEpic(task, board.epics, draft.projectId, epicChoice);
+  const epicDirty = chosenEpic ? chosenEpic.id !== task.epicId : Boolean(task.epicId);
+  const titleDirty = (editableDraft ? draftTitle(task, title, draft.body) : title) !== task.title;
   const editsDirty =
-    title !== task.title ||
+    titleDirty ||
+    epicDirty ||
     JSON.stringify(draft) !== JSON.stringify(promptDraftFor(task)) ||
     (editableDraft && (promptImages.length > 0 || images.uploading)) ||
     pendingMode !== null;
+  const renameDirty = rename !== null && rename.trim() !== "" && rename.trim() !== task.title;
+  // Drafts save themselves, so leaving one loses only an image still being read or a failed save.
+  const losesEdits = editableDraft
+    ? images.uploading || (autosaveFailed && editsDirty)
+    : editsDirty || renameDirty;
   const contentDirty = title !== task.title || draft.body !== task.body;
   const projectDirty = draft.projectId !== task.projectId;
   const preferencesDirty =
@@ -207,13 +261,15 @@ export function TaskDetail({
     draft.effortLevel !== (task.effortLevel ?? "");
   const turnLock = canChangePreferences ? undefined : "Wait for the current turn to finish.";
   const promptRules = {
-    projectLocked: task.epicId
-      ? "This task belongs to an epic in this project."
-      : agentLocked
-        ? hasStarted === undefined
-          ? "Checking task history…"
-          : "Project is fixed once work starts."
-        : undefined,
+    // Once another project is picked, an epic chosen there must not lock it.
+    projectLocked:
+      task.epicId && chosenEpic && !projectDirty
+        ? "Remove this task from its epic to change its project."
+        : agentLocked
+          ? hasStarted === undefined
+            ? "Checking task history…"
+            : "Project is fixed once work starts."
+          : undefined,
     agentLocked: agentLocked
       ? hasStarted === undefined
         ? "Checking task history…"
@@ -223,6 +279,9 @@ export function TaskDetail({
     effortLocked: turnLock,
     inheritDefaults: isDraft && !agentLocked,
   };
+  // The header names the picked project, so an epic from the saved one doesn't belong beside it.
+  const shownEpic = projectDirty ? undefined : epic;
+  const epicsShown = draft.projectId !== GENERAL_PROJECT_ID;
   // Outside Git, a project that defaults to worktrees can still turn them off here.
   const worktreeShown = Boolean(
     workspace &&
@@ -261,12 +320,13 @@ export function TaskDetail({
         : [],
   };
   const valid = Boolean(title.trim() || titleFromPrompt(draft.body)) && Boolean(draft.body.trim());
-  // While a turn runs or waits in the queue, only the title can change.
+  // While a turn runs or waits in the queue, only the title and epic can change.
   const savable = (next: ComposerDraft) =>
     canSaveTaskEdits(task, { title, body: next.body }) &&
     (canEdit || JSON.stringify(next) === JSON.stringify(promptDraftFor(task)));
   const canSaveEdits = savable(draft);
-  const canSaveAndClose = !board.busy && !images.uploading && (!editsDirty || canSaveEdits);
+  const canSaveAndClose =
+    !board.busy && !images.uploading && (editableDraft || !editsDirty || canSaveEdits);
   const canFinish =
     offersFinish && !board.busy && Boolean(workspace) && !merging && !finishing && !editsDirty;
   const catalog = useAgentCatalog(provider).catalog;
@@ -333,9 +393,105 @@ export function TaskDetail({
   }, [task.id, task.updatedAt, active]);
 
   useEffect(() => {
-    onDirtyChange(editsDirty);
+    onDirtyChange(losesEdits);
     return () => onDirtyChange(false);
-  }, [editsDirty, onDirtyChange]);
+  }, [losesEdits, onDirtyChange]);
+
+  /**
+   * Saves a draft's edits. Attached images are saved only on `leaving`, since they can't be
+   * removed after that. Saves run one at a time, each against the result of the last.
+   */
+  function autosave(leaving: boolean): Promise<boolean> {
+    const edits = {
+      title,
+      draft,
+      images: leaving ? promptImages : [],
+      epic: epicDirty ? (chosenEpic ?? null) : undefined,
+      mode: pendingMode,
+    };
+    autosaving.current = autosaving.current.then(async () => {
+      try {
+        await board.autosaveTask(
+          () => {
+            const images = edits.images.filter(({ id }) => !savedImages.current.has(id));
+            const created = createdEpic.current;
+            const epic =
+              edits.epic &&
+              !edits.epic.id &&
+              created?.projectId === edits.epic.projectId &&
+              created.title === edits.epic.title
+                ? created
+                : edits.epic;
+            return saveTaskEdits(
+              api,
+              previousTask.current,
+              { ...edits, images, epic },
+              {
+                imagesSaved() {
+                  for (const { id } of images) savedImages.current.add(id);
+                  setPromptImages((current) =>
+                    current.filter(({ id }) => !savedImages.current.has(id)),
+                  );
+                },
+                epicCreated(epic) {
+                  createdEpic.current = epic;
+                  setEpicChoice(epic);
+                },
+              },
+            );
+          },
+          (saved) => {
+            previousTask.current = saved;
+          },
+        );
+        setAutosaveFailed(false);
+        // Leaves an error from anything else on screen.
+        const failure = autosaveError.current;
+        setError((current) => (current === failure ? null : current));
+        return true;
+      } catch (reason) {
+        autosaveError.current = errorMessage(reason);
+        setAutosaveFailed(true);
+        setError(autosaveError.current);
+        return false;
+      }
+    });
+    return autosaving.current;
+  }
+
+  const autosaveEdits = useEffectEvent(() => void autosave(false));
+  // The edit dialog has its own Save changes button; closing it leaves its edits to this.
+  const autosaves = editableDraft && editsDirty && !editing && !board.busy;
+  useEffect(() => {
+    if (!autosaves) return;
+    const timer = setTimeout(() => autosaveEdits(), 1_000);
+    return () => clearTimeout(timer);
+  }, [autosaves, title, draft, epicChoice, draftMode]);
+
+  const saveOnLeave = useEffectEvent(() => {
+    // After a failed save, the user has already been asked whether to discard the edits.
+    if (!editableDraft || !editsDirty || autosaveFailed) return;
+    void autosave(true).then((saved) => {
+      if (!saved)
+        publishToast?.({
+          message: `Could not save your changes to ${task.title}`,
+          taskId: task.id,
+          attention: true,
+        });
+    });
+  });
+  useEffect(() => {
+    const leave = () => saveOnLeave();
+    window.addEventListener("pagehide", leave);
+    return () => {
+      window.removeEventListener("pagehide", leave);
+      leave();
+    };
+  }, []);
+  // A hidden workspace stays mounted, and its task can be queued from the board.
+  useEffect(() => {
+    if (!active) saveOnLeave();
+  }, [active]);
 
   useEffect(() => {
     if (!finishingWorktree) return;
@@ -351,18 +507,14 @@ export function TaskDetail({
   // Follow external updates until the user has started editing this task.
   useEffect(() => {
     const previous = previousTask.current;
-    if (previous === task) return;
+    // An autosave can finish before the board shows its result.
+    if (previous === task || task.updatedAt < previous.updatedAt) return;
     previousTask.current = task;
-    if (
-      title === previous.title &&
-      JSON.stringify(draft) === JSON.stringify(promptDraftFor(previous))
-    ) {
-      setDraft(promptDraftFor(task));
-      setTitle(task.title);
-    } else if (task.model !== previous.model && draft.model === (previous.model ?? "")) {
-      // A run records its exact model; keeping the old alias here would save it as a switch.
-      setDraft({ ...draft, model: task.model ?? "" });
-    }
+    // Separate from the draft, so saving other edits never undoes a rename.
+    if (title === previous.title) setTitle(task.title);
+    // This includes the exact model a run records; keeping the old alias would save it as a switch.
+    const next = followTask(draft, previous, task);
+    if (JSON.stringify(next) !== JSON.stringify(draft)) setDraft(next);
   }, [task, draft, title]);
 
   useEffect(() => {
@@ -378,9 +530,13 @@ export function TaskDetail({
   async function save(status?: TaskStatus, next: ComposerDraft = draft): Promise<boolean> {
     if (board.busy || images.uploading || !(status ? canEdit && valid : savable(next)))
       return false;
+    await autosaving.current;
     setError(null);
     const mode = pendingMode;
     try {
+      // A task can't change projects while it is in an epic.
+      const leavesFirst = Boolean(task.epicId) && next.projectId !== task.projectId;
+      if (leavesFirst) await board.setTaskEpic({ taskId: task.id, epicId: null });
       const saved = await board.updateTask({
         id: task.id,
         title: title.trim() || titleFromPrompt(next.body),
@@ -392,24 +548,41 @@ export function TaskDetail({
           effortLevel: next.effortLevel.trim() || null,
         }),
         ...(editableDraft && promptImages.length > 0 && { attachments: promptImages }),
-        // Queue only after the mode is saved, so the run starts in it.
-        ...(status && !mode && { status }),
+        // Queue only after the epic and mode are saved, so a failure leaves the task a draft.
+        ...(status && !mode && !epicDirty && { status }),
       });
       setDraft(promptDraftFor(saved));
       setPromptImages([]);
+      setAutosaveFailed(false);
       setTitle(saved.title);
+      if (epicDirty && (chosenEpic || !leavesFirst)) await saveEpic();
+      setEpicChoice(undefined);
       setEditing(false);
       setAgentDraft(null);
+      let result = saved;
       if (mode) {
         if (!(await execution.change("mode", mode))) return false;
         setDraftMode(null);
-        if (status) await board.updateTask({ id: task.id, status });
       }
+      if (status && (mode || epicDirty)) result = await board.updateTask({ id: task.id, status });
+      if (status) notifyStatus(result);
       return true;
     } catch (reason) {
       setError(errorMessage(reason));
       return false;
     }
+  }
+
+  /** Runs after the task's project is saved, since its epic must be in the same one. */
+  async function saveEpic() {
+    let epicId = chosenEpic?.id ?? null;
+    if (chosenEpic && !epicId) {
+      const { projectId, title } = chosenEpic;
+      epicId = (await board.createEpic({ projectId, title, body: "" })).id;
+      // Epics can't be deleted, so trying again must reuse this one.
+      setEpicChoice({ projectId, id: epicId, title });
+    }
+    await board.setTaskEpic({ taskId: task.id, epicId });
   }
 
   function replyExtras() {
@@ -512,24 +685,33 @@ export function TaskDetail({
     }
   }
 
-  async function changeStatus(status: TaskStatus, needsInputReason?: "question") {
+  function notifyStatus(saved: Task, retry = false) {
+    const outcome = statusOutcome(task, saved, retry);
+    if (outcome) publishToast?.(taskToast(outcome));
+  }
+
+  async function changeStatus(
+    status: TaskStatus,
+    { needsInputReason, retry }: { needsInputReason?: "question"; retry?: boolean } = {},
+  ) {
     if (status === "done" && discardsWork(task, workspace) && !window.confirm(discardWarning))
       return;
     setError(null);
     if (status === "done") setFinishingWorktree(false);
     try {
-      await board.updateTask({
+      const saved = await board.updateTask({
         id: task.id,
         status,
         ...(needsInputReason && { needsInputReason }),
       });
+      notifyStatus(saved, retry);
       if (status === "done") onClose("done");
     } catch (reason) {
       setError(errorMessage(reason));
     }
   }
 
-  /** Stays open for review unless the merge also finishes the task. */
+  /** Merges without a button for it. The task stays open for review, unless nothing had changed. */
   async function merge(closeWhenDone = false) {
     setError(null);
     setFinishing(true);
@@ -554,9 +736,55 @@ export function TaskDetail({
       setResolvingCheck(false);
     }
   }
-  /** The primary way to finish a task: merge its worktree first, then mark it done. */
+  /** The next step for a task whose column has no button for it: merges it, or marks it done. */
   function finish() {
-    if (canFinish) void (mergeable ? merge(true) : changeStatus("done"));
+    if (canFinish) void (offersOwnMerge ? merge(true) : markDone());
+  }
+  const markDone = () =>
+    task.conversation ? changeStatus("done") : moveToColumn(board.layout.landing.done, "finish");
+
+  function canPress({ action }: TaskButton) {
+    if (board.busy || merging || finishing) return false;
+    // A draft's edits are saved first. Elsewhere they have their own Save changes button.
+    if (editableDraft ? !canSaveAndClose : editsDirty) return false;
+    if (action === "run") return (!editableDraft || valid) && !execution.state?.requests.length;
+    return action !== "finish" || Boolean(workspace);
+  }
+
+  async function saveEdits(): Promise<boolean> {
+    if (!editsDirty) return autosaving.current.then(() => true);
+    return editableDraft ? autosave(true) : save();
+  }
+
+  /** Merges the task, runs its agent, and so on, and moves it to the button's column. */
+  async function press(button: TaskButton) {
+    if (!canPress(button)) return;
+    setFinishing(true);
+    try {
+      if (await saveEdits()) await moveToColumn(button.to, button.action);
+    } finally {
+      setFinishing(false);
+    }
+  }
+
+  /** Without an action, the task does what the column does when a card arrives. */
+  async function moveToColumn(columnId: string, action?: ButtonAction) {
+    setError(null);
+    try {
+      const moved = await board.moveTask(task, columnId, false, action);
+      if (!moved) return;
+      if (moved.workspace) {
+        // Closes this if the merge also marks the task done.
+        setFinishingWorktree(isMerging(moved.workspace));
+        setWorkspace(moved.workspace);
+      } else {
+        const outcome = columnMoveOutcome(board.layout, task, moved.task);
+        if (outcome) publishToast?.(taskToast(outcome));
+      }
+      if (moved.task.status === "done" && task.status !== "done") onClose("done");
+    } catch (reason) {
+      setError(errorMessage(reason));
+    }
   }
 
   async function changeWorktree(worktree: boolean) {
@@ -564,6 +792,21 @@ export function TaskDetail({
     try {
       await saveTaskWorktree(task.projectId, task.id, worktree);
       if (workspace) setWorkspace({ ...workspace, worktree });
+    } catch (reason) {
+      setError(errorMessage(reason));
+    }
+  }
+
+  /** Like tags, a new title saves at once, in any status. A failed save keeps the typed title. */
+  async function saveRename() {
+    if (!renameDirty) {
+      setRename(null);
+      return;
+    }
+    setError(null);
+    try {
+      await board.updateTask({ id: task.id, title: rename.trim() });
+      setRename(null);
     } catch (reason) {
       setError(errorMessage(reason));
     }
@@ -580,18 +823,20 @@ export function TaskDetail({
   }
 
   function close() {
-    if (!editsDirty || window.confirm("Discard unsaved changes?")) onClose("dismissed");
+    if (!losesEdits || window.confirm("Discard unsaved changes?")) onClose("dismissed");
   }
 
   async function saveAndClose() {
     if (!canSaveAndClose) return;
-    if (!editsDirty || (await save())) onClose("saved");
+    if (await saveEdits()) onClose("saved");
   }
 
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
       if (!active || event.defaultPrevented || event.isComposing || dialogOpen()) return;
       if (hasShortcutFocus && !hasShortcutFocus()) return;
+      // The title field handles its own keys while a task is renamed.
+      if (event.target instanceof Element && event.target.closest("[data-task-rename]")) return;
       // Shift+Tab cycles the task's mode wherever focus is, not only in its prompt.
       if (
         modeControl &&
@@ -632,14 +877,18 @@ export function TaskDetail({
       if (!hasCommand(event)) return;
       const key = event.key.toLowerCase();
       if (key === "enter" && event.shiftKey) {
-        if (!offersFinish) return;
+        if (hasMain ? !mainAction : !offersFinish) return;
         event.preventDefault();
         event.stopImmediatePropagation();
-        finish();
+        // Held down, it would go on to press the main button of the task's next column.
+        if (event.repeat) return;
+        if (mainAction) void press(mainAction);
+        else finish();
       } else if (key === "enter") {
         if (editableDraft) {
           event.preventDefault();
-          void save("queued");
+          if (runButton) void press(runButton);
+          else void save("queued");
         } else if (
           reply.trim() ||
           (execution.answering ? execution.answering.chosenAll : replyComments.length > 0)
@@ -649,7 +898,8 @@ export function TaskDetail({
           void sendReply();
         } else if (task.status === "needs_input" && !execution.state?.requests.length) {
           event.preventDefault();
-          if (!board.busy && !editsDirty) void changeStatus("queued");
+          if (runButton) void press(runButton);
+          else if (!board.busy && !editsDirty) void changeStatus("queued", { retry: true });
         }
       } else if (key === "s") {
         event.preventDefault();
@@ -664,7 +914,10 @@ export function TaskDetail({
     if (confirmArchiveWorkspace && !confirmArchiveWorkspace()) return;
     setError(null);
     try {
-      await board.archiveTask(task.id);
+      // An archived task can't take the edits that leaving it would save.
+      if (editableDraft) await saveEdits();
+      const archived = await board.archiveTask(task.id);
+      publishToast?.(taskToast({ task: archived, action: "archived" }));
       onClose("archived");
     } catch (reason) {
       setConfirmArchive(false);
@@ -700,17 +953,49 @@ export function TaskDetail({
     />
   );
 
+  const columnButtons = buttons.map((button, index) => (
+    <button
+      key={index}
+      type="button"
+      className={button.main ? styles.primary : undefined}
+      title={button.description}
+      disabled={!canPress(button)}
+      aria-describedby={gaugeByRetry && button === runButton ? resumeDescription : undefined}
+      onClick={() => void press(button)}
+    >
+      {merging && button === mergeButton ? "Merging…" : button.label}
+      {button.main && (
+        <>
+          {" "}
+          <kbd>⌘⇧↵</kbd>
+        </>
+      )}
+      {editableDraft && button === runButton && !button.main && (
+        <>
+          {" "}
+          <kbd>⌘↵</kbd>
+        </>
+      )}
+    </button>
+  ));
+
   const taskActions = (
     <>
       {branchChanges}
       {offersMerge && <ConflictWarning changes={changes} />}
-      {offersFinish && (
-        <button type="button" className={styles.primary} disabled={!canFinish} onClick={finish}>
-          {merging ? "Merging…" : mergeable && workspace?.unmerged ? "Merge" : "Done"}{" "}
-          <kbd>⌘⇧↵</kbd>
+      {gaugeByRetry && resumeGauge}
+      {columnButtons}
+      {offersOwnMerge && (
+        <button
+          type="button"
+          className={hasMain ? undefined : styles.primary}
+          disabled={!canFinish}
+          onClick={finish}
+        >
+          {merging ? "Merging…" : "Merge"} {!hasMain && <kbd>⌘⇧↵</kbd>}
         </button>
       )}
-      {task.status === "done" && workspace?.unmerged && (
+      {task.status === "done" && workspace?.unmerged && !mergeButton && (
         <button
           type="button"
           className={styles.primary}
@@ -721,21 +1006,6 @@ export function TaskDetail({
         >
           {merging ? "Merging…" : "Merge"}
         </button>
-      )}
-      {showRetry && (
-        <>
-          {gaugeByRetry && resumeGauge}
-          <button
-            type="button"
-            disabled={board.busy || editsDirty}
-            aria-describedby={gaugeByRetry ? resumeDescription : undefined}
-            onClick={() => {
-              void changeStatus("queued");
-            }}
-          >
-            Retry last attempt
-          </button>
-        </>
       )}
       {editsDirty && (
         <button
@@ -755,34 +1025,31 @@ export function TaskDetail({
     <aside ref={detail} className={styles.detail} aria-label="Task detail">
       <div className={styles.detailScroll}>
         <header className={styles.detailHeader}>
-          <button
-            className={styles.detailProject}
-            onClick={onOpenProject}
-            title={task.epicId ? "Open epic" : "Open project"}
-          >
-            <span>
-              {board.projects.find((item) => item.id === draft.projectId)?.name ??
-                project?.name ??
-                "Project"}
-              {task.epicId && " / Epic"}
-            </span>
-            <span aria-hidden="true">→</span>
-          </button>
-          <div className={styles.detailHeaderActions}>
-            <button
-              className={styles.taskReference}
-              aria-label="Copy task reference"
-              title={copied ? "Copied!" : taskReference}
-              onClick={() => {
-                void navigator.clipboard.writeText(taskReference).then(
-                  () => setCopied(true),
-                  (reason: unknown) => setError(errorMessage(reason)),
-                );
-              }}
-            >
-              <span>{copied ? "Copied" : taskReferenceLabel(task.id)}</span>
-              <CopyIcon />
+          <div className={styles.detailBreadcrumb}>
+            <button className={styles.detailProject} onClick={onOpenProject} title="Open project">
+              <span>
+                {board.projects.find((item) => item.id === draft.projectId)?.name ??
+                  project?.name ??
+                  "Project"}
+              </span>
+              {!shownEpic && <span aria-hidden="true">→</span>}
             </button>
+            {shownEpic && (
+              <>
+                <span aria-hidden="true">/</span>
+                <button
+                  className={styles.detailProject}
+                  onClick={() => onOpenEpic(shownEpic.id)}
+                  title={`Open epic: ${shownEpic.title}`}
+                >
+                  <span>{shownEpic.title}</span>
+                  <span aria-hidden="true">→</span>
+                </button>
+              </>
+            )}
+          </div>
+          <div className={styles.detailHeaderActions}>
+            <CopyReferenceButton reference={{ kind: "task", id: task.id }} onError={setError} />
             <AddTagButton disabled={board.busy || addingTag} onClick={() => setAddingTag(true)} />
             <div className={styles.detailMenu} ref={actions}>
               <button
@@ -806,17 +1073,17 @@ export function TaskDetail({
                   >
                     Edit task
                   </button>
-                  {editableDraft && (
+                  {offersFinish && !finishButton && !offersOwnMerge && (
                     <button
                       type="button"
                       role="menuitem"
-                      disabled={board.busy || editsDirty}
+                      disabled={!canFinish}
                       onClick={() => {
                         setActionsOpen(false);
-                        void changeStatus("done");
+                        finish();
                       }}
                     >
-                      Mark done <kbd>⌘⇧↵</kbd>
+                      Mark done {!hasMain && <kbd>⌘⇧↵</kbd>}
                     </button>
                   )}
                   {(mergeable || leavesUnmerged) && (
@@ -833,8 +1100,13 @@ export function TaskDetail({
                     </button>
                   )}
                   <button role="menuitem" onClick={onOpenProject}>
-                    {task.epicId ? "View epic" : "View project"}
+                    View project
                   </button>
+                  {epic && (
+                    <button role="menuitem" onClick={() => onOpenEpic(epic.id)}>
+                      View epic
+                    </button>
+                  )}
                   <button
                     role="menuitem"
                     disabled={board.busy}
@@ -845,6 +1117,26 @@ export function TaskDetail({
                   >
                     Archive task
                   </button>
+                  {!task.conversation && (
+                    <div role="group" aria-label="Move to" className={styles.detailMenuGroup}>
+                      <span aria-hidden="true">Move to</span>
+                      {board.layout.columns
+                        .filter(({ id }) => id !== column.id)
+                        .map(({ id, name }) => (
+                          <button
+                            key={id}
+                            role="menuitem"
+                            disabled={board.busy || editsDirty || merging}
+                            onClick={() => {
+                              setActionsOpen(false);
+                              void moveToColumn(id);
+                            }}
+                          >
+                            {name}
+                          </button>
+                        ))}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -871,7 +1163,14 @@ export function TaskDetail({
               onChange={(event) => setTitle(event.target.value)}
             />
           ) : (
-            <h2 className={styles.detailTitle}>{task.title}</h2>
+            <TaskTitle
+              title={task.title}
+              value={rename}
+              onChange={setRename}
+              onSave={() => {
+                void saveRename();
+              }}
+            />
           )}
           <div className={styles.detailStatus}>
             <TagFields
@@ -993,7 +1292,8 @@ export function TaskDetail({
           }}
           onStop={() => {
             // A paused question stays in Needs input, ready to answer after the agent stops.
-            if (execution.answering?.pausable) void changeStatus("needs_input", "question");
+            if (execution.answering?.pausable)
+              void changeStatus("needs_input", { needsInputReason: "question" });
             else void changeStatus("draft");
           }}
           status={task.status}
@@ -1046,16 +1346,7 @@ export function TaskDetail({
           >
             Save draft <kbd>⌘S</kbd>
           </button>
-          <button
-            type="button"
-            className={styles.primary}
-            disabled={board.busy || images.uploading || !valid}
-            onClick={() => {
-              void save("queued");
-            }}
-          >
-            Queue <kbd>⌘↵</kbd>
-          </button>
+          {columnButtons}
         </footer>
       )}
       {editableDraft && <TaskPermissionStatus control={execution} />}
@@ -1077,28 +1368,44 @@ export function TaskDetail({
                 disabled={board.busy}
               />
             </label>
-            <label>
-              Project
-              <select
-                value={draft.projectId}
-                onChange={(event) => setDraft({ ...draft, projectId: event.target.value })}
-                disabled={board.busy || !canEdit || Boolean(promptRules.projectLocked)}
-              >
-                {!board.projects.some((item) => item.id === draft.projectId) && (
-                  <option value={draft.projectId} disabled>
-                    Unavailable project
-                  </option>
+            <div className={styles.composerProject}>
+              <div className={styles.composerProjectHeader}>
+                <label htmlFor={projectFieldId}>Project</label>
+              </div>
+              <div className={styles.composerProjectRow}>
+                <select
+                  id={projectFieldId}
+                  value={draft.projectId}
+                  onChange={(event) => setDraft({ ...draft, projectId: event.target.value })}
+                  disabled={board.busy || !canEdit || Boolean(promptRules.projectLocked)}
+                >
+                  {!board.projects.some((item) => item.id === draft.projectId) && (
+                    <option value={draft.projectId} disabled>
+                      Unavailable project
+                    </option>
+                  )}
+                  {board.projects.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name}
+                    </option>
+                  ))}
+                </select>
+                {epicsShown && (
+                  <EpicPicker
+                    epics={board.epics}
+                    tasks={board.tasks}
+                    projectId={draft.projectId}
+                    value={chosenEpic}
+                    disabled={board.busy}
+                    buttonRef={epicButton}
+                    onChange={setEpicChoice}
+                  />
                 )}
-                {board.projects.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                  </option>
-                ))}
-              </select>
+              </div>
               {promptRules.projectLocked && (
                 <span className={styles.help}>{promptRules.projectLocked}</span>
               )}
-            </label>
+            </div>
             <PromptInput
               rows={10}
               required={draft.body !== task.body}
@@ -1107,11 +1414,15 @@ export function TaskDetail({
               disabled={board.busy || !canEdit}
               projects={board.projects}
               defaults={board.defaults}
-              rules={promptRules}
+              rules={{
+                ...promptRules,
+                commands: epicsShown ? [epicCommand(() => epicButton.current?.click())] : [],
+              }}
             />
             {!canEdit && (
               <p className={styles.help}>
-                Only the title can change until the current turn finishes.
+                Only the title{epicsShown && " and epic"} can change until the current turn
+                finishes.
               </p>
             )}
             {error && (

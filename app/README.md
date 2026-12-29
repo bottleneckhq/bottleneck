@@ -26,7 +26,7 @@ Electron 44 requires an explicit `pnpm exec install-electron` to download its
 platform executable. Installing the JavaScript dependency alone does not fetch
 that executable. Run the installer again after changing Electron versions; it
 does nothing when the matching executable is already installed.
-The app displays a six-column board, project filtering, search, a task composer,
+The app displays a board with [columns you can change](#customize-the-board), project filtering, search, a task composer,
 and a full-width task workspace with paginated activity. Project creation, saved
 agent defaults, task creation, edits, status movement, and soft deletion use the
 real preload → IPC → service → SQLite path.
@@ -34,6 +34,9 @@ real preload → IPC → service → SQLite path.
 The project filter sits in the title bar, to the right of **Settings**. It is a
 folder icon until you choose a project or group, then shows its name. Choosing a
 project from any page opens the board filtered to it.
+
+Choose a page from the **Settings** sidebar. With focus in the sidebar,
+use **↑** and **↓** to switch pages or **Home** and **End** to jump to either end.
 
 On the board, press **P** to open the project filter with search focused. Type
 part of a project name and press **Enter** to filter to the highlighted match.
@@ -50,9 +53,9 @@ project. An empty group has its own trash icon, which deletes the group.
 Searching lists matching projects and groups, plus the projects in those groups.
 
 Press **⌘K** on any page to search task titles and prompts in a centered dialog.
-Use **↑** and **↓** to highlight a match and **Enter** to open it. Search covers
-only the filtered project or group when the project filter is set. Exact text comes
-first, then tasks with every word, then tasks with some of them; titles rank above
+Use **↑** and **↓** to highlight a match and **Enter** to open its task workspace.
+Search covers only the filtered project or group when the project filter is set. Exact
+text comes first, then tasks with every word, then tasks with some of them; titles rank above
 prompts, and word endings and small typos still match.
 
 When words aren't enough, choose **Ask Claude to find…** (or Codex) below the matches.
@@ -106,11 +109,60 @@ rather than `App default (…)` entries. Until you pick one, they only preview
 the defaults: the task is saved unassigned and resolves its defaults at first
 queue entry.
 
-Press ⌘N or click the **New task** icon to compose a task. Drag a card between columns to
-change its status. Shift-click task cards to select or deselect them, then drag any
+Press ⌘N or click the **New task** icon to compose a task. Drag a card between columns, or
+open it and click a button at the bottom, such as **Queue** or **Done**, to move it. Shift-click task cards to select or deselect them, then drag any
 selected card to move the group to another column. Click an empty spot on the board
 or press Esc while a board card has focus to clear the selection. Changes and activity persist across
 restarts; no demo records are inserted into the user's database.
+
+Task moves, queueing and retries, merges, and archiving show a brief notification
+under the title bar. The notification names the result and shows the saved task
+title. A merge can leave the task in Review for
+verification. A multi-card drop summarizes the confirmed outcomes, and the board
+reports any individual failures. Notifications pause while hovered, focused, or
+behind a dialog.
+
+### Customize the board
+
+Open **Settings → Board → Edit board**, or click **⋯** in a column's header. Every
+project uses the same columns. Nothing changes until you save.
+Click **Board** or the Bottleneck logo, or press **⌘1** (**Ctrl+1** on Windows/Linux),
+to return to the board. Reopen **Edit board** to resume unsaved edits.
+
+- **Columns:** add, rename, recolor, remove, or stack them. Drag to reorder, or use
+  **Move left** and **Move right**. Show a column always, only when it has cards, or
+  never. A hidden column with cards becomes a narrow strip with a count.
+- **When a card arrives:** do nothing, run the agent, mark the task done, or stop the agent.
+  An agent column can have instructions for tasks that have already run, such as
+  "Review your changes." You still approve every merge.
+- **When the agent finishes here:** choose the next column. **Add rule** sends some cards
+  elsewhere, depending on whether the task has changes to merge or, for a task without a
+  worktree, whether the project folder has uncommitted changes. Rules are checked from the
+  top, and the first match wins. The project folder is shared, so its changes can be yours or
+  another task's. The **Separate merges** preset gives tasks with changes to merge their own column.
+- **When the agent needs input:** on the column for working cards, rules can separate questions
+  and failures, permission requests, and sign-in problems.
+- **Task detail buttons:** up to three per column, shown at the bottom of Task Detail.
+  Choose one as **Main** to highlight it and press it with Cmd/Ctrl+Shift+Enter; until you do,
+  it is the first. Pick what each does (**Merge**, **Mark done**, **Run agent**,
+  **Only move**, or **Stop agent**) and the column it moves the task to. A button does its own
+  action, not what the column does when a card arrives. **Merge** moves the task only once its
+  changes land, or can leave it where it is, and is hidden while there is nothing to merge.
+  **Mark done** never merges, and asks before deleting unmerged changes; so does dragging a
+  card to **Done**. Without a label, a button is named after what it does.
+
+**Workflow map** shows the board’s routes and actions. Select a column to edit its rules. **Board check** blocks saving when
+cards could get stuck, agents could loop, or a task could finish without you. It only
+warns about an unusual order, and **Arrange by workflow** fixes that. When you remove a
+column with cards, choose where they go. **Undo last save** loads the previous board,
+and presets give you a starting point.
+
+Moving several cards into a column that runs agents asks first. Task Detail has a
+**Move to** menu for every other column. Buttons that can't act yet, such as **Merge** while
+the agent works, are left out. When a column has no button that finishes tasks, **Mark done**
+is in the **Task actions** menu, and unmerged work still gets a **Merge** button. The
+[CLI](../cli/README.md) board keeps its own five columns, and tasks that finish in a terminal
+go to the default columns instead of following rules.
 
 Right-click a task card or a task in a navbar status count dropdown and choose
 **Copy task ID** to copy its full UUID. **Shift+F10** opens the same menu when
@@ -151,8 +203,8 @@ Install and authenticate the Codex or Claude CLI in a terminal first (for
 Codex, use `codex login`). Select the provider in the task or agent defaults,
 then move a card to **Queued** on the board
 or press Cmd/Ctrl+Enter in task detail to save and queue a draft or retry a task
-waiting on input. Cmd/Ctrl+Shift+Enter marks the task done; a
-reviewed worktree task merges first, then a second press marks it done. Cmd/Ctrl+W or Esc
+waiting on input. Cmd/Ctrl+Shift+Enter presses the column's main button. In Review that is
+usually **Merge**, then **Done** on a second press. Cmd/Ctrl+W or Esc
 closes task detail. The dispatcher starts the selected CLI automatically, and
 **Working** reflects a running attempt. Manually moving a card to Working
 requests a queued attempt and respects the same concurrency limits.
@@ -172,12 +224,17 @@ agent runs appears as one truncated line (hover for the full command), while
 raw command results are hidden. Timeline timestamps use the same inset and
 type size across event types. Agent responses render
 Markdown, including tables, task lists, and code blocks. Web links open in
-your browser, file links open in their default app, and raw HTML shows as
-text. Before its first run, a draft shows a prompt editor with **Save draft**
-(Cmd/Ctrl+S) and **Queue** (Cmd/Ctrl+Enter), matching New task. **Save draft**
-saves the edits and closes task detail. **Task actions → Mark done** also
-completes a draft. Open **Task actions → Edit task** to change
-the title or prompt of an inactive task. Before its first run, you can also
+your browser. Local HTML file previews open in the Browser pane, and other text
+file previews open in Files. Other files open in their default app or are shown
+in the file manager. Raw HTML in a message shows as text. Before its first run,
+a draft shows a prompt editor with **Save draft**
+(Cmd/Ctrl+S) and its column's buttons, such as **Queue** (Cmd/Ctrl+Enter), which
+save your edits first. Edits to a draft also save on their own as you type and when you
+leave, except that new images wait until you leave so you can still remove them. **Save draft**
+saves at once and closes task detail. **Task actions → Mark done** also
+completes a draft. Once a task has started, click its title to rename it, in any
+status. Enter or clicking elsewhere saves the new title, and Esc cancels. Open
+**Task actions → Edit task** to change the title or prompt of an inactive task. Before its first run, you can also
 choose a different **Project** there and click **Save changes**. Agent settings
 open from the compact selector. Unsaved edits are preserved during polling.
 
@@ -201,7 +258,7 @@ split, clear, or close it. ⌘D splits the focused pane to the right, ⌘⇧D sp
 down, and ⌘W closes it. Closing the last pane closes the workspace. ⌘[ and ⌘] move to the previous and next pane.
 
 Choose **Task List** from a pane menu to see a scrollable column of task cards
-across projects and statuses, most recently updated first. Select a card to open
+across projects and statuses, most recent activity first. Select a card to open
 its task details. Open workspaces and their layouts return on the next launch.
 
 Terminal, Code Diff, Git Visualizer, and Notes are bundled frontend mods. **Settings → Mods**
@@ -320,6 +377,12 @@ Use a separate data directory for development or manual testing:
 BOTTLENECK_USER_DATA=/absolute/path/to/test-profile pnpm dev
 ```
 
+Coding agents' development copies open behind your other windows and don't take the
+keyboard. The app treats a launch as an agent's when its environment has
+`BOTTLENECK_HOOKS=off`, which Bottleneck sets for the agents it runs, or `CLAUDECODE`,
+which Claude Code sets. Click the copy's window or Dock icon to use it. A packaged
+app always opens in front.
+
 The override's directory is created when necessary. `ELECTRON_RENDERER_URL` is
 used by electron-vite in development; packaged apps ignore it. The production
 HTML restricts scripts to bundled code. Development additionally permits the
@@ -392,9 +455,15 @@ The Claude, Codex, Grok, Antigravity, and OpenCode marks are from
 [MIT License](https://github.com/lobehub/lobe-icons/blob/master/LICENSE), copyright
 LobeHub. The marks are trademarks of their respective owners.
 
-## Board task workspaces
+## Task workspaces
 
-Select a board task to open its workspace. Use the pane menu to split it and choose a mod for the new pane. Each task remembers its layout: click the same board task to return to it, even after pressing Esc, marking the task done, or restarting Bottleneck. Task workspaces stay out of the navbar. Press Esc to return to the board. Terminals in the workspace keep running until you mark the task done, close their pane, or quit Bottleneck. Closing the last pane also closes it, and resets the layout to the task details alone.
+Select a task from the board or global task search to open its workspace. Use the
+pane menu, **⌘D**, or **⌘⇧D** to split it. Each task remembers its layout when
+reopened, even after pressing Esc, marking the task done, or restarting
+Bottleneck. Task workspaces stay out of the navbar. Press Esc to return to the
+board. Terminals in the workspace keep running until you mark the task done,
+close their pane, or quit Bottleneck. Closing the last pane also closes it, and
+resets the layout to the task details alone.
 
 ### Running an OpenCode task
 

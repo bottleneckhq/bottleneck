@@ -10,17 +10,23 @@ export interface Commit {
 }
 
 export const pageSize = 100;
+export type HistoryView = "current" | "local" | "all";
+const revisions: Record<HistoryView, string> = {
+  current: "",
+  local: "--branches ",
+  all: "--all ",
+};
 const hash = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const fields = "\x1f";
 const record = "\x1e";
 const end = "\0";
 
-/** Reads all refs in topological order. Only an internally calculated offset enters the command. */
-export function historyCommand(offset: number) {
+/** Reads the selected refs in topological order using fixed Git arguments for each view. */
+export function historyCommand(offset: number, view: HistoryView) {
   if (!Number.isSafeInteger(offset) || offset < 0) throw new Error("Invalid history offset.");
   const limit = pageSize + 1 + Number(offset > 0);
   return (
-    "exec env LC_ALL=C GIT_ALLOW_PROTOCOL= git --no-pager log --all --topo-order --decorate=full " +
+    `exec env LC_ALL=C GIT_ALLOW_PROTOCOL= git --no-pager log ${revisions[view]}--topo-order --decorate=full ` +
     "--no-color --no-notes --no-show-signature --encoding=UTF-8 -z " +
     `--max-count=${limit} --skip=${Math.max(0, offset - 1)} ` +
     "--format='tformat:%x1e%H%x1f%P%x1f%at%x1f%D%x1f%an%x1f%s' --\r"
@@ -68,12 +74,13 @@ export async function readHistory(
   terminal: ModClient["terminal"],
   projectId: string,
   offset: number,
+  view: HistoryView,
   signal: AbortSignal,
 ): Promise<Commit[]> {
   const session = await terminal.open({ projectId, cols: 500, rows: 24 });
   try {
     signal.throwIfAborted();
-    await terminal.write(session, historyCommand(offset));
+    await terminal.write(session, historyCommand(offset, view));
     const deadline = performance.now() + 15_000;
     let output = "";
     while (performance.now() < deadline) {
@@ -86,6 +93,7 @@ export async function readHistory(
         if (chunk.exitCode === 0) return parseHistory(output);
         if (output.includes("not a git repository"))
           throw new Error("This project folder is outside a Git repository.");
+        if (view === "current" && output.includes("does not have any commits yet")) return [];
         if (chunk.exitCode === 127) throw new Error("Git could not start in the project shell.");
         throw new Error(`Git could not read this project's history (exit ${chunk.exitCode}).`);
       }

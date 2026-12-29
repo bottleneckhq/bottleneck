@@ -1,4 +1,4 @@
-import type { Project, Task } from "#schema";
+import { taskStatuses, type Project, type Task } from "#schema";
 import { useState } from "react";
 
 import { ProviderMark } from "../board/icons";
@@ -12,45 +12,86 @@ import {
   groupBy,
   largestHalf,
   metricValue,
+  rangeNames,
   sumUsage,
   usageByTask,
+  type TaskUsage,
   type UsageMetric,
-  type UsageRange,
   type UsageReport,
 } from "./usage-data";
 import styles from "./Usage.module.css";
+import { ModelLines } from "./ModelLines";
 
-const rangeNames: Record<UsageRange, string> = {
-  "24h": "24 hours",
-  "7d": "7 days",
-  "30d": "30 days",
-  "90d": "90 days",
-};
 /** More blocks than this would be too thin to tell apart. */
 const maxBlocks = 6;
 const unlinkedHint =
   "Sessions with no task on the board: ones started elsewhere that Bottleneck does not track, Bot chats, and archived tasks";
+
+type Column = "task" | "project" | "status" | UsageMetric;
+const columns: { value: Column; label: string }[] = [
+  { value: "task", label: "Task" },
+  { value: "project", label: "Project" },
+  { value: "status", label: "Status" },
+  { value: "tokens", label: "Tokens" },
+  { value: "cost", label: "Cost" },
+];
+export interface TaskSort {
+  column: Column;
+  descending: boolean;
+}
+interface TaskRow extends TaskUsage {
+  task: Pick<Task, "title" | "status">;
+  project: string;
+}
+
+/** Tasks in a column's order. Ties keep the order given, whichever way the column goes. */
+export function sortTasks<T extends TaskRow>(
+  rows: readonly T[],
+  { column, descending }: TaskSort,
+): T[] {
+  const compare = (a: T, b: T): number => {
+    if (column === "task") return a.task.title.localeCompare(b.task.title);
+    if (column === "project") return a.project.localeCompare(b.project);
+    if (column === "status")
+      return taskStatuses.indexOf(a.task.status) - taskStatuses.indexOf(b.task.status);
+    return -byMetric(column)(a, b);
+  };
+  return [...rows].sort((a, b) => (descending ? compare(b, a) : compare(a, b)));
+}
 
 /** Which projects and tasks used the most. */
 export function UsageWork({
   report,
   tasks,
   projects,
-  metric,
   onOpenTask,
 }: {
   report: UsageReport;
   tasks: Task[];
   projects: Project[];
-  metric: UsageMetric;
   onOpenTask: (id: string) => void;
 }) {
   const [chosenProject, setChosenProject] = useState<string | null>(null);
   const [openTask, setOpenTask] = useState<string | null>(null);
+  const [sort, setSort] = useState<TaskSort>({ column: "cost", descending: true });
+  /** What the bars and shares go by: the last of these two columns to be sorted. */
+  const [metric, setMetric] = useState<UsageMetric>("cost");
+  const sortBy = (column: Column) => {
+    const measure = column === "tokens" || column === "cost";
+    if (measure) setMetric(column);
+    // Figures start with the largest, and words with A.
+    setSort({ column, descending: sort.column === column ? !sort.descending : measure });
+  };
   const tasksById = new Map(tasks.map((task) => [task.id, task]));
   const projectNames = new Map(projects.map((project) => [project.id, project.name]));
   const { tasks: used, unlinked } = usageByTask(report.usage, metric, (id) => tasksById.has(id));
-  const rows = used.map((usage) => ({ ...usage, task: tasksById.get(usage.taskId)! }));
+  const rows = sortTasks(
+    used.map((usage) => {
+      const task = tasksById.get(usage.taskId)!;
+      return { ...usage, task, project: projectNames.get(task.projectId) ?? "Project" };
+    }),
+    sort,
+  );
   const total = sumUsage(report.usage);
   const whole = metricValue(total, metric);
   if (total.tokenCount === 0)
@@ -63,7 +104,7 @@ export function UsageWork({
   const otherValue = others.reduce((sum, item) => sum + metricValue(item, metric), 0);
   // The chosen project can have no use in another range.
   const project = byProject.some(({ id }) => id === chosenProject) ? chosenProject : null;
-  const values = rows.map((row) => metricValue(row, metric));
+  const values = used.map((row) => metricValue(row, metric));
   const half = largestHalf(values, whole);
   const largest = values[0] || 1;
 
@@ -134,13 +175,28 @@ export function UsageWork({
         )}
       </div>
       <div>
-        <div className={`${styles.taskRow} ${styles.taskHead}`} aria-hidden="true">
+        <div
+          className={`${styles.taskRow} ${styles.taskHead}`}
+          role="group"
+          aria-label="Sort tasks by"
+        >
           <span />
-          <span>Task</span>
-          <span>Project</span>
-          <span>Status</span>
-          <span>Tokens</span>
-          <span>Cost</span>
+          {columns.map(({ value, label }) => {
+            const sorted = sort.column === value;
+            const order = sort.descending ? "descending" : "ascending";
+            return (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={sorted}
+                aria-label={sorted ? `${label}, ${order}` : label}
+                onClick={() => sortBy(value)}
+              >
+                {label}
+                {sorted && <span aria-hidden="true">{sort.descending ? "↓" : "↑"}</span>}
+              </button>
+            );
+          })}
         </div>
         <ul className={styles.tasks}>
           {rows
@@ -164,9 +220,7 @@ export function UsageWork({
                     <span className={styles.cut} title={task.title}>
                       {task.title}
                     </span>
-                    <span className={`${styles.cut} ${styles.dim}`}>
-                      {projectNames.get(task.projectId) ?? "Project"}
-                    </span>
+                    <span className={`${styles.cut} ${styles.dim}`}>{row.project}</span>
                     <span>
                       <StatusBadge status={task.status} />
                     </span>
@@ -175,21 +229,7 @@ export function UsageWork({
                   </button>
                   {open && (
                     <div className={styles.taskDetail}>
-                      <ul className={styles.modelLines}>
-                        {models.map((item) => (
-                          <li key={item.key}>
-                            <span className={styles.provider}>
-                              <ProviderMark provider={item.provider} />
-                              <span className={styles.cut}>{item.model}</span>
-                            </span>
-                            <span className={styles.dim}>
-                              {formatShare(item.cachedTokens, item.tokenCount)} cached
-                            </span>
-                            <span className={styles.dim}>{formatTokens(item.tokenCount)}</span>
-                            <span>{formatCost(item.cost)}</span>
-                          </li>
-                        ))}
-                      </ul>
+                      <ModelLines models={models} />
                       <button type="button" onClick={() => onOpenTask(task.id)}>
                         Open task
                       </button>

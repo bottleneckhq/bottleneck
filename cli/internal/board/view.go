@@ -314,9 +314,6 @@ func (m *model) click(msg tea.MouseMsg) tea.Cmd {
 }
 
 func cardTitle(t store.Task) string {
-	if t.Epic {
-		return "[Epic] " + t.Title
-	}
 	if t.EpicID != "" {
 		return "[Epic task] " + t.Title
 	}

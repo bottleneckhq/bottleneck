@@ -94,7 +94,7 @@ test("task round-trips through each status", () => {
   expect(waiting.deletedAt).toBe(now + 2);
 });
 
-test("task needs a reason only while it needs input", () => {
+test("task may have a reason only while it needs input", () => {
   const base = {
     ...record(3),
     projectId: uuidv7(now),
@@ -107,7 +107,7 @@ test("task needs a reason only while it needs input", () => {
 
   expect(
     taskSchema.safeParse({ ...base, status: "needs_input", needsInputReason: null }).success,
-  ).toBe(false);
+  ).toBe(true);
   expect(
     taskSchema.safeParse({ ...base, status: "working", needsInputReason: "permission" }).success,
   ).toBe(false);

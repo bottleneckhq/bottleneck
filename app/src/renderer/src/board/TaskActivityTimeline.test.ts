@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 
 import { TaskActivityTimeline } from "./TaskActivityTimeline";
-import { TaskReferenceNavigation } from "./TaskReferences";
+import { ReferenceNavigation } from "./TaskReferences";
 
 it("shows the finish time inline and omits timestamps on individual events", () => {
   const finishedAt = new Date(2026, 11, 20, 21, 44);
@@ -80,11 +80,12 @@ it("shows a live row at the end of the activity only while compacting", () => {
   expect(render(false)).not.toContain("Context compacting…");
 });
 
-it("shows short task labels on links in the original prompt and later user replies", () => {
+it("shows short task and epic labels on links in the original prompt and later user replies", () => {
   const id = "01946e85-0c00-7b12-9abc-0123456789ab";
   const reference = `bottleneck-task#${id}`;
+  const epicReference = `bottleneck-epic#${id}`;
   const html = renderToStaticMarkup(
-    createElement(TaskReferenceNavigation, {
+    createElement(ReferenceNavigation, {
       value: () => {},
       children: createElement(TaskActivityTimeline, {
         rows: [
@@ -104,7 +105,7 @@ it("shows short task labels on links in the original prompt and later user repli
             },
           },
         ],
-        originalPrompt: `See ${reference}, with bare ID ${id}.`,
+        originalPrompt: `See ${reference}, with bare ID ${id}. Part of ${epicReference}.`,
         imagesFor: () => null,
         openFile: () => {},
       }),
@@ -114,5 +115,6 @@ it("shows short task labels on links in the original prompt and later user repli
   expect(html).toContain("See <button");
   expect(html).toContain(`${link}, with bare ID ${id}.`);
   expect(html).toContain(`${link}.</p>`);
-  expect(html.match(/<button\b/g)).toHaveLength(2);
+  expect(html).toContain(`title="Open epic ${epicReference}">Epic 813355</button>.`);
+  expect(html.match(/<button\b/g)).toHaveLength(3);
 });

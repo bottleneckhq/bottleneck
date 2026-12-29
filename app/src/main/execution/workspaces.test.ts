@@ -13,9 +13,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { DiffComparison } from "#api";
-import { uuidv7, type Task } from "#schema";
+import { BOARD_COLUMN_IDS, uuidv7, type BoardLayout, type Task } from "#schema";
 import { afterAll, expect, test as base, vi } from "vitest";
 
+import { resolveColumn, standardLayout } from "../../shared/board-layout.js";
 import type { MergeAnswer } from "../../shared/ipc.js";
 import { executionLimitsKey } from "../../shared/execution.js";
 import { taskWorktreeKey, worktreeConfigKey } from "../../shared/worktrees.js";
@@ -27,10 +28,11 @@ import { createHandlers } from "../handlers.js";
 import { createEventsRepository } from "../repositories/events.js";
 import { createProjectsRepository } from "../repositories/projects.js";
 import { createRunsRepository } from "../repositories/runs.js";
+import { createBoardService } from "../services/board.js";
 import { createSettingsService } from "../services/settings.js";
 import { createTaskRepliesService } from "../services/task-replies.js";
 import { createTasksService } from "../services/tasks.js";
-import { commitInstruction } from "./commit-message.js";
+import { commitInstruction, nextCommitInstruction } from "./commit-message.js";
 import { createDispatcher } from "./dispatcher.js";
 import { createExecutionStore } from "./store.js";
 import { createTaskDiffs } from "./task-diffs.js";
@@ -178,6 +180,7 @@ function start(
     runs: store.runs,
     replies,
     workspaces,
+    board: createBoardService(db, deviceId, settings, tasks, replies),
     confirmMerge,
     onTasksChanged: dispatcher.tick,
   });
@@ -403,6 +406,76 @@ test("an actual merge that has nothing to land says so", async () => {
   expect(f.messages(task.id, "workspace.merged")).toEqual(["Nothing to merge into develop"]);
 });
 
+test("a merge button lands the task's changes, then moves it to the button's column", async () => {
+  const f = setup();
+  const move = (id: string, columnId: string) =>
+    f.handlers["tasks.move"]!({ id, columnId, action: "merge" });
+  const review = async (file: string) => {
+    const task = f.queue(f.projectId, `Add ${file}`);
+    const { cwd } = (await f.session(f.sessions.length + 1)).request;
+    writeFileSync(join(cwd, file), "new\n");
+    await f.finish(task);
+    return { task, cwd };
+  };
+  const parked = await review("parked.txt");
+  await move(parked.task.id, BOARD_COLUMN_IDS.needsInput);
+  await f.landed(parked.task.id);
+  expect(f.tasks.get(parked.task.id).placement).toEqual({
+    columnId: BOARD_COLUMN_IDS.needsInput,
+    status: "pending_approval",
+  });
+
+  const shipped = await review("shipped.txt");
+  await move(shipped.task.id, BOARD_COLUMN_IDS.done);
+  expect(await f.settled(shipped.task.id)).toMatchObject({ phase: "merged", error: null });
+  expect(f.tasks.get(shipped.task.id).status).toBe("done");
+  expect(existsSync(shipped.cwd)).toBe(false);
+  expect(log(f.repo)).toEqual(["Add shipped.txt", "Add parked.txt", "Initial"]);
+
+  // A merge that doesn't land leaves the task where it was.
+  const stuck = await review("stuck.txt");
+  writeFileSync(join(f.repo, "stuck.txt"), "in the way\n");
+  await move(stuck.task.id, BOARD_COLUMN_IDS.done);
+  expect((await f.settled(stuck.task.id)).error).not.toBeNull();
+  expect(f.tasks.get(stuck.task.id).status).toBe("pending_approval");
+});
+
+test("marking a task done never merges, and keeps work until the user gives it up", async () => {
+  const confirmMerge = vi.fn(async () => null);
+  const f = setup({ confirmMerge });
+  const done = (id: string, discardUnmerged?: boolean) =>
+    f.handlers["tasks.move"]!({
+      id,
+      columnId: BOARD_COLUMN_IDS.done,
+      ...(discardUnmerged && { discardUnmerged }),
+    });
+  const clean = f.queue(f.projectId);
+  const first = (await f.session(1)).request.cwd;
+  await f.finish(clean);
+  // Edits made after the last turn aren't saved, so only the worktree shows them.
+  writeFileSync(join(first, "late.txt"), "by hand\n");
+  expect(f.workspaces.state(clean.id).unmerged).toBe(false);
+  await expect(done(clean.id)).rejects.toThrow("unmerged changes");
+  expect(existsSync(join(first, "late.txt"))).toBe(true);
+  rmSync(join(first, "late.txt"));
+  await done(clean.id);
+  expect(f.tasks.get(clean.id).status).toBe("done");
+  expect(await f.settled(clean.id)).toMatchObject({ phase: "merged", error: null });
+  expect(f.messages(clean.id, "workspace.discarded")).toEqual([]);
+
+  const changed = f.queue(f.projectId);
+  const second = (await f.session(2)).request.cwd;
+  writeFileSync(join(second, "b.txt"), "new\n");
+  await f.finish(changed);
+  await expect(done(changed.id)).rejects.toThrow("unmerged changes");
+  expect(f.tasks.get(changed.id).status).toBe("pending_approval");
+  await done(changed.id, true);
+  expect(f.tasks.get(changed.id).status).toBe("done");
+  await wait(() => expect(existsSync(second)).toBe(false));
+  expect(log(f.repo)).toEqual(["Initial"]);
+  expect(confirmMerge).not.toHaveBeenCalled();
+});
+
 test("copied paths stay unstaged when the task updates the ignore rules", async () => {
   const f = setup({ config: { copyFiles: ["node_modules"] } });
   mkdirSync(join(f.repo, "node_modules"));
@@ -609,6 +682,19 @@ test("the agent names the merge, and only its own line is hidden from activity",
   await f.handlers["tasks.merge"]!({ id: task.id });
   await f.landed(task.id);
   expect(asked).toEqual(["Renew expired sessions", "Fix the login"]);
+
+  // After a merge, the agent is asked to name only what changed since.
+  await f.handlers["tasks.respond"]!({ id: task.id, message: "Add a test" });
+  const fourth = await f.session(4);
+  expect(fourth.request.prompt).toBe(
+    `Add a test\n\n${nextCommitInstruction} Use a plain imperative subject without a Conventional Commits prefix.`,
+  );
+  writeFileSync(join(fourth.request.cwd, "d.txt"), "new\n");
+  f.sessions.at(-1)!.finish({ message: "Added.\n\nCommit: Test session renewal" });
+  await wait(() => expect(f.tasks.get(task.id).status).toBe("pending_approval"));
+  await f.handlers["tasks.merge"]!({ id: task.id });
+  await f.landed(task.id);
+  expect(log(f.repo)[0]).toBe("Test session renewal");
 });
 
 test("an edited commit message is used, and suggested again after a failed check", async () => {
@@ -1344,19 +1430,31 @@ test("pending lines follow a worktree task to its target branch", async () => {
 });
 
 test("the target's changes are not pending while a conflict is being resolved", async () => {
-  const f = setup();
+  const subject = "feat: add a workflow map";
+  const confirmMerge = vi.fn(async ({ message }: MergeApproval) => ({ message }));
+  const f = setup({ config: { conventionalCommits: true }, confirmMerge });
   const task = f.queue(f.projectId);
   const { cwd } = (await f.session(1)).request;
   writeFileSync(join(cwd, "a.txt"), "one\ntask\nthree\n");
-  await f.finish(task);
+  f.sessions[0]!.finish({ message: `Added.\n\nCommit: ${subject}` });
+  await wait(() => expect(f.tasks.get(task.id).status).toBe("pending_approval"));
   writeFileSync(join(f.repo, "a.txt"), "one\nmine\nthree\n");
   writeFileSync(join(f.repo, "c.txt"), "1\n2\n3\n4\n5\n");
   git(f.repo, "add", ".");
   git(f.repo, "commit", "--quiet", "-m", "Mine");
   f.workspaces.merge(task.id, { resolveConflicts: true });
-  await f.session(2);
+  const recovery = await f.session(2);
   writeFileSync(join(cwd, "a.txt"), "one\nboth\nthree\n");
   expect(await f.workspaces.changes(task.id)).toMatchObject({ additions: 1, deletions: 1 });
+  const recoverySubject = "test: preserve workflow map coverage";
+  recovery.finish({ message: `Resolved.\n\nCommit: ${recoverySubject}` });
+  await wait(() => expect(f.tasks.get(task.id).status).toBe("pending_approval"));
+  expect(f.events(task.id, "run.exited").at(-1)?.data["commitMessage"]).toBe(recoverySubject);
+
+  await f.handlers["tasks.merge"]!({ id: task.id });
+  expect(confirmMerge).toHaveBeenCalledWith(expect.objectContaining({ message: subject }));
+  await f.landed(task.id);
+  expect(log(f.repo)[0]).toBe(subject);
 });
 
 test("pending lines for a task without a worktree are the folder's uncommitted changes", async () => {
@@ -1385,6 +1483,74 @@ test("pending lines for a task without a worktree are the folder's uncommitted c
     additions: 3,
     deletions: 0,
   });
+});
+
+test("a finished card's column depends on what its turn left", async () => {
+  const f = setup();
+  const [merges, edits, clean] = [uuidv7(), uuidv7(), uuidv7()];
+  const named = { [merges]: "Ready to merge", [edits]: "Folder edits", [clean]: "Clean" };
+  const review = standardLayout.columns.find(({ name }) => name === "Review")!;
+  const columns = standardLayout.columns.flatMap((item): BoardLayout["columns"] => {
+    if (item.name === "Working")
+      return [
+        {
+          ...item,
+          finishRules: [
+            { when: { kind: "merge", unmerged: true }, to: merges },
+            { when: { kind: "folder", changed: true }, to: edits },
+            { when: { kind: "folder", changed: false }, to: clean },
+          ],
+        },
+      ];
+    if (item !== review) return [item];
+    return [item, ...Object.entries(named).map(([id, name]) => ({ ...review, id, name }))];
+  });
+  const layout = { ...standardLayout, columns };
+  createBoardService(f.db, f.deviceId, f.settings, f.tasks, f.replies).save({ layout, moves: [] });
+  const columnOf = ({ id }: Task) => resolveColumn(layout, f.tasks.get(id)).name;
+
+  const changed = f.queue(f.projectId);
+  writeFileSync(join((await f.session(1)).request.cwd, "a.txt"), "changed\n");
+  await f.finish(changed);
+  expect(columnOf(changed)).toBe("Ready to merge");
+  // The project folder's edits aren't a worktree task's.
+  writeFileSync(join(f.repo, "mine.txt"), "mine\n");
+  const answered = f.queue(f.projectId);
+  await f.session(2);
+  await f.finish(answered);
+  expect(columnOf(answered)).toBe("Review");
+
+  f.settings.update({
+    scope: "project",
+    projectId: f.projectId,
+    key: worktreeConfigKey,
+    value: { enabled: false },
+  });
+  const inFolder = f.queue(f.projectId);
+  await f.session(3);
+  await f.finish(inFolder);
+  expect(columnOf(inFolder)).toBe("Folder edits");
+  rmSync(join(f.repo, "mine.txt"));
+  const tidy = f.queue(f.projectId);
+  await f.session(4);
+  await f.finish(tidy);
+  expect(columnOf(tidy)).toBe("Clean");
+  // Without Git, neither is known.
+  rmSync(join(f.repo, ".git"), { recursive: true });
+  const unknown = f.queue(f.projectId);
+  await f.session(5);
+  await f.finish(unknown);
+  expect(columnOf(unknown)).toBe("Review");
+  expect(f.report).not.toHaveBeenCalled();
+});
+
+test("a turn still finishes when what it left can't be read", async () => {
+  const f = setup({ config: { enabled: false } });
+  vi.spyOn(f.workspaces, "turnOutcome").mockRejectedValue(new Error("Git failed"));
+  const task = f.queue(f.projectId);
+  await f.session(1);
+  await f.finish(task);
+  expect(f.report).toHaveBeenCalledWith(new Error("Git failed"));
 });
 
 test("a worktree task's diff can show uncommitted work, the latest turn, or one commit", async () => {

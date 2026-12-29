@@ -7,6 +7,7 @@ import {
   emptyMessages,
   keepComparison,
   pinnedCommits,
+  savedChoice,
   startComparison,
   type DiffOptions,
 } from "./compare";
@@ -38,6 +39,8 @@ const {
 } = mountCodeDiff(root, sdk.comments);
 
 let selectedProjectId = "";
+/** The comparison to reopen the saved project with. */
+let savedCompare: DiffComparison | null = null;
 let selectedDirectory: string | null = null;
 /** The task whose directory was chosen, by the user or by default. */
 let directoryTask: string | null = null;
@@ -129,23 +132,31 @@ async function load(reloadFiles = false) {
       chooseDirectory(taskId, directories);
     }
     if (target) showDirectories([], null);
-    source = target ? projectSource(target.projectId) : currentSource();
-    const next = JSON.stringify([source?.id, source?.directory, target?.compare]);
-    if (loaded !== next) {
-      loaded = next;
-      compare = target?.compare ?? source?.start ?? { kind: "changes" };
-      options = null;
-      showComparison(compare, options, target !== null);
-      clearChanges(source ? "Loading changes…" : "Loading projects…");
-    }
-    if (!source) {
+    // A restored pane has a project before it has the list to show it in.
+    if (!target && !taskId && (!selectedProjectId || !projectSelect.options.length)) {
+      if (!loaded) showNotice("Loading projects…");
       const { projects } = await sdk.api.call("projects.list", {});
       if (current !== request) return;
       projectSelect.replaceChildren(
         new Option("Choose a project…", ""),
         ...projects.map((project) => new Option(project.name, project.id)),
       );
-      showNotice(projects.length ? "" : "No projects available.");
+      if (!projects.some(({ id }) => id === selectedProjectId)) selectedProjectId = "";
+      projectSelect.value = selectedProjectId;
+    }
+    source = target ? projectSource(target.projectId) : currentSource();
+    const next = JSON.stringify([source?.id, source?.directory, target?.compare]);
+    if (loaded !== next) {
+      loaded = next;
+      compare = target?.compare ??
+        (source && !taskId ? savedCompare : null) ??
+        source?.start ?? { kind: "changes" };
+      options = null;
+      showComparison(compare, options, target !== null);
+      clearChanges(source ? "Loading changes…" : "");
+    }
+    if (!source) {
+      showNotice(projectSelect.options.length > 1 ? "" : "No projects available.");
       return;
     }
     const { directory, file } = source;
@@ -183,8 +194,23 @@ async function load(reloadFiles = false) {
   }
 }
 
+/** Saves the project and comparison, so that this pane reopens on them. */
+function saveChoice() {
+  const data = selectedProjectId
+    ? {
+        kind: "project",
+        projectId: selectedProjectId,
+        ...(savedCompare && { compare: savedCompare }),
+      }
+    : null;
+  // The shell reports a failed save itself.
+  sdk.savePaneData(data).catch(() => {});
+}
+
 projectSelect.addEventListener("change", () => {
   selectedProjectId = projectSelect.value;
+  savedCompare = null;
+  saveChoice();
   void load();
 });
 directorySelect.addEventListener("change", () => {
@@ -200,6 +226,10 @@ onCompare((choice) => {
       choice.branch === options.targetBranch
         ? { kind: "changes" }
         : { kind: "changes", branch: choice.branch };
+  if (!sdk.getTaskId()) {
+    savedCompare = compare;
+    saveChoice();
+  }
   showComparison(compare, options);
   void load();
 });
@@ -219,6 +249,12 @@ sdk.onPaneData((data) => {
       ? data.projectFolder
       : null,
   );
+  // Saved data arrives before the pane is shown. Later reports only repeat its own choices.
+  const saved = visible ? null : savedChoice(data);
+  if (saved) {
+    selectedProjectId = saved.projectId;
+    savedCompare = saved.compare;
+  }
   const selection = pinnedCommits(data);
   if (JSON.stringify(pinned) === JSON.stringify(selection)) return;
   pinned = selection;

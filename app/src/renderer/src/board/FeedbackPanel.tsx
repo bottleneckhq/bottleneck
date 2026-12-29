@@ -37,7 +37,6 @@ export function FeedbackPanel() {
           Message
           <textarea
             name="message"
-            autoFocus
             required
             rows={6}
             maxLength={5000}

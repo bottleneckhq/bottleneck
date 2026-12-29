@@ -50,6 +50,7 @@ Task worktrees add two operations. Both return the state in
   with unmerged work. It returns once the merge starts. The task keeps
   its status when its changes land, so they can be verified before it is marked
   done. With nothing to merge, it becomes Done. Conflicts and failed checks queue a reply instead.
+  To choose where the task goes once its changes land, use `tasks.move` with `action: "merge"`.
 
 `tasks.diff({ id, compare? })` returns a bounded preview of Git changes. Without
 `compare`, they are the changes counted by `tasks.changes`. `compare` can instead
@@ -124,14 +125,35 @@ local paths atomically.
 directories; omitted fields stay unchanged. Paths are validated the same way
 and stay input-only. General cannot be edited.
 
+`epics.list` returns epics, oldest first, optionally for one project. An epic is its own
+record, not a task: `tasks.list` never returns one, and `tasks.*` operations reject its ID.
+`epics.create` and `epics.update` return the epic. `epics.addTask` and `epics.setTask` return
+the task, whose `epicId` names its epic. A task's epic must be in the same project.
+
 `settings.get` and `settings.update` identify a setting by `scope`, `projectId`,
 and `key`. App scope requires `projectId: null`; project scope requires a live
 project ID. A missing setting returns `{ setting: null }`, distinct from an
 existing setting whose `value` is JSON null. Updates preserve the setting's
 identity and origin device, and commit the value and outbox entry together.
 
-`tasks.update` handles board status changes; the live dispatcher treats a manual
-move to Working as a queue request under concurrency limits. Defaults are
+`board.get({})` returns the board's `layout`, the `previous` one for undoing the last
+save, and a `problem` when the saved layout can't be read, in which case `layout` is the
+standard board. `board.save({ layout, moves })` replaces it and returns the same fields.
+`moves` says where the cards of each removed column go. It rejects a layout that would
+strand cards, loop agents, or finish tasks without the user. Saving never starts or stops
+an agent. Mods cannot call it, and `settings.update` rejects the layout's keys.
+A column's optional `finishRules` and `needsInputRules` send cards to different columns when
+their agent stops. See [board columns](../../../../docs/app-v1/data-architecture.md#board-columns).
+
+`tasks.move({ id, columnId, discardUnmerged? })` moves a card to a column and does what
+that column does when a card arrives: nothing, run the agent, finish the task, or stop
+the agent. It returns the task, and the state of the merge it started or null. A card
+with work to merge stays where it is. Finishing a task whose unmerged work would be
+deleted fails without `discardUnmerged: true`.
+
+`tasks.update` changes a task's status directly, and its card goes to the column for that
+status; the live dispatcher treats a manual change to Working as a queue request under
+concurrency limits. Defaults are
 captured at first queue entry. The optional `projectId` input moves an unstarted
 task to another live project, preserving its identity and timeline. Project and
 provider cannot change after a run has started, even after restart. Model and
@@ -159,7 +181,8 @@ choices.
 and detail otherwise. Run token/cost usage is separate.
 `usage.report({ range })` totals tokens and estimated cost by period, agent, model, and task
 from the Claude Code, Codex, and OpenCode session logs on this device, including
-sessions started outside Bottleneck. A null `cost` means the model has no known
+sessions started outside Bottleneck. `1y` is the past 365 days. Totals are
+saved by hour, so usage stays after an agent deletes its logs. A null `cost` means the model has no known
 price. `taskId` is the task whose run recorded the session. It is null for sessions
 without a run, and for tasks `tasks.list` leaves out: archived tasks and Bot chats.
 

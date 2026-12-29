@@ -117,6 +117,16 @@ summary:focus-visible {
   outline-offset: 2px;
 }
 
+/*
+ * The title bar drags the window, and macOS takes clicks there before the page does, even where
+ * something is drawn over it. Without this, the part of a tall dialog or menu that reaches the
+ * title bar can't be clicked.
+ */
+dialog,
+[popover] {
+  -webkit-app-region: no-drag;
+}
+
 input,
 textarea,
 select {

@@ -56,16 +56,11 @@ test("projects accept nullable branches but reject empty names and branches", ()
 });
 
 describe("tasks", () => {
-  test.each(taskStatuses)("status %s requires the matching reason shape", (status) => {
-    const needsInputReason = status === "needs_input" ? "question" : null;
-    expect(taskSchema.safeParse({ ...task, status, needsInputReason }).success).toBe(true);
-    expect(
-      taskSchema.safeParse({
-        ...task,
-        status,
-        needsInputReason: needsInputReason === null ? "question" : null,
-      }).success,
-    ).toBe(false);
+  test.each(taskStatuses)("status %s allows a reason only for needs_input", (status) => {
+    expect(taskSchema.safeParse({ ...task, status, needsInputReason: null }).success).toBe(true);
+    expect(taskSchema.safeParse({ ...task, status, needsInputReason: "question" }).success).toBe(
+      status === "needs_input",
+    );
   });
 
   test.each(taskNeedsInputReasons)("accepts needs_input reason %s", (needsInputReason) => {

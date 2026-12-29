@@ -40,6 +40,9 @@ The desktop app displays task references as short labels such as **Task 123455**
 Task Detail copies the full `bottleneck-task#<uuid>` reference. Paste it into a
 prompt or reply to link to the task, or pass it to `bottleneck tasks` to read it
 from the terminal.
+An [epic](docs/app-v1/epics.md) groups a project's tasks under a shared goal. Its page shows
+its notes, progress, and every task, and copies a `bottleneck-epic#<uuid>` reference that
+links the same way. Read one from the terminal with `bottleneck epics`.
 The bundled Notes mod is a pane for Markdown notes with a preview. In a task's workspace
 it opens that task's notes and saves them as you type. In a workspace tab, closing the
 pane discards the note.
@@ -47,6 +50,8 @@ The experimental journal is off by default. Turn it on in Settings → Experimen
 press ⌘J on any page to add a thought or to-do to a Markdown file that agents in General
 can review with you. Press ⌘J again to open and edit the journal, and Esc to close it.
 Press ⌘B (Ctrl+B on Windows/Linux) to open or close Bot beside the current view.
+In Settings → Notifications, set how many seconds toast messages stay on screen.
+Click a toast about one task to open that task.
 The scope below includes goals that are not implemented yet.
 
 ## Principles
@@ -63,9 +68,7 @@ The scope below includes goals that are not implemented yet.
 |---|---|
 | `app/` | Electron desktop app |
 | `cli/` | [Terminal board and agent hooks](cli/README.md), written in Go |
-| `chrome-extension/` | [Chrome page-review prototype](chrome-extension/README.md) |
 | `docs/` | Architecture and mod documentation |
-| `brand/` | [Logos and icons](brand/README.md) |
 
 Each part owns its tooling. The Electron app's JavaScript code, Zod contracts, and pnpm tooling live inside `app/`, with no root JavaScript workspace.
 
@@ -74,7 +77,7 @@ The CLI is a Go program that builds and tests alone. It uses the same local data
 ## Desktop app scope
 
 - Projects: a repo, plus optional extra directories
-- Tasks on a board, with a clear status lifecycle. Workspace shows several tasks and mods side by side in split panes, and offers a Task List pane ordered by most recently updated.
+- Tasks on a board, with a clear status lifecycle. Columns, Task Detail actions, and what happens when a card moves are yours to change, for every project at once. Workspace shows several tasks and mods side by side in split panes, and offers a Task List pane ordered by most recent activity.
 - A dispatcher that runs agents in parallel, with global and per-project limits
 - An agent adapter layer: Codex, Claude, Grok, Antigravity, and OpenCode are implemented; custom CLI templates follow
 - An optional git worktree for each task
@@ -105,7 +108,7 @@ The CLI is a Go program that builds and tests alone. It uses the same local data
 
 ### App internals
 
-- Task services and the execution store coordinate status changes and transactional events. Board moves use `tasks.update`; moving to Working requests queueing, and the dispatcher starts the run. Pipelines and automations are not implemented yet.
+- Task services and the execution store coordinate status changes and transactional events. Board moves use `tasks.move`, which does what the [column or button](docs/app-v1/data-architecture.md#board-columns) is set to do; the dispatcher starts each run. Pipelines and automations are not implemented yet.
 - Task/run status and recovery metadata persist in the database; in-memory maps hold live process handles. Cancellation holds a slot until process close, and crash recovery does not silently resume work.
 - The public domain API uses typed, validated IPC with sender checks. Narrow desktop capabilities and mod-frame messages have their own reviewed contracts. Main-process code is split into domain services.
 - The renderer currently uses small navigation/data hooks and API polling. Subscription schemas exist, but database change push, router libraries, and query-cache libraries are not implemented.
@@ -133,8 +136,8 @@ Mods are **frontend-only, personal customization**, closer to VS Code settings p
 - The [mod format and SDK](docs/app-v1/mods.md) and [mod authoring instructions](app/src/renderer/mods/AGENTS.md) describe the current boundary. Bundled mods are independent of the board.
 - Disabling or reloading a mod keeps persisted settings but unloads unsent in-memory input. Mod-source sync, version-management UI, and compatibility testing are deferred; existing manifest version checks remain.
 
-Other extension points—board columns, card fields, toolbar buttons, and
-filters—remain future work. Pipelines/automations need their own reviewed
+Other extension points—card fields, toolbar buttons, and filters—remain future
+work. Mods can't add board columns; you change those in Settings → Board. Pipelines/automations need their own reviewed
 entities and operations before mods can invoke them. The goal is a shared
 public domain API; desktop-only operations such as folder picking and mod
 installation are trusted-shell capabilities.

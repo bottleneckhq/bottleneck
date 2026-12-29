@@ -58,6 +58,7 @@ test("a focused page passes the shell's Cmd/Ctrl shortcuts on and keeps editing 
     ["n", "KeyN"],
     ["p", "KeyP"],
     ["t", "KeyT"],
+    ["u", "KeyU"],
     ["l", "KeyL"],
   ] as const)
     expect(key(name, code)).not.toBeNull();

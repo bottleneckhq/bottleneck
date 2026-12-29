@@ -24,13 +24,22 @@ Field names are camelCase. That is the JSON and TypeScript shape.
 
 Timestamps are epoch milliseconds so last-write-wins is a number compare, and so they match the time embedded in a UUIDv7.
 
+A task's `updatedAt` tracks its last activity: creation, archiving, or a status or needs-input change. Other edits only add 1 ms to it, and their timeline event holds the real time.
+
 `SCHEMA_VERSION` is stamped on sync payloads. Readers accept older and newer versions and keep fields they do not know. Syncable objects are loose for that reason: parsing keeps unknown keys.
 
 After release, do not rename or remove a field in place. Add fields, then bump `SCHEMA_VERSION`. Before release, reviewed breaking edits are allowed.
 
-Task status is `draft`, `queued`, `working`, `needs_input`, `pending_approval`, or `done`. `needs_input` carries a reason: `question`, `permission`, `auth`, or `budget`. A run status is `pending`, `running`, `needs_input`, or `exited`. `exited` carries an exit reason. Event `kind` is an open dotted string so new timeline entries are not a break.
+Task status is `draft`, `queued`, `working`, `needs_input`, `pending_approval`, or `done`. `needs_input` can carry a reason: `question`, `permission`, `auth`, or `budget`. The reason is null when a person moves the task there by hand. A run status is `pending`, `running`, `needs_input`, or `exited`. `exited` carries an exit reason. Event `kind` is an open dotted string so new timeline entries are not a break.
+
+Board columns are separate from status. `boardLayoutSchema` describes the columns and
+their rules, saved as an app setting. A task's optional `placement` is
+`{ columnId, status }`. It counts only while the task still has that status; otherwise the
+card is in the layout's `landing` column for its status. The standard columns have fixed
+IDs in `BOARD_COLUMN_IDS`.
 
 Task `projectId` is required; tasks outside a repository use the General project.
+An epic is a separate record with a title and notes. Its tasks name it in `epicId`.
 Draft null provider/model/effort preferences inherit settings at first queue
 entry. Once assigned, null model/effort means the CLI chooses. The first
 started run fixes provider and model for future attempts. Runs use

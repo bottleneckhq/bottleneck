@@ -1,6 +1,7 @@
 import { uuidV7Schema } from "#schema";
 import { z } from "zod";
 
+import { paneDataSchema } from "../../../contract/mod/index";
 import { isBrowsableUrl, maxBrowserUrlLength } from "../../../shared/browser";
 import { fileSelectionSchema } from "../../../shared/files";
 import { taskWorkspaceKey } from "../../../shared/task-settings";
@@ -45,8 +46,10 @@ const paneSchema = z.object({
   paneId: z.string().min(1),
   content: contentSchema.nullable(),
   openedFrom: z.exactOptional(z.string().min(1)),
+  /** JSON the pane's mod saved, or was opened with. */
+  paneData: z.exactOptional(paneDataSchema),
 });
-type Pane = z.infer<typeof paneSchema> & { paneData?: string };
+type Pane = z.infer<typeof paneSchema>;
 /** `ratio` is the first side's share of the split. Splits start even and omit it. */
 type Split = { split: SplitDirection; ratio?: number; first: Layout; second: Layout };
 export type Layout = Pane | Split;
@@ -86,9 +89,6 @@ export function readLayout(value: unknown): Layout | null {
   return new Set(panes.map(({ paneId }) => paneId)).size === panes.length ? parsed.data : null;
 }
 
-/** Inter-pane payloads stay with the live pane and are stripped from saved layouts. */
-export const layoutForStorage = (layout: Layout) => layoutSchema.parse(layout);
-
 function editPane(
   layout: Layout,
   paneId: string,
@@ -123,6 +123,13 @@ export function setPaneContent(
   content: PaneContent | null,
 ): Layout {
   return editPane(layout, paneId, (pane) => ({ paneId: pane.paneId, content }))!;
+}
+
+/** Replace the data a pane's mod keeps. Choosing other content for the pane discards it. */
+export function setPaneData(layout: Layout, paneId: string, paneData: string): Layout {
+  return editPane(layout, paneId, (pane) =>
+    pane.paneData === paneData ? pane : { ...pane, paneData },
+  )!;
 }
 
 /** Add a task's details to a layout without them: in its first blank pane, else on the left. */
@@ -260,8 +267,7 @@ export function openAdjacentMod(
   const launch = { openedFrom: sourceId, paneData: data };
   if (!existing)
     return splitPane(layout, sourceId, "row", newId, { kind: "mod", id: modId }, launch);
-  if (existing.paneData === data) return layout;
-  return editPane(layout, existing.paneId, (pane) => ({ ...pane, paneData: data }))!;
+  return setPaneData(layout, existing.paneId, data);
 }
 
 /** Each split's bounds, to place the border between its sides. */

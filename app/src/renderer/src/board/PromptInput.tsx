@@ -199,6 +199,7 @@ export function PromptInput({
     requestAnimationFrame(() => {
       inputRef.current?.focus();
       inputRef.current?.setSelectionRange(caret, caret);
+      if (option.kind === "command") option.command.open?.();
     });
   }
 

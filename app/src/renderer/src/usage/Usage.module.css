@@ -48,6 +48,15 @@
   gap: 14px;
 }
 
+.glanceLimits .heading {
+  color: var(--text);
+}
+
+.glanceDetails {
+  padding: 3px 8px;
+  font-size: 11px;
+}
+
 .glanceAgent {
   display: grid;
   gap: 5px;
@@ -249,7 +258,7 @@
   text-align: right;
 }
 
-/* Timeline */
+/* Limits */
 .lanes {
   border-bottom: 1px solid var(--border);
 }
@@ -473,21 +482,294 @@
   left: auto;
 }
 
-.periodButton:hover .tooltip,
-.periodButton:focus-visible .tooltip {
+:is(.periodButton, .column, .calendarDay):is(:hover, :focus-visible) .tooltip {
   display: grid;
 }
 
-.dayDetail {
+/* The models behind a limit, under its agent's name. */
+.usedBy {
   display: grid;
-  grid-template-columns: 208px minmax(0, 1fr);
+  gap: 2px;
+  margin-top: 5px;
+  color: var(--text-dim);
+  font-size: 11px;
 }
 
-.dayDetail > :first-child {
+.usedBy ul {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.usedBy li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.link {
+  justify-self: start;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--text-dim);
+  font-size: 11px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.link:hover:not(:disabled) {
+  background: none;
+  color: var(--text);
+}
+
+/* Value */
+.headline {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+}
+
+.headline > div {
+  display: grid;
+  gap: 2px;
+}
+
+.headline strong {
+  font-size: 32px;
+  line-height: 1.15;
+}
+
+.headline dl {
+  display: flex;
+  gap: 32px;
+  margin: 0;
+}
+
+.headline dt {
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+.headline dd {
+  margin: 0;
+}
+
+.columnChart {
+  padding: 8px 0 0 44px;
+}
+
+.columnPlot {
+  position: relative;
+  height: 150px;
+}
+
+.columnPlot > [role="group"] {
+  position: absolute;
+  inset: 0;
+  display: flex;
+}
+
+.column {
+  position: relative;
+  flex: 1 1 0;
+  align-items: flex-end;
+  min-width: 0;
+  padding: 0 1px;
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+
+.column:hover:not(:disabled),
+.column[aria-pressed="true"] {
+  background: var(--accent-soft);
+}
+
+.column > i {
+  width: 100%;
+  max-width: 24px;
+  background: var(--accent);
+  border-radius: min(var(--radius), 4px) min(var(--radius), 4px) 0 0;
+}
+
+.columnPlot:has([aria-pressed="true"]) .column[aria-pressed="false"] > i {
+  opacity: 0.4;
+}
+
+.columnAxis {
+  display: flex;
+  height: 20px;
+  color: var(--text-dim);
+  font-size: 10px;
+}
+
+.columnAxis > span {
+  position: relative;
+  flex: 1 1 0;
+}
+
+.columnAxis > span > span {
+  position: absolute;
+  top: 5px;
+  left: 50%;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+/* Keeps the newest label inside the chart. */
+.columnAxis > span:last-child > span {
+  right: 0;
+  left: auto;
+  transform: none;
+}
+
+.calendar {
+  display: grid;
+  gap: 8px;
+  padding-top: 8px;
+}
+
+.calendarGrid {
+  display: grid;
+  gap: 3px;
+  color: var(--text-dim);
+  font-size: 10px;
+}
+
+.calendarMonth,
+.calendarWeekday {
+  line-height: 1;
+  white-space: nowrap;
+}
+
+/* Runs past its week without widening it. */
+.calendarMonth {
+  grid-row: 1;
+  width: 0;
+  padding-bottom: 3px;
+}
+
+.calendarWeekday {
+  grid-column: 1;
+  align-self: center;
+  padding-right: 6px;
+}
+
+.calendarDay {
+  position: relative;
+  min-width: 0;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+}
+
+.calendarDay,
+.calendarDay:hover:not(:disabled),
+.calendarKey i {
+  background: var(--shade);
+  border-radius: min(var(--radius), 3px);
+}
+
+.calendar [data-level] {
+  --shade: color-mix(in srgb, var(--text) 8%, var(--overlay));
+}
+
+.calendar [data-level="1"] {
+  --shade: color-mix(in srgb, var(--accent) 28%, var(--overlay));
+}
+
+.calendar [data-level="2"] {
+  --shade: color-mix(in srgb, var(--accent) 50%, var(--overlay));
+}
+
+.calendar [data-level="3"] {
+  --shade: color-mix(in srgb, var(--accent) 74%, var(--overlay));
+}
+
+.calendar [data-level="4"] {
+  --shade: var(--accent);
+}
+
+.calendarDay:hover:not(:disabled) {
+  box-shadow: 0 0 0 1px var(--text-dim);
+}
+
+.calendarDay[aria-pressed="true"] {
+  box-shadow: 0 0 0 2px var(--text);
+}
+
+.calendarKey {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+  color: var(--text-dim);
+  font-size: 10px;
+}
+
+.calendarKey i {
+  width: 11px;
+  height: 11px;
+}
+
+.calendarKey i:first-of-type {
+  margin-left: 4px;
+}
+
+.calendarKey i:last-of-type {
+  margin-right: 4px;
+}
+
+.costDetail {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  gap: 12px 40px;
+}
+
+.costDetail > p {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: baseline;
+  gap: 12px;
+  min-height: 18px;
+}
+
+.costDetail > div {
   display: grid;
   align-content: start;
-  justify-items: start;
-  gap: 4px;
+  gap: 8px;
+}
+
+.costParts {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.costParts li {
+  display: grid;
+  grid-template-columns: 13ch minmax(0, 1fr) 10ch;
+  align-items: center;
+  gap: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.costParts li > :last-child {
+  text-align: right;
+}
+
+.costParts i {
+  display: block;
+  height: 8px;
+  background: var(--text-dim);
+  border-radius: 0 min(var(--radius), 4px) min(var(--radius), 4px) 0;
 }
 
 /* Work */
@@ -593,6 +875,26 @@
   padding-block: 0 4px;
   color: var(--text-dim);
   font-size: 10px;
+}
+
+.taskHead button {
+  justify-content: flex-start;
+  gap: 4px;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: inherit;
+  font-size: inherit;
+}
+
+.taskHead button:nth-last-child(-n + 2) {
+  justify-content: flex-end;
+}
+
+.taskHead button:hover:not(:disabled),
+.taskHead button[aria-pressed="true"] {
+  background: none;
+  color: var(--text);
 }
 
 .taskBar {

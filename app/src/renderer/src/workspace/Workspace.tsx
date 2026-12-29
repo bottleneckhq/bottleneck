@@ -10,12 +10,13 @@ import {
 } from "react";
 
 import type { FileSelection } from "../../../shared/files";
-import type { ModTheme } from "../../../contract/mod/index";
+import { paneDataSchema, type ModTheme } from "../../../contract/mod/index";
 import { codeDiffMod } from "../../mods/code-diff/manifest";
 import { api } from "../api";
 import { BrowserPane } from "../browser/BrowserPane";
 import { SearchDialog } from "../board/SearchDialog";
 import { TaskDetail, type TaskDetailCloseReason } from "../board/TaskDetail";
+import type { TaskFilePreview } from "../board/links";
 import { adjacentPage, dialogOpen } from "../board/shortcuts";
 import { errorMessage } from "../board/task-display";
 import type { BoardState } from "../board/use-board";
@@ -28,7 +29,6 @@ import {
   browserContent,
   closePane,
   dragRatio,
-  layoutForStorage,
   modTaskId,
   movePane,
   openAdjacentMod,
@@ -38,6 +38,7 @@ import {
   resizeSplit,
   rightPane,
   setPaneContent,
+  setPaneData,
   showTask,
   splitPane,
   type Layout,
@@ -87,6 +88,7 @@ export function Workspace({
   theme,
   onOpenTask,
   onOpenProject,
+  onOpenEpic,
   shown = active,
   initialTaskId,
   onCloseWorkspace,
@@ -104,7 +106,8 @@ export function Workspace({
   mods: ModsState;
   theme: ModTheme;
   onOpenTask: (id: string) => void;
-  onOpenProject: (id: string, epicId?: string) => void;
+  onOpenProject: (id: string) => void;
+  onOpenEpic: (id: string) => void;
   initialTaskId?: string;
   onCloseWorkspace: () => void;
   onTerminalPaneChange?: (taskId: string, open: boolean) => void;
@@ -205,8 +208,7 @@ export function Workspace({
     return () => window.removeEventListener("focus", leaveFrame);
   }, []);
 
-  function save(next: Layout) {
-    const value = layoutForStorage(next);
+  function save(value: Layout) {
     const write = pendingSave.current.then(async () => {
       await api.call("settings.update", { ...setting, value });
     });
@@ -220,6 +222,7 @@ export function Workspace({
         if (pendingSave.current === settled) setSaveError(errorMessage(reason));
       },
     );
+    return write;
   }
 
   function showLayout(edit: (current: Layout) => Layout) {
@@ -273,13 +276,21 @@ export function Workspace({
     else split(paneId, "row", { kind: "mod", id: codeDiffModId, taskId });
   }
 
-  function openFiles(paneId: string, taskId: string, href: string) {
+  function openFilePreview(paneId: string, taskId: string, preview: TaskFilePreview) {
     const current = currentLayout.current;
     if (!current) return;
     const currentPanes = positionPanes(current);
     const source = currentPanes.find((pane) => pane.paneId === paneId)?.content;
     if (source?.kind !== "task" || source.id !== taskId) return;
-    const selection = { kind: "link", href } as const;
+    if (preview.kind === "browser") {
+      const existing = currentPanes.find(
+        ({ content }) => content?.kind === "browser" && content.url === preview.url,
+      );
+      if (existing) focus(existing.paneId);
+      else split(paneId, "row", browserContent(preview.url));
+      return;
+    }
+    const { selection } = preview;
     const next = { kind: "files", taskId, selection } as const;
     const existing = currentPanes.find(
       ({ content }) => content?.kind === "files" && (content.taskId ?? initialTaskId) === taskId,
@@ -298,6 +309,14 @@ export function Workspace({
       throw new Error("Enable the destination mod in Settings → Mods first.");
     const newId = window.crypto.randomUUID();
     changeLayout((current) => openAdjacentMod(current, paneId, modId, data, newId));
+  }
+
+  async function savePaneData(paneId: string, data: string) {
+    const parsed = paneDataSchema.safeParse(data);
+    if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? "Invalid pane data.");
+    showLayout((current) => setPaneData(current, paneId, parsed.data));
+    // Save even when nothing changed, so a retry after a failed write reaches the database.
+    if (currentLayout.current) await save(currentLayout.current);
   }
 
   function close(paneId: string) {
@@ -421,7 +440,7 @@ export function Workspace({
           const Host = page?.bundled && page.manifest.id === codeDiffModId ? CodeDiffHost : ModHost;
           const task =
             content?.kind === "task"
-              ? board.tasks.find((item) => item.id === content.id && !item.epic)
+              ? board.tasks.find((item) => item.id === content.id)
               : undefined;
           const assignedTask = content?.kind === "task" && content.id === initialTaskId;
           return (
@@ -483,6 +502,7 @@ export function Workspace({
                     onOpenTask={onOpenTask}
                     paneData={paneData}
                     onOpenPane={(modId, data) => openModPane(paneId, modId, data)}
+                    onSavePane={(data) => savePaneData(paneId, data)}
                     onFocus={() => {
                       lastPane.current = paneId;
                       setFramePane(paneId);
@@ -528,8 +548,9 @@ export function Workspace({
                         return setPaneContent(current, paneId, null);
                       });
                     }}
-                    onOpenProject={() => onOpenProject(task.projectId, task.epicId)}
-                    onOpenFile={(href) => openFiles(paneId, task.id, href)}
+                    onOpenProject={() => onOpenProject(task.projectId)}
+                    onOpenEpic={onOpenEpic}
+                    onOpenFile={(preview) => openFilePreview(paneId, task.id, preview)}
                     onOpenDiff={canOpenDiff ? () => openDiff(paneId, task.id) : undefined}
                     dirtyPanes={dirtyPanes.current}
                     paneId={paneId}
@@ -611,7 +632,7 @@ export function Workspace({
       </div>
       {active && pickingTask && (
         <SearchDialog
-          tasks={board.tasks.filter((task) => !task.epic)}
+          tasks={board.tasks}
           projects={board.projects}
           showProjects
           agent={board.searchAgent}
@@ -687,6 +708,7 @@ function WorkspaceTask({
   onClose,
   confirmArchiveWorkspace,
   onOpenProject,
+  onOpenEpic,
   onOpenDiff,
   onOpenFile,
   dirtyPanes,
@@ -699,8 +721,9 @@ function WorkspaceTask({
   onClose: (reason: TaskDetailCloseReason) => void;
   confirmArchiveWorkspace?: (() => boolean) | undefined;
   onOpenProject: () => void;
+  onOpenEpic: (id: string) => void;
   onOpenDiff?: (() => void) | undefined;
-  onOpenFile: (href: string) => void;
+  onOpenFile: (preview: TaskFilePreview) => void;
   dirtyPanes: Set<string>;
   paneId: string;
 }) {
@@ -723,6 +746,7 @@ function WorkspaceTask({
       onClose={onClose}
       confirmArchiveWorkspace={confirmArchiveWorkspace}
       onOpenProject={onOpenProject}
+      onOpenEpic={onOpenEpic}
       onOpenDiff={onOpenDiff}
       onOpenFile={onOpenFile}
       onDirtyChange={onDirtyChange}

@@ -32,8 +32,8 @@ and also shows while it has keyboard focus, its menu is open, or it is being
 dragged. Its tooltip names the content.
 
 **Task List** is a built-in pane with a scrollable column of task cards from
-all projects and statuses. It updates with the board and orders cards by task
-`updatedAt`, newest first. A card opens the shell's task detail and leaves the
+all projects and statuses. It updates with the board and orders cards by most
+recent activity (`updatedAt`). A card opens the shell's task detail and leaves the
 list in its pane when you return.
 
 Drag the top-center handle onto another pane to move it. The
@@ -64,17 +64,19 @@ terminals and asks before discarding unsaved edits. Open tabs return on the next
 launch with their split layout, sizes, and selections. A missing task or disabled mod leaves a selectable
 pane available for a new selection.
 
-In a task workspace opened from the board, Cmd/Ctrl+S and **Save draft** save the
-task and return to the board. **Done** and Cmd/Ctrl+Shift+Enter return to the board
+In a task workspace, Cmd/Ctrl+S and **Save draft** save the
+task and return to the board. **Done**, or Cmd/Ctrl+Shift+Enter when it is the main button, returns to the board
 once the task is marked done, including when its worktree finishes with nothing
 to merge. Deleting the assigned task also returns to the board. With that pane
 focused, Cmd/Ctrl+W and the pane menu's **Close workspace** action leave the
 workspace. That pane always shows the assigned task. Other panes can still be
 cleared, replaced, or closed independently. Bottleneck checks for unsaved edits
-before closing the workspace or deleting its assigned task.
+before closing the workspace or deleting its assigned task. Draft task edits
+save themselves, so they don't prompt.
 
 Each task workspace saves its own split layout, sizes, and selections. Opening the
-task from the board restores them after leaving the workspace and across launches.
+task from the board or global task search restores them after leaving the workspace
+and across launches.
 If an older layout has no assigned task pane, the task opens in the first blank
 pane or in a new pane on the left.
 
@@ -98,10 +100,12 @@ disabled in Settings → Mods, which removes it from the pane picker.
 Code Diff ships enabled and can be disabled in Settings → Mods. Clicking the
 added and deleted line counts in Task Detail opens a Code Diff pane immediately
 to its right. In Workspace, repeated clicks focus an already adjacent diff for
-that task. In a task workspace opened from the board, Code Diff always shows that
+that task. In a task workspace, Code Diff always shows that
 task, including when chosen from a pane's menu or restored later. In a
 workspace tab there is no task, so it asks for a project and shows the
-uncommitted changes in that project's folder.
+uncommitted changes in that project's folder. The pane keeps its project and
+comparison when its workspace or the app reopens, as does one showing commits
+opened from Git Visualizer.
 
 Files start expanded and can be collapsed individually. The **Collapse all**
 icon to the right of **Refresh** switches to **Expand all** once every file is
@@ -198,10 +202,14 @@ bundled mod.
 Enable **Git Visualizer** in Settings → Mods, then open it from the Workspace
 pane picker. History loads when you choose a project or when the pane preselects
 one. A task workspace preselects its task's project when available. If there is
-only one project in the picker, the pane selects it automatically.
-History comes from the project's Git folder
-and includes local branches, remote-tracking branches, and tags already
-present on this device.
+only one project in the picker, the pane selects it automatically. After you choose
+a project or history view, the pane reopens with that choice.
+Use the history view menu to switch between **Current branch**, **Local branches**,
+and **All branches**. Current branch follows the project's checked-out `HEAD`,
+including when it points directly to a commit. Local branches shows commits reachable
+from any local branch. All branches is the default and also includes remote-tracking
+branches, tags, and other refs already present on this device. Changing the view
+loads its newest page and clears the commit selection.
 
 Each commit gets a row with its parents drawn in the graph. The row includes
 the commit subject, author, date, abbreviated hash, and any ref labels.
@@ -219,19 +227,20 @@ lines can't be expanded. Refreshing or loading older commits keeps the selection
 **Load older commits** extends the graph and **Refresh** rereads the latest
 history. The graph and controls follow the active Bottleneck theme.
 
-The mod uses the existing terminal permission to run a read-only `git log --all`
-in a short-lived project shell on macOS and Linux. Leaving the pane cancels the
-read and releases its session. If the initial load was interrupted, it restarts
-when the pane is shown again. Use **Refresh** to reread history already loaded.
+The mod uses the existing terminal permission to run a read-only `git log`
+in a short-lived project shell on macOS and Linux. Hiding the pane cancels the
+read and releases its session. Returning to the pane automatically reloads the
+latest page of history for the selected project and view, just like **Refresh**.
 
 ## Files
 
 Choose **Files** in a pane menu to browse the task's current worktree or project
 folder. In a workspace tab, choose a project. Selecting a file opens its source.
-Markdown opens in Preview, with **Source** available from the toolbar. Clicking a
-text file link in task activity or the Bottleneck agent conversation opens Files
-beside it. If Files is already open, it switches to that file after confirming
-any unsaved edits.
+Markdown opens in Preview, with **Source** available from the toolbar. Text file
+links in task activity or the Bottleneck agent conversation open a preview beside
+the conversation. HTML opens in [Browser](browser.md) and other text opens in Files.
+If Files is already open, it switches to the linked file after confirming any
+unsaved edits.
 
 **Edit** enables the source editor. **Save** or Cmd/Ctrl+S writes the file. Files
 outside the checkout open read-only from links. The folder tree stays within the
@@ -399,7 +408,7 @@ Available SDK methods:
 | `openTask(taskId)`             | Open core task detail from the active mod page                      |
 | `openPane(modId, data?)`       | Open or update an adjacent Workspace mod pane with JSON data       |
 | `onPaneData(listener)`         | Report the current pane data and later changes                     |
-| `savePaneData(data)`           | Save an edit to data the shell keeps for the pane; only the journal |
+| `savePaneData(data)`           | Replace the pane's data, saved with its workspace                   |
 | `getTaskId()`                  | Task the frame was opened for, else its task workspace's, or `null` |
 | `terminal`                     | Open and control this frame's local shell sessions                  |
 | `isVisible()`                  | Current page visibility                                             |
@@ -419,8 +428,13 @@ An active Workspace pane can call `openPane` to open an enabled mod by manifest
 ID. The shell opens it immediately to the right, or updates one already opened
 there by the same pane. Both bundled and personal mods can use it. The
 destination receives JSON from the shell through `onPaneData`. The shell keeps
-the pane layout when saving the workspace and keeps the data in memory for the
-live pane. The destination interprets the data using its own permissions.
+the data with the pane when saving the workspace, so the pane reopens with it.
+The destination interprets the data using its own permissions.
+
+A mod in any Workspace pane can also call `savePaneData` to replace its own data,
+such as the project it shows. The shell saves it in the pane's layout and reports
+it through `onPaneData` when the workspace or app reopens. Each pane has its own
+data. Closing the pane or choosing other content for it discards the data.
 
 ### Terminal access
 
@@ -610,7 +624,7 @@ posts them to the shell:
 
 - Cmd+Shift+`[` and `]` for the previous and next navbar page, and Cmd+1–9 to jump to
   a page (9 is the last).
-- Cmd+N, P, K, T, `,`, and J (ignored unless the experimental journal is on).
+- Cmd+N, P, K, T, U, `,`, and J (ignored unless the experimental journal is on).
 - In a Workspace pane, Cmd+`[` and `]` to move between panes, and Cmd+D and
   Cmd+Shift+D to split. The shell's `context` message tells the SDK when the frame is
   `embedded` there.

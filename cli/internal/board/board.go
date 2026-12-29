@@ -448,9 +448,6 @@ func (m *model) key(key string) tea.Cmd {
 
 // enter edits a task that hasn't started, and otherwise opens its agent.
 func (m *model) enter(t *store.Task) tea.Cmd {
-	if !m.check(t.RequireMutable()) {
-		return nil
-	}
 	if m.editable(t) {
 		return m.openForm(t)
 	}

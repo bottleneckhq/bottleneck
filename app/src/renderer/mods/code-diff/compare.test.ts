@@ -4,6 +4,7 @@ import {
   availableKinds,
   keepComparison,
   pinnedCommits,
+  savedChoice,
   startComparison,
   type DiffOptions,
 } from "./compare";
@@ -63,4 +64,21 @@ test("reads one or several commits from pane data and ignores anything else", ()
     expect(pinnedCommits(data)).toBeNull();
   expect(pinnedCommits({ kind: "commits", projectId, commits: ["a", 1] })).toBeNull();
   expect(pinnedCommits({ kind: "commit", commit: "a" })).toBeNull();
+});
+
+test("reads the project and comparison saved with the pane", () => {
+  const saved = { kind: "project", projectId: "project" };
+  for (const compare of [
+    { kind: "staged" },
+    { kind: "changes" },
+    { kind: "changes", branch: "main" },
+    { kind: "commit", commit: "a" },
+  ])
+    expect(savedChoice({ ...saved, compare })).toEqual({ projectId: "project", compare });
+  for (const compare of [null, { kind: "commit" }, { kind: "other" }])
+    expect(savedChoice({ ...saved, compare })).toEqual({ projectId: "project", compare: null });
+  expect(savedChoice(saved)).toEqual({ projectId: "project", compare: null });
+  expect(savedChoice({ kind: "commit", projectId: "project", commit: "a" })).toBeNull();
+  expect(savedChoice(null)).toBeNull();
+  expect(pinnedCommits(saved)).toBeNull();
 });

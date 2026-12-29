@@ -19,6 +19,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { bundledMods } from "../../contract/mod/builtin.js";
 import type { ModManifest } from "../../contract/mod/index.js";
 import { copyableMod, maxModAssetBytes, parseModPackage } from "../../contract/mod/package.js";
+import { standardLayout } from "../../shared/board-layout.js";
 import { openDatabase, type Database } from "../db/connection.js";
 import { migrate } from "../db/migrate.js";
 import { migrations } from "../db/migrations/index.js";
@@ -236,6 +237,20 @@ test("allowed mod calls use the validated public API; undeclared calls and versi
     ok: false,
     error: { code: "forbidden" },
   });
+});
+
+test("mods cannot change the board's columns, even when they declare it", async () => {
+  await install("personal", { ...personal, operations: ["board.get", "board.save"] });
+  const save = vi.fn();
+  handlers = { ...handlers, "board.save": save };
+  const mods = registry();
+  await mods.list();
+  const input = { layout: standardLayout, moves: [] };
+  await expect(mods.invoke(personal.id, request("board.save", input))).resolves.toMatchObject({
+    ok: false,
+    error: { code: "forbidden" },
+  });
+  expect(save).not.toHaveBeenCalled();
 });
 
 test("mod storage cannot read or overwrite core settings or another mod's keys", async () => {

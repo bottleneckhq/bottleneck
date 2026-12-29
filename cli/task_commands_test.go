@@ -84,6 +84,63 @@ func TestTaskCommandsAcceptCopiedReferences(t *testing.T) {
 	}
 }
 
+func TestEpicsShowsEveryTask(t *testing.T) {
+	s, p := taskStore(t)
+	id := store.NewID()
+	db, err := sql.Open("sqlite", filepath.Join(os.Getenv("BOTTLENECK_USER_DATA"), "bottleneck.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`INSERT INTO epics (id, project_id, title, body, created_at, updated_at, device_id)
+		VALUES (?, ?, 'Launch', 'Ship it.', 1, 1, 'device')`, id, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	reference := "bottleneck-epic#" + id
+	show := func(argument string) string {
+		t.Helper()
+		var out bytes.Buffer
+		if err := epics([]string{argument}, &out); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
+	if got := show(id); !strings.Contains(got, "No tasks yet.") {
+		t.Errorf("empty epic: %s", got)
+	}
+
+	var ids []string
+	for _, title := range []string{"Finished work", "Open work"} {
+		task, err := s.CreateTask(p.ID, title, "Prompt", "", "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`UPDATE tasks SET extra = json_object('epicId', ?) WHERE id = ?`, id, task.ID); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, task.ID)
+		if title == "Finished work" {
+			if err := s.SetStatus(task, store.Done, ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	got := show(strings.ToUpper(reference))
+	for _, want := range []string{"Launch\n", id, "test-project", "1 of 2 done", "Ship it.",
+		"- Finished work\n  Done · id " + ids[0], "- Open work\n  To do · id " + ids[1]} {
+		if !strings.Contains(got, want) {
+			t.Errorf("epic lacks %q: %s", want, got)
+		}
+	}
+
+	requireActionError(t, epics([]string{ids[0]}, io.Discard), "no epic has the ID")
+	requireActionError(t, epics([]string{"bottleneck-task#" + ids[0]}, io.Discard), "bottleneck tasks")
+	requireActionError(t, epics(nil, io.Discard), "one epic ID")
+	requireActionError(t, tasks([]string{reference}), "bottleneck epics")
+	_, err = taskCLI(t, "start", reference)
+	requireActionError(t, err, "bottleneck epics")
+}
+
 func TestAddWithAgentSettings(t *testing.T) {
 	s, p := taskStore(t)
 	fakeCodexCatalog(t)

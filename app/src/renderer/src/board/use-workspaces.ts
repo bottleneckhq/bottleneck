@@ -11,6 +11,10 @@ export interface CardWorkspace {
   label: string | null;
   /** Null hides the branch icon. */
   merged: boolean | null;
+  /** Finishing the task merges saved changes first. */
+  unmerged?: boolean;
+  /** A merge is running, so the task can't be finished yet. */
+  merging?: boolean;
 }
 
 interface Cached {
@@ -32,6 +36,7 @@ const labelledStatuses: ReadonlySet<Task["status"]> = new Set([
 export function useWorkspaceCards(tasks: readonly Task[], showMergeStatus: boolean) {
   const [cache, setCache] = useState<ReadonlyMap<string, Cached>>(() => new Map());
   const [merging, setMerging] = useState<ReadonlySet<string>>(() => new Set());
+  const mergeOutcomes = useRef(new Map<string, (state: WorkspaceState) => void>());
   const inFlight = useRef(new Set<string>());
   const mounted = useRef(false);
   useEffect(() => {
@@ -45,9 +50,11 @@ export function useWorkspaceCards(tasks: readonly Task[], showMergeStatus: boole
   useEffect(() => {
     const now = Date.now();
     const due = tasks.filter((task) => {
-      const watched = merging.has(task.id) && task.status === "pending_approval";
+      const followingMerge = mergeOutcomes.current.has(task.id);
+      const watched =
+        followingMerge || (merging.has(task.id) && task.status === "pending_approval");
       const showIndicator = showMergeStatus && task.projectId !== GENERAL_PROJECT_ID;
-      if (!labelledStatuses.has(task.status) && !showIndicator) return false;
+      if (!followingMerge && !labelledStatuses.has(task.status) && !showIndicator) return false;
       if (inFlight.current.has(task.id)) return false;
       const cached = cache.get(task.id);
       if (!cached || cached.updatedAt !== task.updatedAt) return true;
@@ -85,6 +92,21 @@ export function useWorkspaceCards(tasks: readonly Task[], showMergeStatus: boole
     }
   }, [cache, merging, showMergeStatus, tasks]);
 
+  useEffect(() => {
+    for (const [id, settled] of mergeOutcomes.current) {
+      const task = tasks.find((item) => item.id === id);
+      if (!task) {
+        mergeOutcomes.current.delete(id);
+        continue;
+      }
+      const cached = cache.get(id);
+      if (!cached?.state || cached.updatedAt !== task.updatedAt || isMerging(cached.state))
+        continue;
+      mergeOutcomes.current.delete(id);
+      settled(cached.state);
+    }
+  }, [cache, tasks]);
+
   const cardWorkspaces = useMemo(() => {
     const cards = new Map<string, CardWorkspace>();
     for (const task of tasks) {
@@ -96,15 +118,27 @@ export function useWorkspaceCards(tasks: readonly Task[], showMergeStatus: boole
           : null;
       const merged =
         showMergeStatus && cached.state.worktree ? cached.state.phase === "merged" : null;
-      if (label || merged !== null) cards.set(task.id, { label, merged });
+      if (label || merged !== null) {
+        const { unmerged } = cached.state;
+        cards.set(task.id, { label, merged, unmerged, merging: isMerging(cached.state) });
+      }
     }
     return cards;
   }, [cache, merging, showMergeStatus, tasks]);
   /** Follows a merge started from anywhere in the shell, so its card shows progress. */
-  const watch = useCallback((id: string, state: WorkspaceState, updatedAt: number) => {
-    setMerging((current) => new Set(current).add(id));
-    setCache((current) => new Map(current).set(id, { updatedAt, checkedAt: Date.now(), state }));
-  }, []);
+  const watch = useCallback(
+    (
+      id: string,
+      state: WorkspaceState,
+      updatedAt: number,
+      settled?: (state: WorkspaceState) => void,
+    ) => {
+      if (settled) mergeOutcomes.current.set(id, settled);
+      setMerging((current) => new Set(current).add(id));
+      setCache((current) => new Map(current).set(id, { updatedAt, checkedAt: Date.now(), state }));
+    },
+    [],
+  );
   return { cardWorkspaces, watch };
 }
 

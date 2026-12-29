@@ -34,6 +34,15 @@ test("reads NUL-terminated Git commits after shell output and preserves names an
 });
 
 test("requests a lookahead commit and overlaps the previous page on older reads", () => {
-  expect(historyCommand(0)).toContain("--max-count=101 --skip=0");
-  expect(historyCommand(100)).toContain("--max-count=102 --skip=99");
+  expect(historyCommand(0, "all")).toContain("--max-count=101 --skip=0");
+  expect(historyCommand(100, "current")).toContain("--max-count=102 --skip=99");
+});
+
+test.each([
+  ["current", "log --topo-order"],
+  ["local", "log --branches --topo-order"],
+  ["all", "log --all --topo-order"],
+] as const)("uses the %s revision scope for every history page", (view, gitArgs) => {
+  expect(historyCommand(0, view)).toContain(gitArgs);
+  expect(historyCommand(100, view)).toContain(gitArgs);
 });

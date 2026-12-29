@@ -37,8 +37,7 @@ type Project struct {
 }
 
 type Task struct {
-	Epic                                                bool
-	EpicID                                              string
+	EpicID                                              string // Empty when the task isn't in an epic.
 	ID, ProjectID, Project, Title, Body, Status, Reason string
 	// Model and Effort belong to Provider. They're empty to use the agent's own default.
 	Provider, Model, Effort string
@@ -48,11 +47,9 @@ type Task struct {
 	Run Run
 }
 
-func (t Task) RequireMutable() error {
-	if t.Epic {
-		return errors.New("open this epic in the Bottleneck desktop app")
-	}
-	return nil
+// Epic is a titled collection of tasks in one project. The desktop app edits them.
+type Epic struct {
+	ID, Project, Title, Body string
 }
 
 type Run struct {
@@ -163,7 +160,7 @@ const taskQuery = `SELECT t.id, t.project_id, p.name, t.title, t.body, t.status,
 		AND COALESCE(s.project_id, '') = t.project_id AND s.key = 'tasks.' || t.id || '.permissionMode'
 		AND s.deleted_at IS NULL AND json_extract(s.value, '$.provider') = t.provider
 		AND json_type(s.value, '$.mode') = 'text'), ''),
-	t.created_at, t.updated_at, json_type(t.extra, '$.epic') IS 'object', COALESCE(json_extract(t.extra, '$.epicId'), ''), ` + runColumns + `
+	t.created_at, t.updated_at, COALESCE(json_extract(t.extra, '$.epicId'), ''), ` + runColumns + `
 	FROM tasks t JOIN projects p ON p.id = t.project_id
 	LEFT JOIN runs r ON r.id = (SELECT id FROM runs WHERE task_id = t.id AND deleted_at IS NULL ORDER BY created_at DESC, id DESC LIMIT 1)
 	WHERE t.deleted_at IS NULL`
@@ -171,7 +168,7 @@ const taskQuery = `SELECT t.id, t.project_id, p.name, t.title, t.body, t.status,
 func scanTask(row interface{ Scan(...any) error }) (Task, error) {
 	var t Task
 	err := row.Scan(&t.ID, &t.ProjectID, &t.Project, &t.Title, &t.Body, &t.Status, &t.Reason, &t.Provider, &t.Model, &t.Effort,
-		&t.PermissionMode, &t.CreatedAt, &t.UpdatedAt, &t.Epic, &t.EpicID,
+		&t.PermissionMode, &t.CreatedAt, &t.UpdatedAt, &t.EpicID,
 		&t.Run.ID, &t.Run.Provider, &t.Run.SessionID, &t.Run.Status, &t.Run.External, &t.Run.UpdatedAt)
 	t.Run.TaskID = t.ID
 	return t, err
@@ -180,8 +177,13 @@ func scanTask(row interface{ Scan(...any) error }) (Task, error) {
 // Tasks lists every open task, plus the most recently finished ones. It leaves out the desktop
 // app's agent conversation, which is saved as a marked task.
 func (c *Conn) Tasks(finished int) ([]Task, error) {
-	rows, err := c.q.Query(taskQuery+` AND json_type(t.extra, '$.conversation') IS NULL AND (t.status != 'done' OR t.id IN (SELECT id FROM tasks
-		WHERE status = 'done' AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT ?)) ORDER BY t.updated_at DESC, t.created_at DESC, t.id DESC`, finished)
+	return c.tasks(` AND json_type(t.extra, '$.conversation') IS NULL AND (t.status != 'done' OR t.id IN (SELECT id FROM tasks
+		WHERE status = 'done' AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT ?))`, finished)
+}
+
+// tasks lists the tasks matching a filter, the most recently active first.
+func (c *Conn) tasks(filter string, args ...any) ([]Task, error) {
+	rows, err := c.q.Query(taskQuery+filter+" ORDER BY t.updated_at DESC, t.created_at DESC, t.id DESC", args...)
 	if err != nil {
 		return nil, err
 	}
@@ -200,6 +202,25 @@ func (c *Conn) Tasks(finished int) ([]Task, error) {
 // Task returns nil when the task doesn't exist or is archived or deleted.
 func (c *Conn) Task(id string) (*Task, error) {
 	return optional(scanTask(c.q.QueryRow(taskQuery+" AND t.id = ?", id)))
+}
+
+// Epic returns nil when the epic doesn't exist.
+func (c *Conn) Epic(id string) (*Epic, error) {
+	var e Epic
+	err := c.q.QueryRow(`SELECT e.id, p.name, e.title, e.body FROM epics e JOIN projects p ON p.id = e.project_id
+		WHERE e.deleted_at IS NULL AND e.id = ?`, id).Scan(&e.ID, &e.Project, &e.Title, &e.Body)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &e, nil
+}
+
+// EpicTasks lists every task in an epic, including all the finished ones.
+func (c *Conn) EpicTasks(id string) ([]Task, error) {
+	return c.tasks(" AND json_extract(t.extra, '$.epicId') = ?", id)
 }
 
 // TaskForSession finds the task whose run used this agent session.
@@ -235,9 +256,6 @@ func (c *Conn) CreateTask(projectID, title, body, provider, model, effort string
 
 // ArchiveTask records the same tombstone and event as the desktop app. Call it in a transaction.
 func (c *Conn) ArchiveTask(t *Task) error {
-	if err := t.RequireMutable(); err != nil {
-		return err
-	}
 	active, err := c.HasActiveRun(t.ID)
 	if err != nil {
 		return err
@@ -281,14 +299,13 @@ func (c *Conn) SetStatus(t *Task, status, reason string) error {
 }
 
 func (c *Conn) setStatus(t *Task, status, reason string, assigned bool) error {
-	if err := t.RequireMutable(); err != nil {
-		return err
-	}
 	if t.Status == status && t.Reason == reason {
 		return nil
 	}
 	at := max(now(), t.UpdatedAt+1)
-	if _, err := c.q.Exec("UPDATE tasks SET status = ?, needs_input_reason = NULLIF(?, ''), updated_at = ? WHERE id = ?",
+	// The desktop app's board column was chosen for the old status, so its board places the card again.
+	if _, err := c.q.Exec(`UPDATE tasks SET status = ?1, needs_input_reason = NULLIF(?2, ''), updated_at = ?3,
+		extra = CASE WHEN status = ?1 THEN extra ELSE json_remove(extra, '$.placement') END WHERE id = ?4`,
 		status, reason, at, t.ID); err != nil {
 		return err
 	}
@@ -308,13 +325,10 @@ func (c *Conn) setStatus(t *Task, status, reason string, assigned bool) error {
 
 // Assign records which agent a task uses. The previous agent's model and effort don't carry over.
 func (c *Conn) Assign(t *Task, provider string) error {
-	if err := t.RequireMutable(); err != nil {
-		return err
-	}
 	if t.Provider == provider {
 		return nil
 	}
-	at := max(now(), t.UpdatedAt+1)
+	at := t.UpdatedAt + 1 // Not activity, so the task keeps its place.
 	if _, err := c.q.Exec("UPDATE tasks SET provider = ?, model = NULL, effort_level = NULL, updated_at = ? WHERE id = ?", provider, at, t.ID); err != nil {
 		return err
 	}
@@ -327,7 +341,7 @@ func (c *Conn) Assign(t *Task, provider string) error {
 	}
 	t.Provider, t.Model, t.Effort, t.UpdatedAt = provider, "", "", at
 	t.PermissionMode = ""
-	if err := c.log("task", t.ID, at); err != nil {
+	if err := c.log("task", t.ID, max(now(), at)); err != nil {
 		return err
 	}
 	return c.AddEvent(t.ID, "", "task.updated", "Task updated", map[string]any{"fields": fields})
@@ -336,16 +350,13 @@ func (c *Conn) Assign(t *Task, provider string) error {
 // Edit saves changes to what a task will run. The caller adds the event, once
 // it's done editing.
 func (c *Conn) Edit(t *Task) error {
-	if err := t.RequireMutable(); err != nil {
-		return err
-	}
-	at := max(now(), t.UpdatedAt+1)
+	at := t.UpdatedAt + 1 // Not activity, so the task keeps its place.
 	if _, err := c.q.Exec(`UPDATE tasks SET project_id = ?, title = ?, body = ?, provider = NULLIF(?, ''), model = NULLIF(?, ''),
 		effort_level = NULLIF(?, ''), updated_at = ? WHERE id = ?`, t.ProjectID, t.Title, t.Body, t.Provider, t.Model, t.Effort, at, t.ID); err != nil {
 		return err
 	}
 	t.UpdatedAt = at
-	return c.log("task", t.ID, at)
+	return c.log("task", t.ID, max(now(), at))
 }
 
 func modeKey(taskID string) string { return "tasks." + taskID + ".permissionMode" }
@@ -373,9 +384,6 @@ func (c *Conn) Mode(t *Task, provider string) (string, error) {
 
 // SetMode saves a task's permission mode where the desktop app keeps it.
 func (c *Conn) SetMode(t *Task, provider, mode string) error {
-	if err := t.RequireMutable(); err != nil {
-		return err
-	}
 	value := "null"
 	if mode != "" {
 		encoded, err := json.Marshal(savedMode{provider, mode})
@@ -434,9 +442,6 @@ func (c *Conn) Process(r Run) (int, error) {
 
 // StartRun records a turn in a session that Bottleneck's desktop app doesn't own.
 func (c *Conn) StartRun(t *Task, provider, model, session, prompt string, pid int) error {
-	if err := t.RequireMutable(); err != nil {
-		return err
-	}
 	if model == "" {
 		model = "cli-default"
 	}
@@ -533,9 +538,6 @@ func anyOpen(list []Worktree) bool {
 
 // Folder is where a task's agent works: its worktree if it has one, else the project folder.
 func (c *Conn) Folder(t *Task) (string, error) {
-	if err := t.RequireMutable(); err != nil {
-		return "", err
-	}
 	list, err := c.Worktrees(t.ID)
 	if err != nil {
 		return "", err
