@@ -1,14 +1,6 @@
-/**
- * Themes are plain data records. resolveTheme()
- * turns a record into CSS variables plus a few data-* switches on the root element, so no
- * theme needs its own CSS. Built-in themes, user edits, and mod themes would all share this
- * shape. A Zod schema for it in the contract is a later, reviewed change; until then the
- * record stays renderer-local and only the selected theme id is persisted.
- */
-
 export type FontChoice = "system" | "inter" | "serif" | "mono";
 
-export interface ThemeRecord {
+export interface ColorScheme {
   id: string;
   name: string;
   colors: {
@@ -32,7 +24,13 @@ export interface ThemeRecord {
     pendingApproval: string;
     done: string;
   };
-  background: { gradient: boolean; style: "corners" | "linear"; from: string; to: string };
+  gradient?: { from: string; to: string };
+}
+
+export interface InterfaceStyle {
+  id: string;
+  name: string;
+  gradient: boolean;
   shape: { radius: number; pillButtons: boolean; borderStyle: "solid" | "dashed" };
   type: {
     font: FontChoice;
@@ -50,7 +48,6 @@ export interface ThemeRecord {
 
 /** Appearance settings live in an app-scoped setting, like the agent defaults. */
 export const themeKey = "appearance.theme";
-export const defaultThemeId = "bottleneck";
 
 const fonts: Record<FontChoice, string> = {
   system: "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
@@ -60,32 +57,25 @@ const fonts: Record<FontChoice, string> = {
 };
 
 type Overrides = {
-  [Group in "background" | "shape" | "type" | "effects" | "components"]?: Partial<
-    ThemeRecord[Group]
-  >;
+  [Group in "shape" | "type" | "effects" | "components"]?: Partial<InterfaceStyle[Group]>;
 };
 
 const base = {
-  background: { gradient: false, style: "corners", from: "#2b1f5c", to: "#0f3a4a" },
   shape: { radius: 8, pillButtons: false, borderStyle: "solid" },
   type: { font: "system", headingFont: "system", size: 13, titleWeight: 600, headingScale: 1 },
   effects: { surfaceOpacity: 1, blur: 0, glow: false, highlight: false },
   components: { badge: "pill", primaryButton: "accent" },
-} satisfies Omit<ThemeRecord, "id" | "name" | "colors" | "status">;
+} satisfies Omit<InterfaceStyle, "id" | "name" | "gradient">;
 
-function theme(
+function interfaceStyle(
   id: string,
   name: string,
-  colors: ThemeRecord["colors"],
-  status: ThemeRecord["status"],
-  extra: Overrides = {},
-): ThemeRecord {
+  extra: Overrides & { gradient?: boolean } = {},
+): InterfaceStyle {
   return {
     id,
     name,
-    colors,
-    status,
-    background: { ...base.background, ...extra.background },
+    gradient: extra.gradient ?? false,
     shape: { ...base.shape, ...extra.shape },
     type: { ...base.type, ...extra.type },
     effects: { ...base.effects, ...extra.effects },
@@ -93,8 +83,64 @@ function theme(
   };
 }
 
-export const builtinThemes: readonly ThemeRecord[] = [
-  theme(
+const squareMono = {
+  shape: { radius: 0 },
+  type: { font: "mono", headingFont: "mono", size: 12, titleWeight: 700 },
+  components: { badge: "bracket" },
+} satisfies Overrides;
+
+export const interfaceStyles = {
+  "square-mono": interfaceStyle("square-mono", "Square Mono", squareMono),
+  rounded: interfaceStyle("rounded", "Soft Rounded"),
+  "square-sans": interfaceStyle("square-sans", "Square Sans", {
+    shape: { radius: 0 },
+    type: { titleWeight: 500 },
+    components: { badge: "bracket" },
+  }),
+  pill: interfaceStyle("pill", "Pill Buttons", {
+    shape: { radius: 16, pillButtons: true },
+    type: { titleWeight: 700 },
+    components: { primaryButton: "inverted" },
+  }),
+  highlight: interfaceStyle("highlight", "Highlight", {
+    shape: { radius: 6 },
+    type: { font: "inter", headingFont: "inter", titleWeight: 500 },
+    effects: { highlight: true },
+    components: { primaryButton: "gradient" },
+  }),
+  editorial: interfaceStyle("editorial", "Editorial", {
+    shape: { radius: 12 },
+    type: { headingFont: "serif", headingScale: 1.08 },
+  }),
+  terminal: interfaceStyle("terminal", "Terminal", {
+    ...squareMono,
+    shape: { radius: 0, borderStyle: "dashed" },
+    effects: { glow: true },
+  }),
+  "mono-inverted": interfaceStyle("mono-inverted", "Square Mono Inverted", {
+    ...squareMono,
+    components: { badge: "bracket", primaryButton: "inverted" },
+  }),
+  glass: interfaceStyle("glass", "Glass", {
+    gradient: true,
+    shape: { radius: 12 },
+    effects: { surfaceOpacity: 0.35, blur: 24 },
+  }),
+};
+
+function colorScheme(
+  id: string,
+  name: string,
+  colors: ColorScheme["colors"],
+  status: ColorScheme["status"],
+  gradient?: ColorScheme["gradient"],
+): ColorScheme {
+  const palette = { id, name, colors, status };
+  return gradient ? { ...palette, gradient } : palette;
+}
+
+export const colorSchemes: readonly ColorScheme[] = [
+  colorScheme(
     "bottleneck",
     "Bottleneck",
     {
@@ -118,17 +164,11 @@ export const builtinThemes: readonly ThemeRecord[] = [
       pendingApproval: "#a77bf3",
       done: "#3fb96a",
     },
-    {
-      shape: { radius: 0 },
-      type: { font: "mono", headingFont: "mono", size: 12, titleWeight: 700 },
-      components: { badge: "bracket" },
-    },
   ),
   // Bottleneck's palette lifted off black, with softer text, borders, and status colors.
-  // Sans-serif text at medium weight is easier to read than bold monospace.
-  theme(
+  colorScheme(
     "soft-dark",
-    "Soft dark",
+    "Charcoal",
     {
       bg: "#111214",
       surface: "#151619",
@@ -150,13 +190,8 @@ export const builtinThemes: readonly ThemeRecord[] = [
       pendingApproval: "#9a82d6",
       done: "#4fa06e",
     },
-    {
-      shape: { radius: 0 },
-      type: { titleWeight: 500 },
-      components: { badge: "bracket" },
-    },
   ),
-  theme(
+  colorScheme(
     "bottleneck-light",
     "Bottleneck Light",
     {
@@ -180,13 +215,8 @@ export const builtinThemes: readonly ThemeRecord[] = [
       pendingApproval: "#8250df",
       done: "#1f9d55",
     },
-    {
-      shape: { radius: 0 },
-      type: { font: "mono", headingFont: "mono", size: 12, titleWeight: 700 },
-      components: { badge: "bracket" },
-    },
   ),
-  theme(
+  colorScheme(
     "graphite",
     "Graphite",
     {
@@ -211,7 +241,7 @@ export const builtinThemes: readonly ThemeRecord[] = [
       done: "#3fb96a",
     },
   ),
-  theme(
+  colorScheme(
     "black",
     "Pure black",
     {
@@ -235,13 +265,8 @@ export const builtinThemes: readonly ThemeRecord[] = [
       pendingApproval: "#7856ff",
       done: "#00ba7c",
     },
-    {
-      shape: { radius: 16, pillButtons: true },
-      type: { titleWeight: 700 },
-      components: { primaryButton: "inverted" },
-    },
   ),
-  theme(
+  colorScheme(
     "midnight",
     "Midnight",
     {
@@ -265,14 +290,8 @@ export const builtinThemes: readonly ThemeRecord[] = [
       pendingApproval: "#c084fc",
       done: "#4cb782",
     },
-    {
-      shape: { radius: 6 },
-      type: { font: "inter", headingFont: "inter", titleWeight: 500 },
-      effects: { highlight: true },
-      components: { primaryButton: "gradient" },
-    },
   ),
-  theme(
+  colorScheme(
     "ember",
     "Ember",
     {
@@ -296,9 +315,8 @@ export const builtinThemes: readonly ThemeRecord[] = [
       pendingApproval: "#c99ae0",
       done: "#8fbf7f",
     },
-    { shape: { radius: 12 }, type: { headingFont: "serif", headingScale: 1.08 } },
   ),
-  theme(
+  colorScheme(
     "phosphor",
     "Phosphor",
     {
@@ -322,14 +340,8 @@ export const builtinThemes: readonly ThemeRecord[] = [
       pendingApproval: "#00e5ff",
       done: "#5f9f70",
     },
-    {
-      shape: { radius: 0, borderStyle: "dashed" },
-      type: { font: "mono", headingFont: "mono", size: 12, titleWeight: 700 },
-      effects: { glow: true },
-      components: { badge: "bracket" },
-    },
   ),
-  theme(
+  colorScheme(
     "amber",
     "Amber",
     {
@@ -353,16 +365,10 @@ export const builtinThemes: readonly ThemeRecord[] = [
       pendingApproval: "#00e5ff",
       done: "#9f705f",
     },
-    {
-      shape: { radius: 0, borderStyle: "dashed" },
-      type: { font: "mono", headingFont: "mono", size: 12, titleWeight: 700 },
-      effects: { glow: true },
-      components: { badge: "bracket" },
-    },
   ),
   // Ethan Schoonover's Solarized palette. `surface` and `border` are in-between shades, since
   // the palette has only two background tones per scheme.
-  theme(
+  colorScheme(
     "solarized",
     "Solarized",
     {
@@ -387,13 +393,8 @@ export const builtinThemes: readonly ThemeRecord[] = [
       pendingApproval: "#6c71c4",
       done: "#667500",
     },
-    {
-      shape: { radius: 0 },
-      type: { font: "mono", headingFont: "mono", size: 12, titleWeight: 700 },
-      components: { badge: "bracket" },
-    },
   ),
-  theme(
+  colorScheme(
     "solarized-dark",
     "Solarized Dark",
     {
@@ -417,13 +418,8 @@ export const builtinThemes: readonly ThemeRecord[] = [
       pendingApproval: "#6c71c4",
       done: "#859900",
     },
-    {
-      shape: { radius: 0 },
-      type: { font: "mono", headingFont: "mono", size: 12, titleWeight: 700 },
-      components: { badge: "bracket" },
-    },
   ),
-  theme(
+  colorScheme(
     "copper-dark",
     "Copper Dark",
     {
@@ -448,7 +444,7 @@ export const builtinThemes: readonly ThemeRecord[] = [
       done: "#bacc88",
     },
   ),
-  theme(
+  colorScheme(
     "copper-light",
     "Copper Light",
     {
@@ -473,7 +469,7 @@ export const builtinThemes: readonly ThemeRecord[] = [
       done: "#4b621e",
     },
   ),
-  theme(
+  colorScheme(
     "iris-dark",
     "Iris Dark",
     {
@@ -498,7 +494,7 @@ export const builtinThemes: readonly ThemeRecord[] = [
       done: "#a1d1b2",
     },
   ),
-  theme(
+  colorScheme(
     "iris-light",
     "Iris Light",
     {
@@ -523,7 +519,7 @@ export const builtinThemes: readonly ThemeRecord[] = [
       done: "#2b644a",
     },
   ),
-  theme(
+  colorScheme(
     "harbor-dark",
     "Harbor Dark",
     {
@@ -548,7 +544,7 @@ export const builtinThemes: readonly ThemeRecord[] = [
       done: "#9cd4b2",
     },
   ),
-  theme(
+  colorScheme(
     "harbor-light",
     "Harbor Light",
     {
@@ -573,9 +569,9 @@ export const builtinThemes: readonly ThemeRecord[] = [
       done: "#27654f",
     },
   ),
-  theme(
+  colorScheme(
     "mono",
-    "Mono",
+    "Monochrome",
     {
       bg: "#000000",
       surface: "#000000",
@@ -597,43 +593,8 @@ export const builtinThemes: readonly ThemeRecord[] = [
       pendingApproval: "#a3a8ad",
       done: "#00ba7c",
     },
-    {
-      shape: { radius: 0 },
-      type: { font: "mono", headingFont: "mono", size: 12, titleWeight: 700 },
-      components: { badge: "bracket", primaryButton: "inverted" },
-    },
   ),
-  theme(
-    "graphite-mono",
-    "Graphite Mono",
-    {
-      bg: "#0f1115",
-      surface: "#171a20",
-      surface2: "#1e222a",
-      border: "#2a2f3a",
-      text: "#e6e9ef",
-      textDim: "#9aa3b2",
-      textFaint: "#6b7385",
-      accent: "#5b8cff",
-      onAccent: "#ffffff",
-      terminal: "#07080a",
-      terminalText: "#c9d1d9",
-    },
-    {
-      draft: "#6b7280",
-      queued: "#8a94a8",
-      working: "#5b8cff",
-      needsInput: "#e0a63c",
-      pendingApproval: "#a77bf3",
-      done: "#3fb96a",
-    },
-    {
-      shape: { radius: 0 },
-      type: { font: "mono", headingFont: "mono", size: 12, titleWeight: 700 },
-      components: { badge: "bracket" },
-    },
-  ),
-  theme(
+  colorScheme(
     "glass",
     "Glass",
     {
@@ -657,11 +618,7 @@ export const builtinThemes: readonly ThemeRecord[] = [
       pendingApproval: "#d08bff",
       done: "#5fd38d",
     },
-    {
-      background: { gradient: true },
-      shape: { radius: 12 },
-      effects: { surfaceOpacity: 0.35, blur: 24 },
-    },
+    { from: "#2b1f5c", to: "#0f3a4a" },
   ),
 ];
 
@@ -679,17 +636,17 @@ export interface ResolvedTheme {
   flags: Record<`data-${string}`, string>;
 }
 
-/** Everything not in the record (hover colors, soft accent, shadows) is derived here. */
-export function resolveTheme(theme: ThemeRecord): ResolvedTheme {
-  const c = theme.colors;
-  const opacity = Math.round(theme.effects.surfaceOpacity * 100);
+/** Combine a palette with an interface style for the shell, previews, and mod frames. */
+export function resolveTheme(scheme: ColorScheme, style: InterfaceStyle): ResolvedTheme {
+  const c = scheme.colors;
+  const opacity = Math.round(style.effects.surfaceOpacity * 100);
   const panel = (color: string) => (opacity < 100 ? mix(color, opacity) : color);
-  const background = !theme.background.gradient
-    ? c.bg
-    : theme.background.style === "linear"
-      ? `linear-gradient(160deg, ${theme.background.from}, ${c.bg} 55%, ${theme.background.to})`
-      : `radial-gradient(1200px 700px at 10% -10%, ${theme.background.from} 0%, transparent 60%), radial-gradient(900px 600px at 100% 110%, ${theme.background.to} 0%, transparent 60%), ${c.bg}`;
-  const radiusSmall = Math.round(theme.shape.radius * 0.6);
+  const from = scheme.gradient?.from ?? mix(c.accent, 24, c.bg);
+  const to = scheme.gradient?.to ?? mix(scheme.status.done, 16, c.bg);
+  const background = style.gradient
+    ? `radial-gradient(1200px 700px at 10% -10%, ${from} 0%, transparent 60%), radial-gradient(900px 600px at 100% 110%, ${to} 0%, transparent 60%), ${c.bg}`
+    : c.bg;
+  const radiusSmall = Math.round(style.shape.radius * 0.6);
   const light = isLight(c.bg);
   return {
     vars: {
@@ -709,39 +666,40 @@ export function resolveTheme(theme: ThemeRecord): ResolvedTheme {
       "--text-on-accent": c.onAccent,
       "--terminal-bg": c.terminal,
       "--terminal-text": c.terminalText,
-      "--status-draft": theme.status.draft,
-      "--status-queued": theme.status.queued,
-      "--status-working": theme.status.working,
-      "--status-needs-input": theme.status.needsInput,
-      "--status-pending-approval": theme.status.pendingApproval,
-      "--status-done": theme.status.done,
-      "--radius": `${theme.shape.radius}px`,
-      "--radius-lg": `${Math.round(theme.shape.radius * 1.75)}px`,
+      "--status-draft": scheme.status.draft,
+      "--status-queued": scheme.status.queued,
+      "--status-working": scheme.status.working,
+      "--status-needs-input": scheme.status.needsInput,
+      "--status-pending-approval": scheme.status.pendingApproval,
+      "--status-done": scheme.status.done,
+      "--radius": `${style.shape.radius}px`,
+      "--radius-lg": `${Math.round(style.shape.radius * 1.75)}px`,
       "--radius-sm": `${radiusSmall}px`,
-      "--radius-control": theme.shape.pillButtons ? "999px" : `${radiusSmall}px`,
-      "--border-style": theme.shape.borderStyle,
-      "--font": fonts[theme.type.font],
-      "--font-heading": fonts[theme.type.headingFont],
-      "--font-size": `${theme.type.size}px`,
-      "--title-weight": String(theme.type.titleWeight),
-      "--heading-scale": String(theme.type.headingScale),
+      "--radius-control": style.shape.pillButtons ? "999px" : `${radiusSmall}px`,
+      "--border-style": style.shape.borderStyle,
+      "--font": fonts[style.type.font],
+      "--font-heading": fonts[style.type.headingFont],
+      "--font-size": `${style.type.size}px`,
+      "--title-weight": String(style.type.titleWeight),
+      "--heading-scale": String(style.type.headingScale),
       "--mono": fonts.mono,
-      "--blur": `${theme.effects.blur}px`,
-      "--shadow": `0 24px 60px rgba(0, 0, 0, ${light ? 0.14 : 0.5})${theme.effects.glow ? `, 0 0 40px ${mix(c.accent, 10)}` : ""}`,
+      "--blur": `${style.effects.blur}px`,
+      "--shadow": `0 24px 60px rgba(0, 0, 0, ${light ? 0.14 : 0.5})${style.effects.glow ? `, 0 0 40px ${mix(c.accent, 10)}` : ""}`,
     },
     flags: {
       "data-scheme": light ? "light" : "dark",
-      "data-badge": theme.components.badge,
-      "data-button": theme.components.primaryButton,
-      "data-glow": theme.effects.glow ? "on" : "off",
-      "data-highlight": theme.effects.highlight ? "on" : "off",
-      "data-blur": theme.effects.blur > 0 ? "on" : "off",
+      "data-badge": style.components.badge,
+      "data-button": style.components.primaryButton,
+      "data-glow": style.effects.glow ? "on" : "off",
+      "data-highlight": style.effects.highlight ? "on" : "off",
+      "data-blur": style.effects.blur > 0 ? "on" : "off",
     },
   };
 }
 
 // Keep previously saved selections when an upstream palette is replaced.
-const previousThemeIds = new Map([
+const previousSchemeIds = new Map([
+  ["graphite-mono", "graphite"],
   ["gruvbox-dark", "copper-dark"],
   ["gruvbox-light", "copper-light"],
   ["tokyonight-dark", "iris-dark"],
@@ -750,23 +708,59 @@ const previousThemeIds = new Map([
   ["one-light", "harbor-light"],
 ]);
 
-export function findTheme(id: string | null): ThemeRecord {
-  const currentId = id === null ? null : (previousThemeIds.get(id) ?? id);
-  return builtinThemes.find((item) => item.id === currentId) ?? (builtinThemes[0] as ThemeRecord);
+type StyleId = keyof typeof interfaceStyles;
+
+const previousStyles = new Map<string, StyleId>([
+  ["bottleneck", "square-mono"],
+  ["bottleneck-light", "square-mono"],
+  ["soft-dark", "square-sans"],
+  ["black", "pill"],
+  ["midnight", "highlight"],
+  ["ember", "editorial"],
+  ["phosphor", "terminal"],
+  ["amber", "terminal"],
+  ["solarized", "square-mono"],
+  ["solarized-dark", "square-mono"],
+  ["mono", "mono-inverted"],
+  ["graphite-mono", "square-mono"],
+  ["glass", "glass"],
+]);
+
+export function findColorScheme(id: string | null): ColorScheme {
+  const currentId = id === null ? null : (previousSchemeIds.get(id) ?? id);
+  return colorSchemes.find((item) => item.id === currentId) ?? (colorSchemes[0] as ColorScheme);
 }
 
-/** Settings values are JSON; fall back to the default for missing or unknown themes. */
-export function readThemeId(value: unknown): string {
-  const id =
+export function findInterfaceStyle(id: string): InterfaceStyle {
+  return Object.hasOwn(interfaceStyles, id)
+    ? interfaceStyles[id as StyleId]
+    : interfaceStyles.rounded;
+}
+
+/** Old settings stored only a preset ID. Infer its original style until a style is saved. */
+export function readAppearance(value: unknown) {
+  const fields =
     typeof value === "object" && value !== null && !Array.isArray(value)
-      ? (value as Record<string, unknown>)["id"]
-      : null;
-  return typeof id === "string" ? findTheme(id).id : defaultThemeId;
+      ? (value as Record<string, unknown>)
+      : {};
+  const previousId = typeof fields["id"] === "string" ? fields["id"] : null;
+  const scheme = findColorScheme(previousId);
+  const styleId = fields["styleId"];
+  if (typeof styleId === "string" && Object.hasOwn(interfaceStyles, styleId)) {
+    return { id: scheme.id, styleId };
+  }
+  return {
+    id: scheme.id,
+    styleId: previousStyles.get(previousId ?? "") ?? previousStyles.get(scheme.id) ?? "rounded",
+  };
 }
 
-export function applyTheme(theme: ThemeRecord, root: HTMLElement = document.documentElement) {
-  const { vars, flags } = resolveTheme(theme);
+export function applyTheme(
+  { vars, flags }: ResolvedTheme,
+  id: string,
+  root: HTMLElement = document.documentElement,
+) {
   for (const [name, value] of Object.entries(vars)) root.style.setProperty(name, value);
   for (const [name, value] of Object.entries(flags)) root.setAttribute(name, value);
-  root.dataset["theme"] = theme.id;
+  root.dataset["theme"] = id;
 }

@@ -30,7 +30,6 @@ import { fileSelectionKey, FilesPane } from "./files/FilesPane";
 import { CodeDiffHost } from "./mods/CodeDiffHost";
 import { focusFrame } from "./mods/ModHost";
 import { useMods } from "./mods/use-mods";
-import { findTheme, resolveTheme } from "./theme/themes";
 import { ProjectDialog } from "./board/ProjectDialog";
 import { SearchDialog } from "./board/SearchDialog";
 import { SettingsDialog, type SettingsPage } from "./board/SettingsDialog";
@@ -88,7 +87,7 @@ export function App() {
   const theme = useTheme();
   const windowControls = useWindowControlsOverlay();
   const mods = useMods();
-  const modTheme = useMemo(() => resolveTheme(findTheme(theme.themeId)), [theme.themeId]);
+  const modTheme = theme.resolved;
   /** The chosen project or project group; empty for all projects. */
   const [chosenFilter, setChosenFilter] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);

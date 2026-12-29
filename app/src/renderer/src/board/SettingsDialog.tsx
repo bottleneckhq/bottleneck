@@ -1,7 +1,7 @@
 import { useId, useState, type CSSProperties, type KeyboardEvent } from "react";
 
 import styles from "../App.module.css";
-import { builtinThemes, resolveTheme } from "../theme/themes";
+import { colorSchemes, interfaceStyles, resolveTheme } from "../theme/themes";
 import type { ThemeState } from "../theme/use-theme";
 import type { ModsState } from "../mods/use-mods";
 import { ModsSettings } from "../mods/ModsSettings";
@@ -220,45 +220,71 @@ function ExperimentalSettings({ board }: { board: BoardState }) {
 
 function Appearance({ theme }: { theme: ThemeState }) {
   const [error, setError] = useState<string | null>(null);
+  const colorSchemeName = useId();
+
+  function choose(change: Parameters<ThemeState["chooseAppearance"]>[0]) {
+    setError(null);
+    theme.chooseAppearance(change).catch((reason) => setError(errorMessage(reason)));
+  }
+
   return (
     <div className={styles.form}>
-      <p className={styles.help}>Choose how Bottleneck looks. Themes apply right away.</p>
-      <div className={styles.themeGrid} role="radiogroup" aria-label="Theme">
-        {builtinThemes.map((item) => {
-          const { vars, flags } = resolveTheme(item);
-          return (
-            <button
-              key={item.id}
-              type="button"
-              role="radio"
-              aria-checked={theme.themeId === item.id}
-              className={styles.themeOption}
-              onClick={() => {
-                setError(null);
-                theme.chooseTheme(item.id).catch((reason) => setError(errorMessage(reason)));
-              }}
-            >
-              <span className={styles.themePreview} style={vars as CSSProperties} {...flags}>
-                <span className={styles.previewColumn}>
-                  <span className={styles.previewCard}>
-                    <span className={styles.previewLine} />
-                    <span className={styles.previewDots}>
-                      <span style={{ background: "var(--status-working)" }} />
-                      <span style={{ background: "var(--status-needs-input)" }} />
-                      <span style={{ background: "var(--status-done)" }} />
+      <label>
+        Interface style
+        <select
+          value={theme.appearance.styleId}
+          disabled={!theme.ready}
+          onChange={(event) => choose({ styleId: event.target.value })}
+        >
+          {Object.values(interfaceStyles).map((style) => (
+            <option key={style.id} value={style.id}>
+              {style.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <fieldset className={styles.colorSchemes} disabled={!theme.ready}>
+        <legend>Color scheme</legend>
+        <div className={styles.themeGrid}>
+          {colorSchemes.map((item) => {
+            const { vars, flags } = resolveTheme(item, theme.interfaceStyle);
+            return (
+              <label key={item.id} className={styles.themeOption}>
+                <input
+                  className={styles.themeRadio}
+                  type="radio"
+                  name={colorSchemeName}
+                  value={item.id}
+                  checked={theme.appearance.id === item.id}
+                  onChange={() => choose({ id: item.id })}
+                />
+                <span
+                  className={styles.themePreview}
+                  style={vars as CSSProperties}
+                  aria-hidden="true"
+                  {...flags}
+                >
+                  <span className={styles.previewColumn}>
+                    <span className={styles.previewCard}>
+                      <span className={styles.previewLine} />
+                      <span className={styles.previewDots}>
+                        <span style={{ background: "var(--status-working)" }} />
+                        <span style={{ background: "var(--status-needs-input)" }} />
+                        <span style={{ background: "var(--status-done)" }} />
+                      </span>
+                    </span>
+                    <span className={styles.previewCard}>
+                      <span className={styles.previewLine} />
                     </span>
                   </span>
-                  <span className={styles.previewCard}>
-                    <span className={styles.previewLine} />
-                  </span>
+                  <span className={styles.previewButton}>Aa</span>
                 </span>
-                <span className={styles.previewButton}>Aa</span>
-              </span>
-              <span className={styles.themeName}>{item.name}</span>
-            </button>
-          );
-        })}
-      </div>
+                <span className={styles.themeName}>{item.name}</span>
+              </label>
+            );
+          })}
+        </div>
+      </fieldset>
       {error && (
         <p role="alert" className={styles.error}>
           {error}

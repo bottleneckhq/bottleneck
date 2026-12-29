@@ -1,49 +1,79 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { api } from "../api";
-import { applyTheme, defaultThemeId, findTheme, readThemeId, themeKey } from "./themes";
+import {
+  applyTheme,
+  findColorScheme,
+  findInterfaceStyle,
+  readAppearance,
+  resolveTheme,
+  themeKey,
+} from "./themes";
 
 const identity = { scope: "app", projectId: null, key: themeKey } as const;
+type Appearance = ReturnType<typeof readAppearance>;
 
-/** Loads the saved theme, applies it to the document, and saves changes as an app setting. */
+/** Load and save the two appearance choices together in the existing app setting. */
 export function useTheme() {
-  const [themeId, setThemeId] = useState(defaultThemeId);
+  const [appearance, setAppearance] = useState(() => readAppearance(null));
+  const [ready, setReady] = useState(false);
+  const current = useRef(appearance);
   const saved = useRef<unknown>(null);
-  const changed = useRef(false);
+  const writes = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
     let mounted = true;
     void api
       .call("settings.get", identity)
       .then(({ setting }) => {
+        if (!mounted) return;
         saved.current = setting?.value ?? null;
-        // A choice made while loading wins over the stored one.
-        if (mounted && !changed.current) setThemeId(readThemeId(saved.current));
+        current.current = readAppearance(saved.current);
+        setAppearance(current.current);
       })
       .catch(() => {
-        // Keep the default theme; the board reports API failures.
+        // Keep the default appearance if settings cannot be loaded.
+      })
+      .finally(() => {
+        if (mounted) setReady(true);
       });
     return () => {
       mounted = false;
     };
   }, []);
 
-  useEffect(() => applyTheme(findTheme(themeId)), [themeId]);
+  const { id, styleId } = appearance;
+  const interfaceStyle = findInterfaceStyle(styleId);
+  const resolved = useMemo(
+    () => resolveTheme(findColorScheme(id), interfaceStyle),
+    [id, interfaceStyle],
+  );
+  useEffect(() => applyTheme(resolved, id), [resolved, id]);
 
-  const chooseTheme = useCallback(async (id: string) => {
-    changed.current = true;
-    setThemeId(id);
-    // Preserve fields written by newer clients when changing just the theme.
-    const previous = saved.current;
-    const extra =
-      previous !== null && typeof previous === "object" && !Array.isArray(previous) ? previous : {};
-    const { setting } = await api.call("settings.update", {
-      ...identity,
-      value: { ...extra, id },
+  const chooseAppearance = useCallback((change: Partial<Appearance>) => {
+    const next = { ...current.current, ...change };
+    current.current = next;
+    setAppearance(next);
+
+    // Serialize full snapshots so rapid changes to either control preserve both selections.
+    const write = writes.current.then(async () => {
+      const previous = saved.current;
+      const extra =
+        previous !== null && typeof previous === "object" && !Array.isArray(previous)
+          ? previous
+          : {};
+      const { setting } = await api.call("settings.update", {
+        ...identity,
+        value: { ...extra, ...next },
+      });
+      saved.current = setting.value;
     });
-    saved.current = setting.value;
+    writes.current = write.catch(() => {});
+    return write.catch((error: unknown) => {
+      if (current.current === next) throw error;
+    });
   }, []);
 
-  return { themeId, chooseTheme };
+  return { appearance, interfaceStyle, resolved, ready, chooseAppearance };
 }
 export type ThemeState = ReturnType<typeof useTheme>;

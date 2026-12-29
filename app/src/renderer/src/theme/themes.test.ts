@@ -1,103 +1,104 @@
 import { describe, expect, test } from "vitest";
 
-import { builtinThemes, defaultThemeId, findTheme, readThemeId, resolveTheme } from "./themes";
+import {
+  colorSchemes,
+  findColorScheme,
+  findInterfaceStyle,
+  interfaceStyles,
+  readAppearance,
+  resolveTheme,
+} from "./themes";
 
-describe("built-in themes", () => {
-  test("ship the themes with unique ids and Bottleneck first as the default", () => {
-    expect(builtinThemes.map((theme) => theme.id)).toEqual([
-      "bottleneck",
-      "soft-dark",
-      "bottleneck-light",
-      "graphite",
-      "black",
-      "midnight",
-      "ember",
-      "phosphor",
-      "amber",
-      "solarized",
-      "solarized-dark",
-      "copper-dark",
-      "copper-light",
-      "iris-dark",
-      "iris-light",
-      "harbor-dark",
-      "harbor-light",
-      "mono",
-      "graphite-mono",
-      "glass",
-    ]);
-    expect(defaultThemeId).toBe("bottleneck");
+describe("appearance", () => {
+  test("ships unique schemes without a separate Graphite Mono palette", () => {
+    const ids = colorSchemes.map((scheme) => scheme.id);
+    expect(ids).toHaveLength(19);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids).not.toContain("graphite-mono");
   });
 
-  test("every theme resolves to the same set of variables and switches", () => {
-    const [first, ...rest] = builtinThemes.map(resolveTheme);
-    for (const resolved of rest) {
-      expect(Object.keys(resolved.vars).sort()).toEqual(Object.keys(first?.vars ?? {}).sort());
-      expect(Object.keys(resolved.flags).sort()).toEqual(Object.keys(first?.flags ?? {}).sort());
+  test("every combination resolves the same variables and switches", () => {
+    const baseline = resolveTheme(findColorScheme(null), interfaceStyles["square-mono"]);
+    for (const scheme of colorSchemes) {
+      for (const style of Object.values(interfaceStyles)) {
+        const resolved = resolveTheme(scheme, style);
+        expect(Object.keys(resolved.vars)).toEqual(Object.keys(baseline.vars));
+        expect(Object.keys(resolved.flags)).toEqual(Object.keys(baseline.flags));
+      }
     }
   });
-});
 
-describe("resolveTheme", () => {
-  test("derives panels, shape, and component switches from the record", () => {
-    const glass = resolveTheme(findTheme("glass"));
-    expect(glass.vars["--surface"]).toBe("color-mix(in srgb, #2a2545 35%, transparent)");
-    expect(glass.vars["--bg-image"]).toContain("radial-gradient");
+  test("changes style without changing palette colors or the native color scheme", () => {
+    const copper = findColorScheme("copper-light");
+    const square = resolveTheme(copper, interfaceStyles["square-mono"]);
+    const rounded = resolveTheme(copper, interfaceStyles.rounded);
+    expect(square.vars["--radius"]).toBe("0px");
+    expect(rounded.vars["--radius"]).toBe("8px");
+    expect(square.vars["--font"]).not.toBe(rounded.vars["--font"]);
+    expect(square.vars["--bg"]).toBe(rounded.vars["--bg"]);
+    expect(square.vars["--accent"]).toBe(rounded.vars["--accent"]);
+    expect(square.flags["data-scheme"]).toBe("light");
+    expect(rounded.flags["data-scheme"]).toBe("light");
+  });
+
+  test("changes palette without changing the selected style", () => {
+    const style = interfaceStyles["square-mono"];
+    const copper = resolveTheme(findColorScheme("copper-light"), style);
+    const iris = resolveTheme(findColorScheme("iris-dark"), style);
+    expect(iris.vars["--bg"]).not.toBe(copper.vars["--bg"]);
+    expect(iris.vars["--radius"]).toBe(copper.vars["--radius"]);
+    expect(iris.vars["--font"]).toBe(copper.vars["--font"]);
+    expect(iris.flags["data-badge"]).toBe("bracket");
+    expect(iris.flags["data-scheme"]).toBe("dark");
+  });
+
+  test("applies Glass effects to other palettes and keeps flat palettes when using Soft Rounded", () => {
+    const graphite = findColorScheme("graphite");
+    const glass = resolveTheme(graphite, interfaceStyles.glass);
+    expect(glass.vars["--surface"]).toBe("color-mix(in srgb, #171a20 35%, transparent)");
+    expect(glass.vars["--bg-image"]).toContain(graphite.colors.accent);
     expect(glass.flags["data-blur"]).toBe("on");
 
-    const black = resolveTheme(findTheme("black"));
-    expect(black.vars["--radius-control"]).toBe("999px");
-    expect(black.flags["data-button"]).toBe("inverted");
-
-    const phosphor = resolveTheme(findTheme("phosphor"));
-    expect(phosphor.vars["--border-style"]).toBe("dashed");
-    expect(phosphor.flags["data-badge"]).toBe("bracket");
-  });
-
-  test("derives the light or dark scheme from the background", () => {
-    expect(resolveTheme(findTheme("solarized")).flags["data-scheme"]).toBe("light");
-    expect(resolveTheme(findTheme("solarized-dark")).flags["data-scheme"]).toBe("dark");
-    expect(resolveTheme(findTheme("soft-dark")).flags["data-scheme"]).toBe("dark");
-  });
-
-  test.each(["copper", "iris", "harbor"])("%s offers light and dark themes", (family) => {
-    for (const scheme of ["light", "dark"]) {
-      const id = `${family}-${scheme}`;
-      expect(readThemeId({ id })).toBe(id);
-      expect(resolveTheme(findTheme(id)).flags["data-scheme"]).toBe(scheme);
-    }
-  });
-
-  test("keeps opaque panels and a flat background when effects are off", () => {
-    const graphite = resolveTheme(findTheme("graphite"));
-    expect(graphite.vars["--surface"]).toBe("#171a20");
-    expect(graphite.vars["--bg-image"]).toBe("#0f1115");
-    expect(graphite.flags["data-blur"]).toBe("off");
+    const flat = resolveTheme(findColorScheme("glass"), interfaceStyles.rounded);
+    expect(flat.vars["--surface"]).toBe("#2a2545");
+    expect(flat.vars["--bg-image"]).toBe("#0d0b16");
+    expect(flat.flags["data-blur"]).toBe("off");
   });
 });
 
-describe("readThemeId", () => {
+describe("readAppearance", () => {
   test.each([
-    ["gruvbox-dark", "copper-dark"],
-    ["gruvbox-light", "copper-light"],
-    ["tokyonight-dark", "iris-dark"],
-    ["tokyonight-light", "iris-light"],
-    ["one-dark", "harbor-dark"],
-    ["one-light", "harbor-light"],
-  ])("restores a saved %s selection as %s", (previousId, currentId) => {
-    expect(readThemeId({ id: previousId })).toBe(currentId);
+    ["bottleneck", "bottleneck", "square-mono"],
+    ["soft-dark", "soft-dark", "square-sans"],
+    ["black", "black", "pill"],
+    ["midnight", "midnight", "highlight"],
+    ["ember", "ember", "editorial"],
+    ["phosphor", "phosphor", "terminal"],
+    ["amber", "amber", "terminal"],
+    ["solarized", "solarized", "square-mono"],
+    ["mono", "mono", "mono-inverted"],
+    ["graphite-mono", "graphite", "square-mono"],
+    ["glass", "glass", "glass"],
+    ["gruvbox-dark", "copper-dark", "rounded"],
+    ["gruvbox-light", "copper-light", "rounded"],
+    ["tokyonight-dark", "iris-dark", "rounded"],
+    ["tokyonight-light", "iris-light", "rounded"],
+    ["one-dark", "harbor-dark", "rounded"],
+    ["one-light", "harbor-light", "rounded"],
+  ])("restores the original appearance of %s", (previousId, id, styleId) => {
+    expect(readAppearance({ id: previousId })).toEqual({ id, styleId });
   });
 
-  test("reads a known theme id from the setting value", () => {
-    expect(readThemeId({ id: "ember" })).toBe("ember");
+  test("uses an explicitly saved style and falls back for an unknown style", () => {
+    const id = "glass";
+    expect(readAppearance({ id, styleId: "rounded" })).toEqual({ id, styleId: "rounded" });
+    expect(readAppearance({ id, styleId: "constructor" })).toEqual({ id, styleId: "glass" });
+    expect(findInterfaceStyle("constructor")).toBe(interfaceStyles.rounded);
   });
 
-  test("falls back to the default for missing, malformed, or unknown values", () => {
-    for (const value of [null, "ember", ["ember"], {}, { id: 3 }, { id: "neon" }])
-      expect(readThemeId(value)).toBe(defaultThemeId);
-  });
-
-  test("findTheme falls back to the default theme", () => {
-    expect(findTheme("neon").id).toBe(defaultThemeId);
+  test("falls back to Bottleneck Square Mono for missing, malformed, or unknown values", () => {
+    for (const value of [null, "ember", ["ember"], {}, { id: 3 }, { id: "neon" }]) {
+      expect(readAppearance(value)).toEqual({ id: "bottleneck", styleId: "square-mono" });
+    }
   });
 });

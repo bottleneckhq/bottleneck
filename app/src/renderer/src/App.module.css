@@ -2779,7 +2779,19 @@ button kbd {
   color: var(--text);
 }
 
-/* Theme picker. Each preview carries its own theme's resolved tokens. */
+/* Color scheme previews use the selected interface style. */
+.colorSchemes {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.colorSchemes legend {
+  padding: 0;
+  margin-bottom: 6px;
+}
+
 .themeGrid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -2787,18 +2799,34 @@ button kbd {
 }
 
 .themeOption {
+  position: relative;
+  display: flex;
   flex-direction: column;
   align-items: stretch;
   gap: 4px;
   padding: 8px;
   background: transparent;
+  border: 1px solid var(--border);
   border-radius: calc(var(--radius) + 2px);
   text-align: left;
+  cursor: pointer;
 }
 
-.themeOption[aria-checked="true"] {
+.themeOption:has(:checked) {
   border-color: var(--accent);
   box-shadow: 0 0 0 1px var(--accent);
+}
+
+.themeOption:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.themeRadio {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
 }
 
 .themePreview {

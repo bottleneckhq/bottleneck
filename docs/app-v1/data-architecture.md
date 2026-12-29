@@ -537,6 +537,11 @@ worktree is ready. Past worktree artifacts keep their merge history.
 | `ui.workspaceLayout`            | App; the single Workspace page's layout from before tabs. Copied to the first tab when `ui.workspaceTabs` is missing, and otherwise unused.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `ui.taskWorkspace.<taskId>`     | App; split layout of the task workspace opened from the board or global task search, in the `ui.workspaceTabs.<tabId>` format. The assigned task pane stays in the layout when the workspace closes.                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
+Settings → Appearance stores the color scheme (`id`) and interface style
+(`styleId`) together in `appearance.theme`. The renderer infers the original
+style for saved presets that contain only an `id`. The two selections can then
+be changed independently.
+
 Settings → Notifications stores `ui.toastDurationSeconds` as an app-scoped
 integer from 1 to 60. Missing or invalid values default to 5 seconds. Toasts
 count only the time when they are neither hovered nor focused and no modal is
