@@ -45,6 +45,7 @@ import { TaskActivity, type ContextUsage } from "./TaskActivity";
 import type { TaskFilePreview } from "./links";
 import { CopyReferenceButton } from "./CopyReferenceButton";
 import { StatusBadge } from "./StatusBadge";
+import { StatusMenu } from "./StatusMenu";
 import { CloseIcon, MoreIcon, OpenInNewIcon } from "./icons";
 import { AgentFields, RefreshModelsButton } from "./TaskFields";
 import { Modal } from "./Modal";
@@ -1101,7 +1102,17 @@ export function TaskDetail({
   /** Where the task stands, and everything that can be done about it. */
   const step = (
     <div className={detail.step}>
-      <StatusBadge status={task.status} {...(isDraft && { label: "Draft" })} />
+      {task.conversation ? (
+        <StatusBadge status={task.status} />
+      ) : (
+        <StatusMenu
+          status={task.status}
+          layout={board.layout}
+          columnId={column.id}
+          disabled={board.busy || editsDirty || merging}
+          onMove={(id) => void moveToColumn(id)}
+        />
+      )}
       <StepNote
         task={task}
         run={lastRun}
@@ -1338,26 +1349,6 @@ export function TaskDetail({
                 >
                   Archive task
                 </button>
-                {!task.conversation && (
-                  <div role="group" aria-label="Move to" className={styles.detailMenuGroup}>
-                    <span aria-hidden="true">Move to</span>
-                    {board.layout.columns
-                      .filter(({ id }) => id !== column.id)
-                      .map(({ id, name }) => (
-                        <button
-                          key={id}
-                          role="menuitem"
-                          disabled={board.busy || editsDirty || merging}
-                          onClick={() => {
-                            setActionsOpen(false);
-                            void moveToColumn(id);
-                          }}
-                        >
-                          {name}
-                        </button>
-                      ))}
-                  </div>
-                )}
               </div>
             )}
           </div>

@@ -132,6 +132,17 @@ describe("task workspace", () => {
     expect(html).not.toContain('aria-label="Add a tag"');
   });
 
+  it("opens the board's columns from the task's status", () => {
+    const html = render("draft");
+    expect(html).toMatch(/<button[^>]*popoverTarget="[^"]+"[^>]*aria-label="Status: Draft\./i);
+    const menu = /role="menu" aria-label="Move to".*?<\/div>/.exec(html)?.[0] ?? "";
+    for (const { name } of standardLayout.columns) expect(menu).toContain(name);
+    expect(menu.match(/aria-checked="true"/g)).toHaveLength(1);
+    const placement = { columnId: ids.needsInput, status: "draft" as const };
+    expect(render("draft", { placement })).toContain('aria-label="Status: Needs input. Move task"');
+    expect(render("draft", { conversation: {} })).not.toContain('aria-label="Move to"');
+  });
+
   it("disables Queue when the draft prompt is empty", () => {
     const html = render("draft", { body: "" });
     expect(html).toMatch(/<button[^>]*disabled[^>]*>Queue <kbd>⌘⇧↵<\/kbd><\/button>/);

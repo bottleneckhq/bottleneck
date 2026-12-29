@@ -955,21 +955,6 @@ button kbd {
   flex-direction: column;
 }
 
-.detailMenuGroup {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin-top: 4px;
-  padding-top: 6px;
-  border-top: 1px solid var(--border);
-}
-
-.detailMenuGroup > span {
-  padding: 2px 9px;
-  color: var(--text-dim);
-  font-size: 11px;
-}
-
 .cards {
   flex: 1;
   min-height: 0;
@@ -1050,6 +1035,44 @@ button kbd {
 
 :global([data-badge="bracket"]) .pulse {
   display: none;
+}
+
+/* A task's status in its detail, which opens a menu of columns. */
+.statusPicker {
+  flex-shrink: 0;
+}
+
+.statusPickerButton {
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+}
+
+.statusPickerButton:hover:not(:disabled),
+.statusPickerButton:has(+ :popover-open) {
+  background: transparent;
+  filter: brightness(1.25);
+}
+
+.statusPickerMenu {
+  width: max-content;
+  min-width: 170px;
+  max-width: min(320px, calc(100vw - 16px));
+  padding: 6px;
+}
+
+.statusPickerMenu:popover-open {
+  gap: 2px;
+}
+
+.statusPickerMenu button {
+  flex-shrink: 0;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 9px;
+  border: 0;
+  background: transparent;
 }
 
 /* Task card */

@@ -158,8 +158,8 @@ warns about an unusual order, and **Arrange by workflow** fixes that. When you r
 column with cards, choose where they go. **Undo last save** loads the previous board,
 and presets give you a starting point.
 
-Moving several cards into a column that runs agents asks first. Task Detail has a
-**Move to** menu for every other column. Buttons that can't act yet, such as **Merge** while
+Moving several cards into a column that runs agents asks first. In Task Detail,
+click the task's status, such as **Draft**, to move it to any column. Buttons that can't act yet, such as **Merge** while
 the agent works, are left out. When a column has no button that finishes tasks, **Mark done**
 is in the **Task actions** menu, and unmerged work still gets a **Merge** button. The
 [CLI](../cli/README.md) board keeps its own five columns, and tasks that finish in a terminal
