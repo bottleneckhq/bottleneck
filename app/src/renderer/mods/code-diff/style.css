@@ -105,8 +105,9 @@ h1 {
 .pair {
   display: grid;
   flex: 1 0 100%;
-  grid-template-columns: auto minmax(0, max-content) auto minmax(0, max-content);
+  grid-template-columns: auto minmax(0, max-content) auto auto minmax(0, max-content) auto;
   align-items: center;
+  justify-content: start;
   gap: 6px;
 }
 

@@ -156,14 +156,16 @@ The next menu chooses what to compare:
 - **Commits** shows one commit: the task's own with a worktree, otherwise any of
   the project folder's latest 100.
 - **Branches** shows what one branch would add to another, without a checkout, merge,
-  or pull request. Choose a **Base** and a **Compare** branch from the repository's local
+  or pull request. Choose a **Compare** branch and, to its right, the
+  **Base** it would merge into, from the repository's local
   and remote-tracking branches, without Bottleneck's own `bottleneck/` task branches. It
   shows what the compare branch has committed since it split from the base, like
   `git diff base...compare`, and never uncommitted work. It starts with the task's target
   or the folder's branch against the main one. It needs only the repository, so it still
   works after a task's worktree is merged or removed, and in a project folder with a
   detached HEAD. Another directory in the first menu has its own branches, and names it
-  also has stay selected.
+  also has stay selected. The direction matters: a compare branch that is only behind the
+  base has nothing to show. The swap button after the menus reverses them.
 
 Without a task, **Uncommitted** is the default and there is no **Latest turn**.
 **Changes** can compare the folder with another branch.

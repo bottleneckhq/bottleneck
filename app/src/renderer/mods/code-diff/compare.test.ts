@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 
 import {
   availableKinds,
+  emptyMessage,
   keepComparison,
   pinnedCommits,
   savedChoice,
@@ -63,6 +64,15 @@ test("starts Branches with the work's branch against the main one", () => {
     compare: "main",
   });
   expect(start({ branches: [] })).toEqual({ kind: "changes" });
+});
+
+test("an empty branch comparison says which direction is empty", () => {
+  const compare = { kind: "branches", base: "develop", compare: "public/main" } as const;
+  expect(emptyMessage(compare)).toBe(
+    "public/main has no changes to add to develop. Swap the branches to see what develop would add to public/main.",
+  );
+  expect(emptyMessage({ ...compare, compare: "develop" })).toContain("the same branch");
+  expect(emptyMessage({ kind: "changes" })).toBe("No pending changes.");
 });
 
 test("a branch comparison replaces only the branches that are gone", () => {

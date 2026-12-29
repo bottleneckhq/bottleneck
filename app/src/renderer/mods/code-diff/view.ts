@@ -351,12 +351,17 @@ export function mountCodeDiff(
   const commitSelect = menu("menu", "Commit");
   const baseSelect = menu("menu", "Base branch");
   const compareSelect = menu("menu", "Compare branch");
+  const swap = iconButton();
+  // Lucide's arrow-left-right (ISC, https://lucide.dev).
+  swap.setIcon("Swap branches", "M8 3 4 7l4 4M4 7h16M16 21l4-4-4-4M20 17H4");
   const pair = element("div", "pair");
   pair.append(
-    element("span", "branch-label", "Base"),
-    baseSelect,
     element("span", "branch-label", "Compare"),
     compareSelect,
+    element("span", "arrow", "→"),
+    element("span", "branch-label", "Base"),
+    baseSelect,
+    swap.button,
   );
   pair.hidden = true;
   comparison.append(kindSelect, branches, commitSelect);
@@ -485,6 +490,9 @@ export function mountCodeDiff(
     );
     branchSelect.addEventListener("change", () => change({ branch: branchSelect.value }));
     commitSelect.addEventListener("change", () => change({ commit: commitSelect.value }));
+    swap.button.addEventListener("click", () =>
+      change({ base: compareSelect.value, compare: baseSelect.value }),
+    );
     for (const select of [baseSelect, compareSelect])
       select.addEventListener("change", () =>
         change({ base: baseSelect.value, compare: compareSelect.value }),

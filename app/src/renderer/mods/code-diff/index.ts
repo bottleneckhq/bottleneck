@@ -4,7 +4,7 @@ import type { DiffComparison, TaskDiff, WorkspaceState } from "#api";
 
 import type { ReplyComment } from "../../../contract/mod/comments";
 import {
-  emptyMessages,
+  emptyMessage,
   keepComparison,
   pinnedCommits,
   savedChoice,
@@ -186,7 +186,7 @@ async function load(reloadFiles = false) {
     const result = JSON.stringify(diff);
     if (result !== lastResult) {
       const compared = compare;
-      view.showChanges(diff, directory, compared, emptyMessages[compared.kind], (path) =>
+      view.showChanges(diff, directory, compared, emptyMessage(compared), (path) =>
         file(path, compared),
       );
       lastResult = result;

@@ -20,7 +20,7 @@ export const comparisonLabels: Record<ComparisonKind, string> = {
   branches: "Branches",
 };
 
-export const emptyMessages: Record<DiffComparison["kind"], string> = {
+const emptyMessages: Record<Exclude<DiffComparison["kind"], "branches">, string> = {
   changes: "No pending changes.",
   uncommitted: "No uncommitted changes.",
   staged: "No staged changes.",
@@ -28,8 +28,16 @@ export const emptyMessages: Record<DiffComparison["kind"], string> = {
   turn: "No changes in the latest turn.",
   commit: "This commit changes no files.",
   commits: "Together, these commits change no files.",
-  branches: "The compare branch has no changes since it split from the base branch.",
 };
+
+/** Says why nothing is listed. Between branches, the direction matters, so it names both. */
+export function emptyMessage(comparison: DiffComparison): string {
+  if (comparison.kind !== "branches") return emptyMessages[comparison.kind];
+  const { base, compare } = comparison;
+  return base === compare
+    ? "Base and Compare are the same branch."
+    : `${compare} has no changes to add to ${base}. Swap the branches to see what ${base} would add to ${compare}.`;
+}
 
 /** The project commits another pane asked to show, or null for this pane's own comparison. */
 export function pinnedCommits(
