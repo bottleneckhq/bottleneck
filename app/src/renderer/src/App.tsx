@@ -422,6 +422,23 @@ export function App() {
     showView(id);
     setModal(null);
   }
+  /** Opens a task's details in a new workspace tab named after it. */
+  async function openTaskTab(taskId: string) {
+    const task = board.tasks.find((item) => item.id === taskId);
+    if (!task || (dirty && !window.confirm("Discard unsaved changes?"))) return;
+    try {
+      const id = await workspaceTabs.addWithLayout(task.title, {
+        paneId: window.crypto.randomUUID(),
+        content: { kind: "task", id: taskId },
+      });
+      if (id) showView(id);
+    } catch (reason) {
+      board.setError(errorMessage(reason));
+    }
+  }
+  const onOpenTaskInTab = workspaceTabs.tabs
+    ? (taskId: string) => void openTaskTab(taskId)
+    : undefined;
   /** Swaps the journal dialog for the journal. An unsaved note waits in the dialog. */
   function openJournal() {
     if (!journalPage) board.setError("Turn on Notes in Settings → Mods to open the journal.");
@@ -771,6 +788,7 @@ export function App() {
                   theme={modTheme}
                   terminalTaskIds={terminalTaskIds}
                   onOpenTask={selectTask}
+                  onOpenTaskInTab={onOpenTaskInTab}
                   onOpenProject={openProjectPage}
                   onOpenEpic={openEpic}
                   onCloseWorkspace={() => removeTab(id)}
@@ -789,6 +807,7 @@ export function App() {
                 theme={modTheme}
                 terminalTaskIds={terminalTaskIds}
                 onOpenTask={selectTask}
+                onOpenTaskInTab={onOpenTaskInTab}
                 onOpenProject={openProjectPage}
                 onOpenEpic={openEpic}
                 onTerminalPaneChange={updateTerminalPane}
@@ -856,6 +875,7 @@ export function App() {
                     setSelectedId(null);
                 }}
                 onOpenFile={(preview) => openDetailPreview(selected.id, preview)}
+                onOpenInTab={onOpenTaskInTab && (() => onOpenTaskInTab(selected.id))}
                 onOpenProject={() => openProjectPage(selected.projectId)}
                 onOpenEpic={openEpic}
                 onDirtyChange={setDirty}

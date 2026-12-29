@@ -6,6 +6,7 @@ import { App } from "./App";
 import { Board } from "./board/Board";
 import { JournalPane } from "./board/JournalPane";
 import { SearchDialog } from "./board/SearchDialog";
+import { TaskDetail } from "./board/TaskDetail";
 import type { AgentCatalog } from "./board/agent-catalog";
 import type * as CatalogModule from "./board/agent-catalog";
 import { standardLayout } from "../../shared/board-layout";
@@ -42,6 +43,7 @@ const mocks = vi.hoisted(() => ({
       { id: "third", number: 3, name: "Release" },
     ],
     add: vi.fn(() => "new"),
+    addWithLayout: vi.fn(),
     remove: vi.fn(),
   },
 }));
@@ -441,6 +443,28 @@ it("opens a search result in the same task workspace as its board card", () => {
   const [registerFromBoard, boardView] = shown();
   expect(boardView).toBe(view);
   expect(registerFromBoard(workspaces)).toBe(workspaces);
+});
+
+it("opens a task in a new workspace tab named after it, and reports a failed save", async () => {
+  mocks.board.tasks = [card("found")];
+  vi.stubGlobal("window", { ...window, crypto: { randomUUID: () => "pane" } });
+  // State that starts as null, including the selected task, reads the mocked modal.
+  mocks.modal = "found";
+  const props = find(App(), TaskDetail)?.props as ReactModule.ComponentProps<typeof TaskDetail>;
+  mocks.setState.mockClear();
+  mocks.tabs.addWithLayout.mockResolvedValueOnce("new");
+  props.onOpenInTab?.();
+  await vi.waitFor(() => expect(mocks.setState).toHaveBeenCalledWith("new"));
+  expect(mocks.tabs.addWithLayout).toHaveBeenCalledExactlyOnceWith("Task found", {
+    paneId: "pane",
+    content: { kind: "task", id: "found" },
+  });
+
+  mocks.setState.mockClear();
+  mocks.tabs.addWithLayout.mockRejectedValueOnce(new Error("Disk full"));
+  props.onOpenInTab?.();
+  await vi.waitFor(() => expect(mocks.board.setError).toHaveBeenCalledWith("Disk full"));
+  expect(mocks.setState).not.toHaveBeenCalled();
 });
 
 it("opens a toast's task in its workspace, unless the task is gone", () => {

@@ -87,6 +87,7 @@ export function Workspace({
   mods,
   theme,
   onOpenTask,
+  onOpenTaskInTab,
   onOpenProject,
   onOpenEpic,
   shown = active,
@@ -106,6 +107,8 @@ export function Workspace({
   mods: ModsState;
   theme: ModTheme;
   onOpenTask: (id: string) => void;
+  /** Opens a task in a new workspace tab. Undefined until the saved tabs load. */
+  onOpenTaskInTab?: ((id: string) => void) | undefined;
   onOpenProject: (id: string) => void;
   onOpenEpic: (id: string) => void;
   initialTaskId?: string;
@@ -551,6 +554,12 @@ export function Workspace({
                     onOpenProject={() => onOpenProject(task.projectId)}
                     onOpenEpic={onOpenEpic}
                     onOpenFile={(preview) => openFilePreview(paneId, task.id, preview)}
+                    onOpenInTab={
+                      // A tab that shows only this task is already what the button would open.
+                      onOpenTaskInTab && (initialTaskId || panes.length > 1)
+                        ? () => onOpenTaskInTab(task.id)
+                        : undefined
+                    }
                     onOpenDiff={canOpenDiff ? () => openDiff(paneId, task.id) : undefined}
                     dirtyPanes={dirtyPanes.current}
                     paneId={paneId}
@@ -711,6 +720,7 @@ function WorkspaceTask({
   onOpenEpic,
   onOpenDiff,
   onOpenFile,
+  onOpenInTab,
   dirtyPanes,
   paneId,
 }: {
@@ -724,6 +734,7 @@ function WorkspaceTask({
   onOpenEpic: (id: string) => void;
   onOpenDiff?: (() => void) | undefined;
   onOpenFile: (preview: TaskFilePreview) => void;
+  onOpenInTab: (() => void) | undefined;
   dirtyPanes: Set<string>;
   paneId: string;
 }) {
@@ -749,6 +760,7 @@ function WorkspaceTask({
       onOpenEpic={onOpenEpic}
       onOpenDiff={onOpenDiff}
       onOpenFile={onOpenFile}
+      onOpenInTab={onOpenInTab}
       onDirtyChange={onDirtyChange}
     />
   );

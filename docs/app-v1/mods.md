@@ -19,6 +19,10 @@ Click the current tab to rename it in place. Enter or clicking elsewhere saves t
 name, and Escape cancels. A blank name goes back to the numbered one. Clicking
 another tab, or the current one while a task's detail covers it, shows that workspace.
 
+**Open in new tab** in a task's header opens its Task Detail in a new workspace tab
+named after the task. The task's own workspace and its layout stay as they were. The
+button is hidden in a tab whose only pane is that task.
+
 A workspace starts with an empty pane that lists its available content. Click an
 enabled bundled or personal mod, Task Detail, Task List, [Files](#files), or [Browser](browser.md)
 to open it in that slot. Task Detail opens task search. Type in the focused

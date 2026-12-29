@@ -45,7 +45,7 @@ import { TaskActivity, type ContextUsage } from "./TaskActivity";
 import type { TaskFilePreview } from "./links";
 import { CopyReferenceButton } from "./CopyReferenceButton";
 import { StatusBadge } from "./StatusBadge";
-import { CloseIcon, MoreIcon } from "./icons";
+import { CloseIcon, MoreIcon, OpenInNewIcon } from "./icons";
 import { AgentFields, RefreshModelsButton } from "./TaskFields";
 import { Modal } from "./Modal";
 import { TaskTitle } from "./TaskTitle";
@@ -115,6 +115,7 @@ export function TaskDetail({
   onDirtyChange,
   onOpenDiff,
   onOpenFile,
+  onOpenInTab,
 }: {
   task: Task;
   project: Project | undefined;
@@ -129,6 +130,8 @@ export function TaskDetail({
   onDirtyChange: (dirty: boolean) => void;
   onOpenFile: (preview: TaskFilePreview) => void;
   onOpenDiff?: (() => void) | undefined;
+  /** Opens the task in a new workspace tab. */
+  onOpenInTab?: (() => void) | undefined;
 }) {
   const [draft, setDraft] = useState(promptDraftFor(task));
   const execution = useTaskExecution(task.id, active);
@@ -1243,6 +1246,17 @@ export function TaskDetail({
           />
         </div>
         <div className={detail.headActions}>
+          {onOpenInTab && (
+            <button
+              type="button"
+              className={styles.iconButton}
+              aria-label="Open in new tab"
+              title="Open in new tab"
+              onClick={onOpenInTab}
+            >
+              <OpenInNewIcon />
+            </button>
+          )}
           <CopyReferenceButton
             iconOnly
             reference={{ kind: "task", id: task.id }}
