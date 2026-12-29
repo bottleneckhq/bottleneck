@@ -28,6 +28,7 @@ export function Board({
   showWarmCacheIndicators = false,
   busy,
   onSelect,
+  onOpenEpic,
   onMove,
   onCreate,
   onEditColumn,
@@ -45,6 +46,7 @@ export function Board({
   showWarmCacheIndicators?: boolean;
   busy: boolean;
   onSelect: (id: string) => void;
+  onOpenEpic: (id: string) => void;
   onMove: (tasks: Task[], columnId: string) => Promise<void>;
   onCreate: () => void;
   onEditColumn: (columnId: string) => void;
@@ -238,6 +240,10 @@ export function Board({
                     projects.find((project) => project.id === task.projectId)?.name ?? "Project"
                   }
                   epicTitle={task.epicId && epicTitles?.get(task.epicId)}
+                  onOpenEpic={(id) => {
+                    setSelection(noCards);
+                    onOpenEpic(id);
+                  }}
                   selected={selectedCards.has(task.id)}
                   showStatus={!inLanding && agentStatuses.has(task.status)}
                   running={runningTaskIds.has(task.id)}

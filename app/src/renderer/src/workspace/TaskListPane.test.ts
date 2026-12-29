@@ -35,6 +35,7 @@ function render(tasks: Task[]) {
         cardWorkspaces: new Map(),
       },
       onOpenTask: vi.fn(),
+      onOpenEpic: vi.fn(),
     }),
   );
 }

@@ -38,6 +38,7 @@ function render(tasks: Task[], options: Partial<ComponentProps<typeof Board>> = 
       activityPreviews: new Map(),
       busy: false,
       onSelect: vi.fn(),
+      onOpenEpic: vi.fn(),
       onMove: vi.fn(),
       onCreate: vi.fn(),
       onEditColumn: vi.fn(),

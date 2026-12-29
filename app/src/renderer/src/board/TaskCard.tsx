@@ -27,6 +27,7 @@ export function TaskCard({
   task,
   projectName,
   epicTitle,
+  onOpenEpic,
   selected,
   showStatus = false,
   running = false,
@@ -43,6 +44,8 @@ export function TaskCard({
   projectName?: string | undefined;
   /** The title of the epic the task belongs to, if any. */
   epicTitle?: string | undefined;
+  /** Opens the epic when its tag is clicked. */
+  onOpenEpic?: ((id: string) => void) | undefined;
   selected: boolean;
   /** Show the status on cards displayed outside a status column. */
   showStatus?: boolean;
@@ -135,7 +138,19 @@ export function TaskCard({
             </span>
           )}
           {epicTitle && (
-            <span className={`${styles.tag} ${styles.epicTag}`} title={`Epic: ${epicTitle}`}>
+            // The card is a button, so the tag can't be one too. By keyboard, the epic is
+            // reached from the task's header.
+            <span
+              className={`${styles.tag} ${styles.epicTag}`}
+              title={`Epic: ${epicTitle}`}
+              onClick={(event) => {
+                // Clicks with a modifier select cards.
+                if (!onOpenEpic || !task.epicId || event.shiftKey || event.metaKey || event.ctrlKey)
+                  return;
+                event.stopPropagation();
+                onOpenEpic(task.epicId);
+              }}
+            >
               <span className={styles.tagText}>{epicTitle}</span>
             </span>
           )}

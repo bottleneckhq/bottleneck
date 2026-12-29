@@ -616,6 +616,7 @@ export function Workspace({
                       board={board}
                       terminalTaskIds={terminalTaskIds}
                       onOpenTask={onOpenTask}
+                      onOpenEpic={onOpenEpic}
                     />
                   )}
                   {((content?.kind === "task" && !task) || (content?.kind === "mod" && !page)) && (

@@ -170,6 +170,7 @@ export function ProjectDetail({
                 key={task.id}
                 task={task}
                 epicTitle={task.epicId && epicTitles.get(task.epicId)}
+                onOpenEpic={onOpenEpic}
                 selected={false}
                 running={runningTaskIds.has(task.id)}
                 cli={cliTaskIds.has(task.id)}

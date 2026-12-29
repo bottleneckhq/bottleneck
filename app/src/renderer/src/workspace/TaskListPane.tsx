@@ -9,6 +9,7 @@ export function TaskListPane({
   board: { tasks, epics, projects, runningTaskIds, cliTaskIds, activityPreviews, cardWorkspaces },
   terminalTaskIds,
   onOpenTask,
+  onOpenEpic,
 }: {
   board: Pick<
     BoardState,
@@ -22,6 +23,7 @@ export function TaskListPane({
   >;
   terminalTaskIds?: ReadonlySet<string> | undefined;
   onOpenTask: (id: string) => void;
+  onOpenEpic: (id: string) => void;
 }) {
   const recent = useMemo(() => [...tasks].sort(compareBoardTasks), [tasks]);
   const epicTitles = useMemo(() => epicTitlesById(epics), [epics]);
@@ -40,6 +42,7 @@ export function TaskListPane({
                 task={task}
                 projectName={projectNames.get(task.projectId) ?? "Project"}
                 epicTitle={task.epicId && epicTitles.get(task.epicId)}
+                onOpenEpic={onOpenEpic}
                 selected={false}
                 showStatus
                 running={runningTaskIds.has(task.id)}

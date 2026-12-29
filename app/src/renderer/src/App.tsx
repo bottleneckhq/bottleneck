@@ -725,6 +725,7 @@ export function App() {
                 showWarmCacheIndicators={boardVisible && board.showWarmCacheIndicators}
                 busy={board.busy || movingCards}
                 onSelect={openTaskWorkspace}
+                onOpenEpic={openEpic}
                 onMove={moveTasks}
                 onCreate={() => setModal("task")}
                 onEditColumn={editBoard}
