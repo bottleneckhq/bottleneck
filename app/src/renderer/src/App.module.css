@@ -1795,6 +1795,7 @@ button kbd {
   list-style: none;
 }
 .mdTaskItem input {
+  width: auto;
   margin: 0 6px 0 -1.3em;
   vertical-align: -2px;
   accent-color: var(--accent);
