@@ -41,16 +41,22 @@
   white-space: normal;
 }
 .crumbs {
-  flex: 0 100 auto;
+  --crumb-min: 3ch;
+  --crumb-gap: 6px;
+  flex: 0 1 auto;
   display: flex;
   align-items: center;
-  gap: 6px;
-  min-width: 0;
+  gap: var(--crumb-gap);
+  min-width: var(--crumb-min);
   color: var(--text-dim);
   font-size: 12px;
 }
+/* Reserve the minimum widths of both links, the slash, and the two gaps. */
+.crumbs:has(> span) {
+  min-width: calc(2 * var(--crumb-min) + 1ch + 2 * var(--crumb-gap));
+}
 .crumbs button {
-  min-width: 3ch;
+  min-width: var(--crumb-min);
   max-width: 24ch;
   min-height: 0;
   padding: 0;
@@ -68,6 +74,11 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.crumbs > span {
+  flex: none;
+  width: 1ch;
+  text-align: center;
 }
 .tags {
   flex: 0 1 auto;
