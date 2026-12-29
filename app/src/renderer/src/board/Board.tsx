@@ -131,7 +131,7 @@ export function Board({
           <button
             type="button"
             aria-label={`Show ${item.name}, ${cards}`}
-            title={`${item.name} is hidden. Click to show its ${cards}.`}
+            title={`${item.name} is collapsed. Click to expand it.`}
             onClick={() => setOpen(item.id, true)}
           >
             <span className={styles.count}>{items.length}</span>

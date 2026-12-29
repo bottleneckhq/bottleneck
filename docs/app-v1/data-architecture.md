@@ -145,8 +145,9 @@ its rules and inspect its default statuses and outgoing routes. Changes in
 their configured destinations. **Where cards go** sets the six default destinations.
 
 A column's `show` is `always`, `withCards` (only while it has cards), `hidden` (a
-narrow strip with a count while it has cards), or `never` (nothing on the board, even
-with cards). A column that never shows still follows its rules, and its cards stay in it.
+narrow strip with a count, shown even without cards so that cards can be dropped on
+it), or `never` (nothing on the board, even with cards). A column that never shows
+still follows its rules, and its cards stay in it.
 The editor marks columns that won't appear on the board based on their visibility
 and card counts. Select an off-board column and choose **Always show this column**
 to make it visible when you save, even if it has no cards.

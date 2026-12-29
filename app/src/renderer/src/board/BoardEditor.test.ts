@@ -180,7 +180,7 @@ test("the standard map uses board order and shows the needs-input return routes"
 
 test("the map moves a new column next to Drafts when the draft order changes", () => {
   const { layout, id } = addColumn(standardLayout, ids.review)!;
-  const backlog = updateColumn(layout, id, { name: "Backlog", show: "hidden" });
+  const backlog = updateColumn(layout, id, { name: "Backlog", show: "withCards" });
   expect(mapColumns(renderEditor(backlog, id)).indexOf("Backlog")).toBe(5);
   const reordered = moveColumn(backlog, id, 1);
   const html = renderEditor(reordered, id);
@@ -198,6 +198,9 @@ test("the map moves a new column next to Drafts when the draft order changes", (
   expect(renderEditor(updateColumn(reordered, id, { show: "always" }), id)).not.toContain(
     "Always show this column",
   );
+  const collapsed = renderEditor(updateColumn(reordered, id, { show: "hidden" }), id);
+  expect(collapsed).toContain("0 cards · collapsed");
+  expect(collapsed).not.toContain("Always show this column");
 });
 
 test("the map follows finish overrides and keeps running cards in their own column", () => {

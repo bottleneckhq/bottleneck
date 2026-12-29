@@ -201,7 +201,7 @@ test("the standard board shows Queued below Working only while tasks wait", () =
 test("shows an empty column set to Always in its saved position", () => {
   const { layout, id } = addColumn(standardLayout, BOARD_COLUMN_IDS.review)!;
   const reordered = moveColumn(layout, id, 1);
-  const backlog = updateColumn(reordered, id, { name: "Backlog", show: "hidden" });
+  const backlog = updateColumn(reordered, id, { name: "Backlog", show: "withCards" });
   expect(columnNames(render([], { layout: backlog }))).not.toContain("Backlog");
   const shown = updateColumn(backlog, id, { show: "always" });
   expect(columnNames(render([], { layout: shown }))).toEqual([
@@ -239,7 +239,7 @@ test("shows what the agent is doing when the column doesn't say it", () => {
   expect(render([{ ...task, status: "working" }]).match(/>Working<\/span>/g)).toHaveLength(1);
 });
 
-test("a hidden column still counts its cards", () => {
+test("a collapsed column shows its count, even without cards", () => {
   const layout: BoardLayout = {
     ...standardLayout,
     columns: standardLayout.columns.map((item) =>
@@ -247,7 +247,9 @@ test("a hidden column still counts its cards", () => {
     ),
   };
   const done = { ...task, title: "Shipped", status: "done" } satisfies Task;
-  expect(columnNames(render([], { layout }))).not.toContain("Done");
+  const empty = render([], { layout });
+  expect(columnNames(empty)).toContain("Done");
+  expect(empty).toContain('aria-label="Show Done, 0 cards"');
   const html = render([done], { layout });
   expect(html).toContain('aria-label="Show Done, 1 card"');
   expect(html).not.toContain("Shipped");

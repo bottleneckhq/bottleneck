@@ -97,8 +97,8 @@ export const boardColumnSchema = z.looseObject({
   /** Uses this status's theme color. It doesn't tie the column to the status. */
   tone: taskStatusSchema,
   /**
-   * A `hidden` column still shows a narrow strip with a count while it has cards. A `never`
-   * column shows nothing, even with cards.
+   * A `hidden` column still shows a narrow strip with a count, even without cards, so cards can
+   * be dropped on it. A `never` column shows nothing, even with cards.
    */
   show: z.enum(["always", "withCards", "hidden", "never"]),
   /** Shown below the previous column instead of beside it. */
