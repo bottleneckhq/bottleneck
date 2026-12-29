@@ -26,7 +26,9 @@ import {
   layoutPresets,
   mainButton,
   presetLayout,
+  stackSide,
   type LayoutIssue,
+  type StackSide,
 } from "../../../shared/board-layout";
 import {
   addButton,
@@ -42,6 +44,7 @@ import {
   reviewDraft,
   ruleConditions,
   setRules,
+  stackColumn,
   updateColumn,
   type BoardDraft,
   type ColumnRules,
@@ -111,6 +114,8 @@ export function BoardEditor({
   const outgoing = routes.filter(({ from }) => from === selected.id);
   const incomingStatuses = taskStatuses.filter((status) => layout.landing[status] === selected.id);
   const selectedIndex = layout.columns.indexOf(selected);
+  const columnBefore = layout.columns[selectedIndex - 1];
+  const columnAfter = layout.columns[selectedIndex + 1];
   const selectedVisibility = columnVisibility(selected.show, review.counts.get(selected.id) ?? 0);
   const dirty = !same(layout, saved);
   const disabled = busy || saving;
@@ -269,6 +274,8 @@ export function BoardEditor({
               const warning = review.warnings.some(({ columnId }) => columnId === item.id);
               const count = review.counts.get(item.id) ?? 0;
               const visibility = columnVisibility(item.show, count);
+              const side = stackSide(item);
+              const above = side && layout.columns[side === "next" ? index + 1 : index - 1];
               return (
                 <button
                   key={item.id}
@@ -312,7 +319,7 @@ export function BoardEditor({
                     {countCards(count)}
                     {visibility === "absent" && " · off board"}
                     {visibility === "collapsed" && " · collapsed"}
-                    {item.stacked && index > 0 && " · stacked"}
+                    {above && ` · below ${above.name || "Unnamed"}`}
                   </small>
                 </button>
               );
@@ -404,14 +411,26 @@ export function BoardEditor({
                 />
               ))}
             </div>
-            <label className={styles.check}>
-              <input
-                type="checkbox"
-                checked={selected.stacked && selectedIndex > 0}
-                disabled={selectedIndex === 0}
-                onChange={(event) => edit({ stacked: event.target.checked })}
-              />
-              Stack below the previous column
+            <label>
+              Position on board
+              <select
+                value={stackSide(selected) ?? ""}
+                onChange={(event) =>
+                  change(
+                    stackColumn(
+                      layout,
+                      selected.id,
+                      (event.target.value || null) as StackSide | null,
+                    ),
+                  )
+                }
+              >
+                <option value="">Its own place</option>
+                {columnBefore && (
+                  <option value="previous">Below {columnBefore.name || "Unnamed"}</option>
+                )}
+                {columnAfter && <option value="next">Below {columnAfter.name || "Unnamed"}</option>}
+              </select>
             </label>
           </div>
 

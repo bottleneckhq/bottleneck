@@ -152,6 +152,12 @@ The editor marks columns that won't appear on the board based on their visibilit
 and card counts. Select an off-board column and choose **Always show this column**
 to make it visible when you save, even if it has no cards.
 
+The order of `columns` is the workflow's order, left to right. A column with
+`stacked: true` shares its neighbor's place on the board and is shown below it: the
+previous column, or the next one with `stackUnder: "next"`. This lets Queued come
+before Working and still sit below it. **Position on board** sets both fields.
+Moving a column keeps it below the same neighbor while the two are still side by side.
+
 `layout.landing` names the column for each status. A card in any other column has
 `placement: { columnId, status }` in its task's `extra`. A placement counts only
 while its `status` matches the task's, so a program that changes the status without

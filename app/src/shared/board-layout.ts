@@ -44,15 +44,16 @@ export const standardLayout: BoardLayout = {
       arrival: { action: "stop" },
       buttons: [{ label: null, action: "run", to: ids.queued }],
     }),
-    column({ id: ids.working, name: "Working", tone: "working", arrival: run() }),
     column({
       id: ids.queued,
       name: "Queued",
       tone: "queued",
       show: "withCards",
       stacked: true,
+      stackUnder: "next",
       arrival: run(),
     }),
+    column({ id: ids.working, name: "Working", tone: "working", arrival: run() }),
     column({
       id: ids.needsInput,
       name: "Needs input",
@@ -352,15 +353,50 @@ export function columnVisibility(show: BoardColumn["show"], cardCount: number) {
   return show === "hidden" ? "collapsed" : "full";
 }
 
+export type StackSide = "previous" | "next";
+
+/** Which neighbor a column is stacked below, or null when it has its own place. */
+export const stackSide = (item: BoardColumn): StackSide | null =>
+  item.stacked ? (item.stackUnder ?? "previous") : null;
+
+export function withStackSide(item: BoardColumn, side: StackSide | null): BoardColumn {
+  const next = { ...item, stacked: side !== null };
+  delete next.stackUnder;
+  return side === "next" ? { ...next, stackUnder: side } : next;
+}
+
+/** Gives columns their own place when there is nothing for them to be stacked below. */
+export function tidyStacks(columns: readonly BoardColumn[]): BoardColumn[] {
+  return columns.map((item, index) => {
+    const side = stackSide(item);
+    const above = columns[side === "next" ? index + 1 : index - 1];
+    // Of two columns stacked below each other, the second is on top.
+    const onTop = side === "previous" && above && stackSide(above) === "next";
+    return side && (!above || onTop) ? withStackSide(item, null) : item;
+  });
+}
+
+/** Columns that share one place on the board, in the layout's order. */
+function columnGroups(columns: readonly BoardColumn[]): BoardColumn[][] {
+  const groups: BoardColumn[][] = [];
+  for (const item of columns) {
+    const last = groups.at(-1);
+    if (last && (stackSide(item) === "previous" || stackSide(last.at(-1)!) === "next"))
+      last.push(item);
+    else groups.push([item]);
+  }
+  return groups;
+}
+
 /** Columns that share one place on the board, top to bottom. */
 export function columnStacks(columns: readonly BoardColumn[]): BoardColumn[][] {
-  const stacks: BoardColumn[][] = [];
-  for (const item of columns) {
-    const last = stacks.at(-1);
-    if (item.stacked && last) last.push(item);
-    else stacks.push([item]);
-  }
-  return stacks;
+  return columnGroups(columns).map((group) => {
+    const top = group.findIndex((item) => stackSide(item) !== "next");
+    // The columns before the top one are each stacked below the next, so the nearest comes first.
+    return top < 1
+      ? group
+      : [group[top]!, ...group.slice(0, top).reverse(), ...group.slice(top + 1)];
+  });
 }
 
 export interface LayoutIssue {
@@ -623,7 +659,7 @@ export function checkLayout(layout: BoardLayout): LayoutCheck {
 /** Orders columns the way cards move through them. Columns stacked together stay together. */
 export function arrangeByWorkflow(layout: BoardLayout): BoardLayout {
   const { landing } = layout;
-  const stacks = columnStacks(layout.columns);
+  const stacks = columnGroups(tidyStacks(layout.columns));
   const stackOf = (id: string) => stacks.find((stack) => stack.some((item) => item.id === id));
   const following = (stack: BoardColumn[]) =>
     stack
@@ -667,11 +703,7 @@ export function arrangeByWorkflow(layout: BoardLayout): BoardLayout {
   );
   return {
     ...layout,
-    columns: ordered.flatMap((stack) =>
-      stack.map((item, index) =>
-        index === 0 && item.stacked ? { ...item, stacked: false } : item,
-      ),
-    ),
+    columns: ordered.flat(),
   };
 }
 

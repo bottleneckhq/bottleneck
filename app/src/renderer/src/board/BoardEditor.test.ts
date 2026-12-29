@@ -11,6 +11,7 @@ import { describe, expect, test, vi } from "vitest";
 
 import {
   checkLayout,
+  columnStacks,
   findColumn,
   presetLayout,
   standardLayout,
@@ -26,12 +27,15 @@ import {
   removeColumn,
   reviewDraft,
   setRules,
+  stackColumn,
   updateColumn,
 } from "./board-draft";
 import { workflowRoutes } from "./board-workflow";
 import { BoardEditor } from "./BoardEditor";
 
 const names = (layout: BoardLayout) => layout.columns.map(({ name }) => name);
+const stacks = (layout: BoardLayout) =>
+  columnStacks(layout.columns).map((stack) => stack.map(({ name }) => name));
 const card = (status: TaskStatus) => ({ id: uuidv7(), status });
 const renderEditor = (layout: BoardLayout, initialColumnId: string, replaces = false) =>
   renderToStaticMarkup(
@@ -54,8 +58,8 @@ describe("changing a draft", () => {
     const added = addColumn(standardLayout, ids.review)!;
     expect(names(added.layout)).toEqual([
       "Drafts",
-      "Working",
       "Queued",
+      "Working",
       "Needs input",
       "Review",
       "New column",
@@ -73,13 +77,43 @@ describe("changing a draft", () => {
     expect(layout.columns).toHaveLength(12);
   });
 
-  test("moves columns within the board, and never stacks the first", () => {
+  test("moves columns within the board, and never stacks one below nothing", () => {
     expect(names(moveColumn(standardLayout, ids.done, 0))[0]).toBe("Done");
     expect(names(moveColumn(standardLayout, ids.drafts, 99)).at(-1)).toBe("Drafts");
-    expect(moveColumn(standardLayout, ids.queued, 0).columns[0]).toMatchObject({
-      name: "Queued",
-      stacked: false,
-    });
+    const last = moveColumn(standardLayout, ids.queued, 99).columns.at(-1)!;
+    expect(last).toMatchObject({ name: "Queued", stacked: false });
+    expect(last).not.toHaveProperty("stackUnder");
+    const after = moveColumn(standardLayout, ids.queued, 2);
+    expect(moveColumn(after, ids.queued, 0).columns[0]).toMatchObject({ stacked: false });
+  });
+
+  test("a stacked column stays below the same one when they trade places", () => {
+    const swapped = moveColumn(standardLayout, ids.queued, 2);
+    expect(names(swapped).slice(0, 3)).toEqual(["Drafts", "Working", "Queued"]);
+    expect(stacks(swapped)[1]).toEqual(["Working", "Queued"]);
+    expect(moveColumn(swapped, ids.queued, 1)).toEqual(standardLayout);
+    expect(moveColumn(standardLayout, ids.working, 1)).toEqual(swapped);
+  });
+
+  test("stacks a column below either neighbor", () => {
+    const own = stackColumn(standardLayout, ids.queued, null);
+    expect(stacks(own).slice(0, 3)).toEqual([["Drafts"], ["Queued"], ["Working"]]);
+    expect(stacks(stackColumn(own, ids.queued, "previous"))[0]).toEqual(["Drafts", "Queued"]);
+    expect(stackColumn(own, ids.queued, "next")).toEqual(standardLayout);
+    // Queued is below Working until Working goes below Queued.
+    const flipped = stackColumn(standardLayout, ids.working, "previous");
+    expect(stacks(flipped)[1]).toEqual(["Queued", "Working"]);
+  });
+
+  test("a column added inside a stack joins it", () => {
+    const { layout } = addColumn(standardLayout, ids.queued)!;
+    expect(stacks(layout)[1]).toEqual(["Working", "New column", "Queued"]);
+  });
+
+  test("offers both neighbors as places to stack below", () => {
+    const html = renderEditor(standardLayout, ids.queued);
+    expect(html).toContain('<option value="previous">Below Drafts</option>');
+    expect(html).toContain('<option value="next" selected="">Below Working</option>');
   });
 
   test("removing a column removes the buttons and rules that lead to it", () => {
@@ -187,8 +221,8 @@ test("the map moves a new column next to Drafts when the draft order changes", (
   expect(mapColumns(html)).toEqual([
     "Drafts",
     "Backlog",
-    "Working",
     "Queued",
+    "Working",
     "Needs input",
     "Review",
     "Done",

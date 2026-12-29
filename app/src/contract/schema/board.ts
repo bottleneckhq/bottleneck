@@ -101,8 +101,10 @@ export const boardColumnSchema = z.looseObject({
    * be dropped on it. A `never` column shows nothing, even with cards.
    */
   show: z.enum(["always", "withCards", "hidden", "never"]),
-  /** Shown below the previous column instead of beside it. */
+  /** Shown below a neighboring column instead of beside it: the previous one, unless `stackUnder`. */
   stacked: z.boolean(),
+  /** Stacks below the next column instead. It counts only while `stacked` is true. */
+  stackUnder: z.exactOptional(z.literal("next")),
   arrival: columnArrivalSchema,
   /** Checked in order when an agent finishes here, before `whenFinished`. */
   finishRules: z.exactOptional(z.array(finishRuleSchema).max(MAX_COLUMN_RULES)),

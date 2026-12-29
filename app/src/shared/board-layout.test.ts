@@ -13,6 +13,7 @@ import {
   arrangeByWorkflow,
   buttonLabel,
   checkLayout,
+  columnStacks,
   describeButton,
   describeColumn,
   landingColumnId,
@@ -403,8 +404,22 @@ describe("boards saved before buttons had an action", () => {
 });
 
 describe("column order", () => {
+  test("shows columns stacked from either side below the one between them", () => {
+    const layout = edit(
+      ids.drafts,
+      { stacked: true, stackUnder: "next" },
+      edit(ids.needsInput, { stacked: true }),
+    );
+    expect(columnStacks(layout.columns).map((stack) => stack.map(({ name }) => name))).toEqual([
+      ["Working", "Queued", "Drafts", "Needs input"],
+      ["Review"],
+      ["Done"],
+    ]);
+  });
+
   test("warns about backwards orders without blocking them", () => {
-    const backwards = { ...standardLayout, columns: [...standardLayout.columns].reverse() };
+    const unstacked = edit(ids.queued, { stacked: false });
+    const backwards = { ...unstacked, columns: [...unstacked.columns].reverse() };
     expect(errors(backwards)).toEqual([]);
     expect(warnings(backwards)).toEqual(
       expect.arrayContaining([

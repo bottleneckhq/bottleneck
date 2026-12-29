@@ -833,6 +833,10 @@ exports[`operation contracts are stable 1`] = `
                       ],
                       "type": "string",
                     },
+                    "stackUnder": {
+                      "const": "next",
+                      "type": "string",
+                    },
                     "stacked": {
                       "type": "boolean",
                     },
@@ -1162,6 +1166,10 @@ exports[`operation contracts are stable 1`] = `
                             "hidden",
                             "never",
                           ],
+                          "type": "string",
+                        },
+                        "stackUnder": {
+                          "const": "next",
                           "type": "string",
                         },
                         "stacked": {
@@ -1516,6 +1524,10 @@ exports[`operation contracts are stable 1`] = `
                         "hidden",
                         "never",
                       ],
+                      "type": "string",
+                    },
+                    "stackUnder": {
+                      "const": "next",
                       "type": "string",
                     },
                     "stacked": {
@@ -1881,6 +1893,10 @@ exports[`operation contracts are stable 1`] = `
                       ],
                       "type": "string",
                     },
+                    "stackUnder": {
+                      "const": "next",
+                      "type": "string",
+                    },
                     "stacked": {
                       "type": "boolean",
                     },
@@ -2210,6 +2226,10 @@ exports[`operation contracts are stable 1`] = `
                             "hidden",
                             "never",
                           ],
+                          "type": "string",
+                        },
+                        "stackUnder": {
+                          "const": "next",
                           "type": "string",
                         },
                         "stacked": {

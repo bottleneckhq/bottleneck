@@ -18,7 +18,11 @@ import {
   findColumn,
   relocateCards,
   resolveColumn,
+  stackSide,
+  tidyStacks,
+  withStackSide,
   type LayoutIssue,
+  type StackSide,
 } from "../../../shared/board-layout";
 
 /** Unsaved changes to the board. */
@@ -60,17 +64,37 @@ export function updateColumn(
   };
 }
 
-/** Moves a column to a position in the list. The first column has nothing to be stacked under. */
+/** Moves a column to a position in the list. Stacked columns stay below the same one if they can. */
 export function moveColumn(layout: BoardLayout, id: string, index: number): BoardLayout {
   const moving = findColumn(layout, id);
   if (!moving) return layout;
   const columns = layout.columns.filter((item) => item !== moving);
   columns.splice(Math.max(0, Math.min(index, columns.length)), 0, moving);
-  return { ...layout, columns: unstackFirst(columns) };
+  const followed = columns.map((item, position) => {
+    const side = stackSide(item);
+    if (!side) return item;
+    const above = layout.columns[layout.columns.indexOf(item) + (side === "next" ? 1 : -1)];
+    if (above && above === columns[position - 1]) return withStackSide(item, "previous");
+    if (above && above === columns[position + 1]) return withStackSide(item, "next");
+    return item;
+  });
+  return { ...layout, columns: tidyStacks(followed) };
 }
 
-const unstackFirst = (columns: BoardColumn[]) =>
-  columns.map((item, index) => (index === 0 && item.stacked ? { ...item, stacked: false } : item));
+/** Stacks a column below the one before or after it, or gives it its own place. */
+export function stackColumn(layout: BoardLayout, id: string, side: StackSide | null): BoardLayout {
+  const index = layout.columns.findIndex((item) => item.id === id);
+  const above = index + (side === "next" ? 1 : -1);
+  const opposite = side === "next" ? "previous" : "next";
+  const columns = layout.columns.map((item, position) => {
+    if (position === index) return withStackSide(item, side);
+    // Two columns can't be below each other.
+    if (side && position === above && stackSide(item) === opposite)
+      return withStackSide(item, null);
+    return item;
+  });
+  return { ...layout, columns: tidyStacks(columns) };
+}
 
 /**
  * Adds a column after another one, or before the last column. It starts with a button to the next
@@ -89,18 +113,26 @@ export function addColumn(
   const index = after < 0 || after >= last ? last : after + 1;
   const next = layout.columns[index];
   const id = uuidv7();
-  const columns = [...layout.columns];
-  columns.splice(index, 0, {
+  const before = layout.columns[index - 1];
+  // Between two stacked columns, joining the stack keeps it together.
+  const side =
+    next && stackSide(next) === "previous"
+      ? "previous"
+      : before && stackSide(before) === "next"
+        ? "next"
+        : null;
+  const added: BoardColumn = {
     id,
     name,
     tone: "draft",
     show: "always",
-    // Between two stacked columns, joining the stack keeps it together.
-    stacked: next?.stacked ?? false,
+    stacked: false,
     arrival: { action: "none" },
     whenFinished: null,
     buttons: next ? [{ label: null, action: next.arrival.action, to: next.id }] : [],
-  });
+  };
+  const columns = [...layout.columns];
+  columns.splice(index, 0, withStackSide(added, side));
   return { layout: { ...layout, columns }, id };
 }
 
@@ -184,7 +216,7 @@ export function removeColumn(layout: BoardLayout, id: string): BoardLayout {
     }
   return {
     ...next,
-    columns: unstackFirst(
+    columns: tidyStacks(
       next.columns
         .filter((item) => item.id !== id)
         .map((item) => ({
