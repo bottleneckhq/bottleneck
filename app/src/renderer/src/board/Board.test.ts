@@ -102,7 +102,7 @@ test("shows an opted-in warm cache indicator immediately before the timestamp", 
   } satisfies Task;
   const cache = { contextTokens: 2_000, recacheTokens: 1_800, expiresAt: updatedAt + 60_000 };
   const estimate = vi.mocked(useResumeEstimate);
-  estimate.mockReturnValue({ retryResumes: false, cache });
+  estimate.mockReturnValue({ retryResumes: false, freshAt: null, cache });
 
   expect(render([review])).not.toContain('aria-label="Warm cache"');
   expect(estimate).not.toHaveBeenCalled();
@@ -114,7 +114,11 @@ test("shows an opted-in warm cache indicator immediately before the timestamp", 
   expect(estimate).toHaveBeenCalledWith(review.id, updatedAt, "claude");
 
   for (const expiresAt of [updatedAt, null]) {
-    estimate.mockReturnValue({ retryResumes: false, cache: { ...cache, expiresAt } });
+    estimate.mockReturnValue({
+      retryResumes: false,
+      freshAt: null,
+      cache: { ...cache, expiresAt },
+    });
     expect(render([review], options)).not.toContain('aria-label="Warm cache"');
   }
   estimate.mockReset();

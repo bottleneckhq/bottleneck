@@ -2510,6 +2510,64 @@ button kbd {
   line-height: 1.5;
 }
 
+.switchChoices {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.switchChoices > legend {
+  margin-bottom: 4px;
+  padding: 0;
+}
+.switchChoices > label {
+  display: flex;
+  flex-direction: row;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.switchChoices > label:has(:checked) {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.switchChoices > label > input {
+  flex: none;
+  width: auto;
+  margin: 0;
+}
+.switchChoices > label > span {
+  flex: 1;
+  min-width: 0;
+}
+.switchChoices small {
+  color: var(--text-dim);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.switchChoiceTitle {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 12px;
+}
+.switchLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.switchLine > select {
+  width: auto;
+  max-width: 100%;
+  padding-block: 2px;
+  font-size: 11px;
+}
+
 .composerSaveStatus {
   display: flex;
   align-items: center;

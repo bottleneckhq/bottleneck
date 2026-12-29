@@ -82,6 +82,12 @@ feedback. Approval saves the chosen mode, adds a "Plan approved" reply (instead 
 tells Claude to end the read-only turn; the reply then resumes the same session
 in the chosen mode. Claude cannot enter Plan mode itself; the user switches it.
 
+A started task that [moves to another agent](data-architecture.md#switching-model-or-agent)
+uses the new agent's default mode, or the one picked in the reply footer before sending. A
+saved mode belongs to one provider, so Full Access never carries over. The optional summary
+turn resumes the previous session read-only, with every tool call refused on Claude and the
+read-only sandbox on Codex. It cannot ask for permission.
+
 ## Process and approval lifecycle
 
 1. The dispatcher starts one owned provider process in the device-local

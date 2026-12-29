@@ -86,6 +86,20 @@ test("locks the agent and model after work starts while keeping effort editable"
   expect(html).toMatch(/<select name="effortLevel"(?![^>]*disabled)/);
 });
 
+test("a started task can only move to agents that can take it over", () => {
+  const html = renderToStaticMarkup(
+    createElement(AgentFields, {
+      value: { provider: "codex", model: "fast", effortLevel: "" },
+      onChange: vi.fn(),
+      discovery,
+      defaults: { provider: "codex", model: null, effortLevel: null },
+      allowDefault: false,
+      movableTo: ["claude", "codex"],
+    }),
+  );
+  expect(html).toMatch(/<option value="claude">Claude<\/option>/);
+  expect(html).toMatch(/<option value="opencode" disabled="">OpenCode \(new tasks only\)/);
+});
 test("agent fields select concrete defaults without offering App default entries", () => {
   const html = renderToStaticMarkup(
     createElement(AgentFields, {

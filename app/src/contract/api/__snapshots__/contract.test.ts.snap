@@ -2557,6 +2557,13 @@ exports[`operation contracts are stable 1`] = `
             "maxItems": 10,
             "type": "array",
           },
+          "context": {
+            "enum": [
+              "new",
+              "full",
+            ],
+            "type": "string",
+          },
           "effortLevel": {
             "anyOf": [
               {
@@ -9116,6 +9123,14 @@ exports[`operation contracts are stable 1`] = `
           "body": {
             "type": "string",
           },
+          "context": {
+            "enum": [
+              "full",
+              "summary",
+              "new",
+            ],
+            "type": "string",
+          },
           "effortLevel": {
             "anyOf": [
               {
@@ -9131,6 +9146,9 @@ exports[`operation contracts are stable 1`] = `
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
             "type": "string",
+          },
+          "interrupt": {
+            "type": "boolean",
           },
           "model": {
             "anyOf": [

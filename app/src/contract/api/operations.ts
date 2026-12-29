@@ -49,6 +49,13 @@ const runPreferenceInput = {
   effortLevel: z.exactOptional(z.string().min(1).nullable()),
 };
 
+/**
+ * How a started task's context reaches its next model or agent. `full` resumes a session, `summary`
+ * has the previous agent write a handoff note first, and `new` sends recent messages.
+ */
+export const switchContextSchema = z.enum(["full", "summary", "new"]);
+export type SwitchContext = z.infer<typeof switchContextSchema>;
+
 /** Replaces the whole list. The app drops repeats that differ only by case. */
 const tagsInput = z.exactOptional(z.array(z.string().trim().min(1).max(MAX_TAG_LENGTH)));
 
@@ -360,7 +367,11 @@ export const operations = {
     z.object({}),
     z.object({ task: taskSchema.nullable() }),
   ),
-  /** Continues the conversation, or starts it. Agent choices apply only when starting it. */
+  /**
+   * Continues the conversation, or starts it. Agent choices apply only when starting it.
+   * `context` "new" starts a new provider session with the recent messages, and "full" resumes the
+   * current one. By default, a session left idle until its prompt cache expired is replaced.
+   */
   "conversations.send": operation(
     "conversations.send",
     z
@@ -368,6 +379,7 @@ export const operations = {
         message: z.string().trim(),
         ...runPreferenceInput,
         attachments: attachmentsInput,
+        context: z.exactOptional(z.enum(["new", "full"])),
       })
       .refine(({ message, attachments }) => message !== "" || Boolean(attachments?.length), {
         path: ["message"],
@@ -432,6 +444,13 @@ export const operations = {
       status: z.exactOptional(taskStatusSchema),
       needsInputReason: z.exactOptional(taskNeedsInputReasonSchema.nullable()),
       ...runPreferenceInput,
+      /**
+       * For a new model or agent on a started task. Without it, a new model resumes the session and
+       * a new agent gets recent messages. `summary` spends the previous agent's tokens.
+       */
+      context: z.exactOptional(switchContextSchema),
+      /** Stops the current turn so a new model, agent, or effort can continue the task now. */
+      interrupt: z.exactOptional(z.boolean()),
       tags: tagsInput,
       // Appends images to the original prompt of a draft that has never started.
       attachments: attachmentsInput,

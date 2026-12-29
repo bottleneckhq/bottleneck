@@ -11,6 +11,7 @@ import type {
 import { ApiError } from "../ipc/router.js";
 import {
   afterMerges,
+  changedPaths,
   checkedOutBranch,
   commitBase,
   commitViews,
@@ -173,6 +174,26 @@ async function choices({ source }: FoundChanges) {
     branches: await branchesIn(folder),
     commits: await recentCommits(folder, tip, target),
   };
+}
+
+/**
+ * The files a task has changed, for an agent taking it over. Without a worktree, these are the
+ * project folder's uncommitted changes. Paths in an extra directory start with its name.
+ */
+export async function taskChangedPaths(
+  { changeSource, directories }: Pick<Workspaces, "changeSource" | "directories">,
+  taskId: string,
+): Promise<string[]> {
+  const found = await Promise.all(
+    [undefined, ...directories(taskId)].map(async (directory) => {
+      const { views } = await resolve(await changeSource(taskId, { directory }), {
+        kind: "changes",
+      });
+      const paths = (await Promise.all(views.map(changedPaths))).flat();
+      return directory === undefined ? paths : paths.map((path) => `${directory}/${path}`);
+    }),
+  );
+  return found.flat();
 }
 
 /**

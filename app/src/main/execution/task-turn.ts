@@ -3,27 +3,24 @@ import type { AgentProvider, Task } from "#schema";
 import type { Database } from "../db/connection.js";
 import { createRunsRepository } from "../repositories/runs.js";
 import { isExternal } from "../services/external-runs.js";
+import { pendingSwitch, type AgentSwitch } from "./agent-switch.js";
+import { continuePrompt, handoffPrompt, returnPrompt, takeoverPrompt } from "./handoff.js";
 import { replyPrompt } from "./reply-prompt.js";
-
-function lastStart(db: Database, taskId: string) {
-  return db
-    .prepare(
-      "SELECT id, run_id, data FROM events WHERE task_id = ? AND kind = 'run.started' AND deleted_at IS NULL ORDER BY id DESC LIMIT 1",
-    )
-    .get(taskId);
-}
+import { lastStart, taskAttachments } from "./turn-events.js";
 
 /**
- * A run's start event is the durable cursor for messages included in its turn. A message with a run
- * was typed in a terminal during that turn, so the agent already has it.
+ * Messages sent since the last turn started. One with a run was typed in a terminal during that
+ * turn, so the agent already has it.
  */
-export function pendingReplies(db: Database, taskId: string): string[] {
-  const start = lastStart(db, taskId);
+export const pendingReplies = (db: Database, taskId: string): string[] =>
+  repliesAfter(db, taskId, String(lastStart(db, taskId)?.["id"] ?? ""));
+
+function repliesAfter(db: Database, taskId: string, afterId: string): string[] {
   return db
     .prepare(
       "SELECT message, data FROM events WHERE task_id = ? AND kind = 'user.message' AND run_id IS NULL AND deleted_at IS NULL AND id > ? ORDER BY id",
     )
-    .all(taskId, start?.["id"] ?? "")
+    .all(taskId, afterId)
     .map((row) => replyPrompt(row["message"], row["data"]));
 }
 
@@ -40,20 +37,84 @@ function answersPausedQuestion(db: Database, taskId: string): boolean {
   );
 }
 
-/** Images sent with the original prompt, or with the replies after the last turn started. */
-function turnAttachments(db: Database, taskId: string, scope: "original" | "pending" | "all") {
-  const owner =
-    scope === "all"
-      ? ""
-      : scope === "original"
-        ? " AND json_extract(data, '$.eventId') IS NULL"
-        : " AND json_extract(data, '$.eventId') > ?";
-  return db
+/** Whether a waiting reply asked for a new provider session. */
+function wantsFreshContext(db: Database, taskId: string): boolean {
+  return Boolean(
+    db
+      .prepare(
+        "SELECT 1 FROM events WHERE task_id = ? AND kind = 'user.message' AND run_id IS NULL AND deleted_at IS NULL AND id > ? AND json_extract(data, '$.freshContext') = 1 LIMIT 1",
+      )
+      .get(taskId, lastStart(db, taskId)?.["id"] ?? ""),
+  );
+}
+
+/**
+ * The last turn that finished before any that didn't. The user's messages since then still need an
+ * answer, although a session may already have some of them.
+ */
+function lastFinished(db: Database, taskId: string): { startId: string; interrupted: boolean } {
+  const starts = db
     .prepare(
-      `SELECT id FROM artifacts WHERE task_id = ? AND kind = 'attachment' AND deleted_at IS NULL${owner} ORDER BY id`,
+      `SELECT e.id, r.exit_reason FROM events e JOIN runs r ON r.id = e.run_id
+       WHERE e.task_id = ? AND e.kind = 'run.started' AND e.deleted_at IS NULL ORDER BY e.id DESC`,
     )
-    .all(taskId, ...(scope === "pending" ? [String(lastStart(db, taskId)?.["id"] ?? "")] : []))
-    .map((row) => String(row["id"]));
+    .all(taskId);
+  // A turn that ended to ask something did its work; the user's answer is what's new.
+  if (answersPausedQuestion(db, taskId))
+    return { startId: String(starts[0]?.["id"] ?? ""), interrupted: false };
+  const finished = starts.findIndex((start) => start["exit_reason"] === "completed");
+  return {
+    startId: finished === -1 ? "" : String(starts[finished]!["id"]),
+    interrupted: finished !== 0,
+  };
+}
+
+/** The first turn after a change of model or agent, with the context the user chose. */
+export function switchedTurn(
+  db: Database,
+  task: Task,
+  change: AgentSwitch,
+  files: readonly string[] = [],
+) {
+  const original = originalPrompt(task);
+  const { from, context, session, summary } = change;
+  const { startId, interrupted } = lastFinished(db, task.id);
+  const handoff = {
+    from: from.provider,
+    interrupted,
+    resentAfterId: startId,
+    messages: repliesAfter(db, task.id, startId).filter(Boolean),
+  };
+  if (context === "full" && session) {
+    // If its last turn didn't finish, it may not have received that turn's messages.
+    const lastTurn = db
+      .prepare(
+        "SELECT id FROM events WHERE task_id = ? AND run_id = ? AND kind = 'run.started' AND deleted_at IS NULL",
+      )
+      .get(task.id, session.run.id)?.["id"];
+    const before = db
+      .prepare(
+        "SELECT MAX(id) AS id FROM events WHERE task_id = ? AND kind = 'run.started' AND id < ? AND deleted_at IS NULL",
+      )
+      .get(task.id, String(lastTurn ?? ""))?.["id"];
+    const afterId = String((session.run.exitReason === "completed" ? lastTurn : before) ?? "");
+    return {
+      prompt: returnPrompt(db, task.id, { ...handoff, sessionId: session.id, afterId }),
+      attachmentIds: taskAttachments(db, task.id, {
+        original: false,
+        afterId: afterId < startId ? afterId : startId,
+      }),
+      resumeSessionId: session.id,
+    };
+  }
+  return {
+    prompt: takeoverPrompt(db, task.id, original, {
+      ...handoff,
+      summary: context === "summary" ? summary : null,
+      files,
+    }),
+    attachmentIds: taskAttachments(db, task.id, { original: true, afterId: startId }),
+  };
 }
 
 export function taskTurnState(
@@ -79,24 +140,75 @@ export function taskTurnState(
   return { data, pending, retry, continuation, sessionId, previous };
 }
 
-export function taskTurn(db: Database, task: Task, deviceId: string, provider: AgentProvider) {
+/** The title only labels the card. Tasks started from the CLI with a short prompt keep it there. */
+const originalPrompt = (task: Task) => (task.body.trim() ? task.body : task.title);
+
+/** `files` are what the task has changed, for an agent that takes it over. */
+export function taskTurn(
+  db: Database,
+  task: Task,
+  deviceId: string,
+  provider: AgentProvider,
+  files: readonly string[] = [],
+) {
   const state = taskTurnState(db, task.id, deviceId, provider);
   const { data, pending, retry, continuation } = state;
-  const sessionId = continuation ? state.sessionId : null;
-  // The title only labels the card. Tasks started from the CLI with a short prompt keep it there.
-  const original = task.body.trim() ? task.body : task.title;
+  const fresh = pending.length > 0 && wantsFreshContext(db, task.id);
+  const sessionId = continuation && !fresh ? state.sessionId : null;
+  // A fresh turn that failed before its session was saved left a prompt that stands on its own.
+  const resend = retry && data["fresh"] === true;
+  const original = originalPrompt(task);
+  const afterStart = String(lastStart(db, task.id)?.["id"] ?? "");
+  const inBotFolder = data["botFolder"] === true;
+  const change = pendingSwitch(db, task, deviceId);
+  if (change && !(change.context === "full" && change.session?.latest)) {
+    const turn = switchedTurn(db, task, change, files);
+    return {
+      ...turn,
+      continuation: true,
+      fresh: !turn.resumeSessionId,
+      inBotFolder,
+      change,
+    };
+  }
+  // The session has the whole conversation, so there is nothing to send but an instruction.
+  if (change && !continuation && state.sessionId)
+    return {
+      prompt: continuePrompt,
+      attachmentIds: [],
+      continuation: true,
+      fresh: false,
+      resumeSessionId: state.sessionId,
+      inBotFolder,
+      change,
+    };
   let prompt = original;
-  let attachmentIds = turnAttachments(db, task.id, "original");
-  if (continuation) {
-    if (sessionId) {
+  let attachmentIds = taskAttachments(db, task.id, { original: true, afterId: null });
+  if (fresh) {
+    attachmentIds = taskAttachments(db, task.id, { original: false, afterId: afterStart });
+    // A slash command must come first, and these two providers shouldn't be sent replayed history.
+    prompt =
+      pending[0]?.trimStart().startsWith("/") ||
+      provider === "antigravity" ||
+      provider === "opencode"
+        ? pending.filter(Boolean).join("\n\n")
+        : handoffPrompt(db, task.id, original, {
+            afterId: afterStart,
+            messages: pending,
+          });
+  } else if (continuation) {
+    if (sessionId || resend) {
       prompt = [retry && typeof data["prompt"] === "string" ? data["prompt"] : "", ...pending]
         .filter(Boolean)
         .join("\n\n");
       const retried =
         retry && Array.isArray(data["attachmentIds"]) ? data["attachmentIds"].map(String) : [];
-      attachmentIds = [...retried, ...turnAttachments(db, task.id, "pending")];
+      attachmentIds = [
+        ...retried,
+        ...taskAttachments(db, task.id, { original: false, afterId: afterStart }),
+      ];
     } else {
-      attachmentIds = turnAttachments(db, task.id, "all");
+      attachmentIds = taskAttachments(db, task.id, { original: true, afterId: "" });
       // If no provider session was saved, reconstruct the conversation from persisted text.
       const rows = db
         .prepare(
@@ -123,8 +235,12 @@ export function taskTurn(db: Database, task: Task, deviceId: string, provider: A
     prompt,
     attachmentIds,
     continuation,
+    /** Starts a new session although an earlier one exists, or resends such a turn. */
+    fresh: fresh || (resend && !sessionId),
     ...(sessionId ? { resumeSessionId: sessionId } : {}),
     /** Whether the session being resumed started in the bot's folder rather than General's. */
-    inBotFolder: data["botFolder"] === true,
+    inBotFolder,
+    /** The change of model or agent this turn makes. */
+    ...(change ? { change } : {}),
   };
 }

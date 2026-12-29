@@ -238,7 +238,7 @@ const examples = {
   "epics.setTask": { input: { taskId: id, epicId: null }, output: { task } },
   "conversations.current": { input: {}, output: { task: { ...task, conversation: {} } } },
   "conversations.send": {
-    input: { message: "What needs me today?", provider: "claude" },
+    input: { message: "What needs me today?", provider: "claude", context: "new" },
     output: { task: { ...task, conversation: {} } },
   },
   "board.get": { input: {}, output: { layout, previous: null, problem: null } },

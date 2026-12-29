@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -156,6 +157,9 @@ func requireTask(c *store.Conn, id string) (*store.Task, error) {
 	return t, err
 }
 
+// switchProviders can take over a started task. The desktop app has the same list.
+var switchProviders = []string{"claude", "codex", "grok"}
+
 type taskEdit struct {
 	title, prompt, project *string
 	options                taskOptions
@@ -191,7 +195,7 @@ func (e taskEdit) save(s *store.Store, id string, output io.Writer) error {
 		}
 		next.ProjectID, next.Project = project.ID, project.Name
 	}
-	first, err := s.FirstProvider(id)
+	last, err := s.LastProvider(id)
 	if err != nil {
 		return err
 	}
@@ -199,12 +203,17 @@ func (e taskEdit) save(s *store.Store, id string, output io.Writer) error {
 		if before.EpicID != "" {
 			return errors.New("remove this task from its epic before moving it")
 		}
-		if first != "" {
+		if last != "" {
 			return errors.New("the project cannot change after a task has started")
 		}
 	}
-	if first != "" && o.provider != nil && *o.provider != first {
-		return errors.New("the provider cannot change after a task has started")
+	if last != "" && o.provider != nil && *o.provider != last {
+		if *o.provider == "" {
+			return errors.New("a started task needs a provider")
+		}
+		if !slices.Contains(switchProviders, *o.provider) {
+			return fmt.Errorf("a started task can only move to %s", strings.Join(switchProviders, ", "))
+		}
 	}
 
 	// Discovery can take time. Verify the task is still the same in the write
@@ -217,9 +226,6 @@ func (e taskEdit) save(s *store.Store, id string, output io.Writer) error {
 	}
 	if err := o.apply(&s.Conn, &next, folder); err != nil {
 		return err
-	}
-	if first != "" && next.Provider != before.Provider && next.Provider != first {
-		return errors.New("the provider cannot change after a task has started")
 	}
 	var fields []string
 	if err := s.Tx(func(c *store.Conn) error {
@@ -236,7 +242,7 @@ func (e taskEdit) save(s *store.Store, id string, output io.Writer) error {
 		}
 		preferences := next.ProjectID != before.ProjectID || next.Provider != before.Provider ||
 			next.Model != before.Model || next.Effort != before.Effort || o.mode != nil
-		if preferences && (active || current.Status == store.Working || current.Status == store.Queued && first != "" || agent.TaskOpen(id)) {
+		if preferences && (active || current.Status == store.Working || current.Status == store.Queued && last != "" || agent.TaskOpen(id)) {
 			return errors.New("wait for the current turn to finish before changing task settings")
 		}
 		if e.prompt != nil && (current.Status == store.Working || current.Status == store.Queued || active || agent.TaskOpen(id)) {
@@ -277,7 +283,13 @@ func (e taskEdit) save(s *store.Store, id string, output io.Writer) error {
 		if err := c.Edit(&next); err != nil {
 			return err
 		}
-		return c.AddEvent(id, "", "task.updated", "Task updated", map[string]any{"fields": fields})
+		data := map[string]any{"fields": fields}
+		if last != "" && (next.Provider != before.Provider || next.Model != before.Model) {
+			// Replaces what was picked in the app for an earlier change. Without a choice,
+			// a new model resumes the session and a new agent gets recent messages.
+			data["switchContext"] = nil
+		}
+		return c.AddEvent(id, "", "task.updated", "Task updated", data)
 	}); err != nil {
 		return err
 	}

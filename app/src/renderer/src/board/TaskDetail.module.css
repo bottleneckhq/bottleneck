@@ -159,6 +159,21 @@
 .what .failure {
   color: var(--danger);
 }
+/* Where a new session, model, or agent took over. */
+.what .divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+.divider::before,
+.divider::after {
+  content: "";
+  flex: 1;
+  min-width: 10px;
+  border-top: 1px solid var(--border);
+}
 .said strong {
   color: var(--accent);
 }

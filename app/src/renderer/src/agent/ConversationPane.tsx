@@ -1,11 +1,12 @@
 import { GENERAL_PROJECT_ID, agentProviderSchema, type Run, type Task } from "#schema";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { api } from "../api";
 import app from "../App.module.css";
 import type { ComposerDraft } from "../board/composer-draft";
 import { CloseIcon } from "../board/icons";
 import type { TaskFilePreview } from "../board/links";
+import { ResumeGauge, useResumeEstimate } from "../board/ResumeGauge";
 import { TaskActivity, type ContextUsage } from "../board/TaskActivity";
 import { needsInputLabels, providerLabels } from "../board/task-display";
 import { executionModeControl, useTaskExecution } from "../board/TaskPermissions";
@@ -13,6 +14,7 @@ import { TaskReply } from "../board/TaskReply";
 import type { BoardState } from "../board/use-board";
 import { useReplyDraft } from "../board/use-reply-draft";
 import styles from "./agent.module.css";
+import { FreshStartNotice, useTimeReached, type ContextChoice } from "./FreshStartNotice";
 import type { Conversation } from "./use-conversation";
 
 type AgentChoice = Pick<ComposerDraft, "provider" | "model" | "effortLevel">;
@@ -66,6 +68,15 @@ export function ConversationPane({
   const running = task?.status === "working" || task?.status === "queued";
   const turnLock = running ? "Wait for the current turn to finish." : undefined;
   const mode = executionModeControl(execution);
+  const [context, setContext] = useState<ContextChoice | null>(null);
+  const provider = task && !running ? (runs?.at(-1)?.provider ?? task.provider) : null;
+  const resumeEstimate = useResumeEstimate(
+    task?.id ?? "",
+    task?.updatedAt ?? 0,
+    provider === "claude" || provider === "codex" ? provider : null,
+  );
+  const resumeDescription = useId();
+  const cold = useTimeReached(resumeEstimate?.freshAt ?? null);
 
   useEffect(() => root.current?.querySelector("textarea")?.focus(), []);
 
@@ -116,6 +127,7 @@ export function ConversationPane({
     const sent = await conversation.send({
       message,
       attachments: attachments.map(({ id, filename }) => ({ id, filename })),
+      ...(task && context && { context }),
       ...(!task && {
         ...preferences,
         provider: agentProviderSchema.parse(agent.provider || board.defaults.provider),
@@ -123,6 +135,7 @@ export function ConversationPane({
     });
     if (!sent) return;
     setChoice(null);
+    setContext(null);
     clearSent(body, attachments);
   }
 
@@ -137,6 +150,7 @@ export function ConversationPane({
     )
       return;
     setChoice(null);
+    setContext(null);
     void conversation.startOver(task.id);
   }
 
@@ -159,9 +173,22 @@ export function ConversationPane({
           {statusText(task)}
         </span>
         {task && (
-          <button className={app.textButton} disabled={busy} onClick={startOver}>
-            Start over
-          </button>
+          <>
+            <button
+              className={app.textButton}
+              disabled={busy || running || context === "new"}
+              title="Start a new session with your next message, keeping this conversation"
+              onClick={() => {
+                setContext("new");
+                root.current?.querySelector("textarea")?.focus();
+              }}
+            >
+              New topic
+            </button>
+            <button className={app.textButton} disabled={busy} onClick={startOver}>
+              Start over
+            </button>
+          </>
         )}
         <button
           className={app.iconButton}
@@ -201,8 +228,21 @@ export function ConversationPane({
             ) : null,
         )}
       </div>
+      {task && !running && !answering && (
+        <FreshStartNotice
+          choice={context}
+          // A slash command runs in the session it was typed for.
+          cold={cold && !draft.body.trimStart().startsWith("/")}
+          contextTokens={resumeEstimate?.cache.contextTokens ?? null}
+          onChange={setContext}
+        />
+      )}
       <TaskReply
         {...(task && { execution })}
+        {...(resumeEstimate && {
+          resumeGauge: <ResumeGauge id={resumeDescription} cache={resumeEstimate.cache} />,
+          resumeDescription,
+        })}
         {...(answering && {
           answering: {
             agent: providerLabels[execution.state?.provider ?? board.defaults.provider],

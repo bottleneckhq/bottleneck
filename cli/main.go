@@ -48,6 +48,7 @@ tasks, add and edit take --project <name>. add uses the current folder's project
 add and edit take --title, --provider, --model, --effort and --permission-mode.
 edit takes --prompt <text> to replace the original prompt.
 Task arguments accept a UUID or a Bottleneck reference (bottleneck-task#<uuid>).
+tasks <id> --history shows every message in the task instead of the latest.
 epics accepts an epic's UUID or reference (bottleneck-epic#<uuid>).
 Use bottleneck models <provider> or the desktop agent picker for model and effort choices.
 Permission modes use the desktop app's IDs:
@@ -169,12 +170,19 @@ func status() error {
 
 func tasks(args []string) error {
 	var project string
-	ids, err := parse("tasks", args, map[string]*string{"project": &project})
+	var history bool
+	flags := commandFlags("tasks")
+	flags.StringVar(&project, "project", "", "")
+	flags.BoolVar(&history, "history", false, "")
+	ids, err := parseFlags(flags, args)
 	if err != nil {
 		return err
 	}
 	if len(ids) > 1 || len(ids) == 1 && project != "" {
 		return errors.New("use one task ID, or --project <name>")
+	}
+	if history && len(ids) == 0 {
+		return errors.New("use --history with one task ID")
 	}
 	s, err := store.Open()
 	if err != nil {
@@ -189,6 +197,9 @@ func tasks(args []string) error {
 		id, err := recordID("task", ids[0])
 		if err != nil {
 			return err
+		}
+		if history {
+			return board.History(os.Stdout, s, id)
 		}
 		return board.Show(os.Stdout, s, id)
 	}

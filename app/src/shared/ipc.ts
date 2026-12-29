@@ -7,6 +7,7 @@ import type {
 } from "./files.js";
 import type { ApiRequest, TaskChanges } from "#api";
 import type { SearchAgent } from "./agent-search.js";
+import type { SwitchOptions, SwitchOptionsRequest } from "./agent-switch.js";
 import type { BrowserEvent, BrowserRequest } from "./browser.js";
 import type { ModCatalog, ModSettingsRequest } from "../contract/mod/index.js";
 import type { ModPackage } from "../contract/mod/package.js";
@@ -21,6 +22,8 @@ export const PICK_FOLDERS_CHANNEL = "bottleneck:pick-folders";
 export const PROJECT_PATHS_CHANNEL = "bottleneck:project-paths";
 /** Desktop-only estimate for resuming the task's local Claude session. */
 export const RESUME_CHANNEL = "bottleneck:resume-estimate";
+/** Desktop-only choices for carrying a started task's context to another model or agent. */
+export const SWITCH_OPTIONS_CHANNEL = "bottleneck:switch-options";
 /** Desktop-only native compaction of a task's recorded local session. */
 export const COMPACT_CONTEXT_CHANNEL = "bottleneck:compact-context";
 /** Desktop-only creation of a local merge target for a worktree task. */
@@ -109,6 +112,8 @@ export interface CodexCacheEstimate {
 export interface ResumeEstimate {
   retryResumes: boolean;
   cache: ClaudeCacheEstimate | CodexCacheEstimate;
+  /** For the bot: when its next message starts a new session instead of resuming; null if never. */
+  freshAt: number | null;
 }
 
 /** Files with uncommitted edits in a target's folder that a merge would also change. */
@@ -207,6 +212,8 @@ export interface BottleneckBridge {
   pickFolders(): Promise<string[]>;
   projectPaths(projectId: string): Promise<ProjectPaths | null>;
   resumeEstimate(taskId: string, provider: ResumeProvider): Promise<ResumeEstimate | null>;
+  /** Null when the task has no turn to continue from. */
+  switchOptions(request: SwitchOptionsRequest): Promise<SwitchOptions | null>;
   compactContext(taskId: string): Promise<void>;
   createBranch(request: CreateBranchRequest): Promise<TaskChanges>;
   /** True when the shell should open the link in Files. */

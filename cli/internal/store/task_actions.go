@@ -8,10 +8,44 @@ import (
 	"strings"
 )
 
-// FirstProvider reads the provider of the first run that actually started.
-func (c *Conn) FirstProvider(taskID string) (string, error) {
+// LastProvider reads the provider of the latest run that actually started. A
+// started task can be about to move to another one.
+func (c *Conn) LastProvider(taskID string) (string, error) {
 	return c.text(`SELECT provider FROM runs WHERE task_id = ? AND started_at IS NOT NULL
-		AND deleted_at IS NULL ORDER BY created_at, id LIMIT 1`, taskID)
+		AND deleted_at IS NULL ORDER BY created_at DESC, id DESC LIMIT 1`, taskID)
+}
+
+// Message is one entry in a task's conversation. Provider is empty when the user wrote it.
+type Message struct {
+	Kind, Provider, Text string
+}
+
+// History lists a task's conversation after its first prompt, oldest first. A
+// finished turn is only its last reply, and one that stopped early has only its
+// progress notes. The desktop app hands tasks to a new agent by the same rules.
+func (c *Conn) History(taskID string) ([]Message, error) {
+	rows, err := c.q.Query(`SELECT e.kind, COALESCE(r.provider, ''), COALESCE(e.message, '') FROM events e
+		LEFT JOIN runs r ON r.id = e.run_id WHERE e.task_id = ? AND e.deleted_at IS NULL
+		AND (e.kind IN ('user.message', 'user.answer', 'agent.handoff_summary')
+			OR (e.kind = 'agent.message' AND r.exit_reason IS NOT 'completed')
+			OR (e.kind = 'run.exited' AND r.exit_reason = 'completed'))
+		ORDER BY e.id`, taskID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var list []Message
+	for rows.Next() {
+		var m Message
+		if err := rows.Scan(&m.Kind, &m.Provider, &m.Text); err != nil {
+			return nil, err
+		}
+		if strings.HasPrefix(m.Kind, "user.") {
+			m.Provider = "" // Typed in a terminal during a turn.
+		}
+		list = append(list, m)
+	}
+	return list, rows.Err()
 }
 
 // TaskAgent resolves the same defaults as the desktop app at first queue entry.
@@ -66,12 +100,14 @@ func (c *Conn) Queue(t *Task) error {
 		return err
 	}
 	next := *t
-	first, err := c.FirstProvider(t.ID)
+	last, err := c.LastProvider(t.ID)
 	if err != nil {
 		return err
 	}
-	if first != "" {
-		next.Provider = first
+	if last != "" {
+		if next.Provider == "" {
+			next.Provider = last
+		}
 	} else if !assigned {
 		next.Provider, next.Model, next.Effort, err = c.TaskAgent(next)
 		if err != nil {
@@ -125,11 +161,11 @@ func (c *Conn) MoveTaskSettings(id, from, to string) error {
 // are picked up when its current turn finishes.
 func (c *Conn) Reply(t *Task, message string) error {
 	if t.Status == Draft {
-		first, err := c.FirstProvider(t.ID)
+		last, err := c.LastProvider(t.ID)
 		if err != nil {
 			return err
 		}
-		if first == "" {
+		if last == "" {
 			return errors.New("start this task before sending a follow-up")
 		}
 	}

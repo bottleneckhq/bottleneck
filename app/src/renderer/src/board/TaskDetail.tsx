@@ -1,6 +1,8 @@
+import type { SwitchContext } from "#api";
 import {
   agentProviderSchema,
   GENERAL_PROJECT_ID,
+  type AgentProvider,
   type ButtonAction,
   type Project,
   type Run,
@@ -19,13 +21,15 @@ import {
 } from "react";
 
 import styles from "../App.module.css";
+import { switchTargets } from "../../../shared/agent-switch";
+import { claudeModelVersion, recachesOnEffortChange } from "../../../shared/claude-models";
 import { resolveColumn } from "../../../shared/board-layout";
 import type { BoardState } from "./use-board";
 import { dialogOpen, hasCommand, isFocusInput } from "./shortcuts";
 import { taskButtons, type TaskButton } from "./task-buttons";
 import type { AgentDraft } from "./task-draft";
 import { draftTitle, followTask, promptDraftFor, saveTaskEdits } from "./task-edits";
-import { catalogModelLabel, defaultEffort } from "./agent-catalog";
+import { cachedCatalog, catalogModelLabel, defaultEffort, selectedModel } from "./agent-catalog";
 import { useAgentCatalog } from "./use-agent-catalog";
 import { hiddenModes, visibleModes } from "./agent-visibility";
 import {
@@ -47,7 +51,8 @@ import { Modal } from "./Modal";
 import { TaskTitle } from "./TaskTitle";
 import { TagFields } from "./TaskTags";
 import { AgentSummary, StopButton, TaskReply } from "./TaskReply";
-import { ModelSwitchNotice, ResumeGauge, useResumeEstimate } from "./ResumeGauge";
+import { EffortChangeNotice, ResumeGauge, useResumeEstimate } from "./ResumeGauge";
+import { SwitchContextFields, SwitchContextLine, useSwitchOptions } from "./SwitchContext";
 import { api } from "../api";
 import { PromptInput } from "./PromptInput";
 import {
@@ -150,6 +155,12 @@ export function TaskDetail({
   const projectFieldId = useId();
   // The agent, model, and effort being picked in the agent dialog, saved together.
   const [agentDraft, setAgentDraft] = useState<ComposerDraft | null>(null);
+  // How to carry the context to another model or agent. It's for one of them, so picking a
+  // different one goes back to what the settings preselect.
+  const [switchChoice, setSwitchChoice] = useState<{
+    target: string;
+    context: SwitchContext;
+  } | null>(null);
   const [actionsOpen, setActionsOpen] = useState(false);
   const epic = board.epics.find((item) => item.id === task.epicId);
   const publishToast = useContext(ToastPublisher);
@@ -169,7 +180,7 @@ export function TaskDetail({
   const [runHistory, setRunHistory] = useState<{ taskId: string; runs: Run[] } | null>(null);
   const runs = runHistory?.taskId === task.id ? runHistory.runs : undefined;
   const hasStarted = runs?.some((run) => run.timing.startedAt !== null);
-  const agentLocked = task.status === "working" || hasStarted !== false;
+  const workStarted = task.status === "working" || hasStarted !== false;
   const isDraft = task.status === "draft";
   // A stopped task returns to Draft with its conversation intact, so it continues by reply.
   const stopped = isDraft && hasStarted === true;
@@ -183,7 +194,7 @@ export function TaskDetail({
   );
   const canEdit = task.status !== "working" && task.status !== "queued";
   const column = resolveColumn(board.layout, task);
-  const canChangePreferences = canEdit || !agentLocked;
+  const canChangePreferences = canEdit || !workStarted;
   const canComplete =
     isDraft || task.status === "pending_approval" || task.status === "needs_input";
   const { state: workspace, setState: setWorkspace } = useTaskWorkspace(task.id, active);
@@ -269,24 +280,25 @@ export function TaskDetail({
     draft.model !== (task.model ?? "") ||
     draft.effortLevel !== (task.effortLevel ?? "");
   const turnLock = canChangePreferences ? undefined : "Wait for the current turn to finish.";
+  // An agent that can't take a task over can still keep one it was already working on.
+  const movableTo =
+    workStarted && lastRun
+      ? [...(task.conversation ? [] : switchTargets), lastRun.provider]
+      : undefined;
   const promptRules = {
     // Once another project is picked, an epic chosen there must not lock it.
     projectLocked:
       task.epicId && chosenEpic && !projectDirty
         ? "Remove this task from its epic to change its project."
-        : agentLocked
+        : workStarted
           ? hasStarted === undefined
             ? "Checking task history…"
             : "Project is fixed once work starts."
           : undefined,
-    agentLocked: agentLocked
-      ? hasStarted === undefined
-        ? "Checking task history…"
-        : "The agent is fixed once work starts."
-      : undefined,
+    movableTo,
     modelLocked: hasStarted === undefined ? "Checking task history…" : turnLock,
     effortLocked: turnLock,
-    inheritDefaults: isDraft && !agentLocked,
+    inheritDefaults: isDraft && !workStarted,
   };
   // The header names the picked project, so an epic from the saved one doesn't belong beside it.
   const shownEpic = projectDirty ? undefined : epic;
@@ -376,13 +388,120 @@ export function TaskDetail({
     defaultEffort(catalog, model) ||
     "default effort";
 
-  /** Warns before a started task moves to a model that can't read its current prompt cache. */
-  function modelSwitchNotice(next: AgentDraft) {
-    const label = catalogModelLabel(catalog, next.model || null);
-    if (!hasStarted || label === catalogModelLabel(catalog, task.model)) return null;
+  // A turn in a terminal can only be stopped there.
+  const canInterrupt =
+    task.status === "working" &&
+    hasStarted === true &&
+    !isExternalRun(lastRun) &&
+    !task.conversation;
+  const turnActive = canInterrupt || Boolean(execution.state?.runId);
+  const lastModel = lastRun && lastRun.model !== "cli-default" ? lastRun.model : null;
+  /** Whether a started task would leave its last turn's model or agent, and so its prompt cache. */
+  function leavesLastModel(next: AgentDraft): boolean {
+    if (!hasStarted || !lastRun || task.conversation) return false;
+    if (next.provider !== lastRun.provider) return true;
+    const models = cachedCatalog(lastRun.provider);
+    return catalogModelLabel(models, next.model || null) !== catalogModelLabel(models, lastModel);
+  }
+  /**
+   * Moving a started task to another agent saves the exact model rather than its default, so the
+   * cache of a session it returns to is recognized as that model's.
+   */
+  function exactAgent<Draft extends AgentDraft>(next: Draft): Draft {
+    if (!hasStarted || !next.provider || next.provider === task.provider || next.model.trim())
+      return next;
+    const models = cachedCatalog(agentProviderSchema.parse(next.provider));
+    return { ...next, model: selectedModel(models, null)?.id ?? "" };
+  }
+  const nextAgent = exactAgent(agentDraft ?? draft);
+  const switching = leavesLastModel(nextAgent);
+  const nextProvider = agentProviderSchema.parse(nextAgent.provider || provider);
+  const nextCatalog = useAgentCatalog(nextProvider).catalog;
+  const switchTarget = `${nextAgent.provider}:${nextAgent.model}`;
+  const switchOptions = useSwitchOptions(
+    active && switching && task.status !== "queued"
+      ? {
+          taskId: task.id,
+          provider: nextProvider,
+          model: nextAgent.model.trim() || null,
+          defaultModel: selectedModel(nextCatalog, null)?.id ?? null,
+        }
+      : null,
+    task.updatedAt,
+  );
+  const switchContext =
+    (switchChoice?.target === switchTarget ? switchChoice.context : null) ??
+    switchOptions?.saved ??
+    switchOptions?.preselected ??
+    null;
+  const contextDirty =
+    switching && switchContext !== null && switchContext !== switchOptions?.saved;
+  const switchProps = {
+    options: switchOptions,
+    value: switchContext,
+    from: lastRun?.provider ?? provider,
+    to: nextProvider,
+    disabled: board.busy,
+  };
+  const pickContext = (context: SwitchContext) =>
+    setSwitchChoice({ target: switchTarget, context });
+
+  /** Saves a choice made after the switch itself was saved, so any way of continuing uses it. */
+  async function changeSavedContext(context: SwitchContext) {
+    pickContext(context);
+    if (!switchOptions?.saved) return;
+    setError(null);
+    try {
+      await board.updateTask({ id: task.id, context });
+    } catch (reason) {
+      setError(errorMessage(reason));
+    }
+  }
+
+  function agentNotice(next: AgentDraft) {
+    if (switching) return <SwitchContextFields {...switchProps} onChange={pickContext} />;
+    const effortOf = (level: string | null) =>
+      level || defaultEffort(cachedCatalog("claude"), lastModel);
+    if (
+      !hasStarted ||
+      lastRun?.provider !== "claude" ||
+      !lastModel ||
+      !recachesOnEffortChange(lastModel) ||
+      effortOf(next.effortLevel) === effortOf(lastRun.effort.level)
+    )
+      return null;
     return (
-      <ModelSwitchNotice model={label ?? "the CLI default"} cache={resumeEstimate?.cache ?? null} />
+      <EffortChangeNotice
+        model={claudeModelVersion(lastModel)?.label ?? lastModel}
+        cache={resumeEstimate?.cache ?? null}
+      />
     );
+  }
+
+  /** Saves the agent dialog on a started task, stopping a turn that is still running. */
+  async function saveAgent(next: ComposerDraft) {
+    if (board.busy) return;
+    setError(null);
+    try {
+      const saved = promptDraftFor(
+        await board.updateTask({
+          id: task.id,
+          ...agentInput(exactAgent(next)),
+          ...(contextDirty && { context: switchContext }),
+          ...(turnActive && { interrupt: true }),
+        }),
+      );
+      setDraft((current) => ({
+        ...current,
+        provider: saved.provider,
+        model: saved.model,
+        effortLevel: saved.effortLevel,
+      }));
+      setDraftMode(null);
+      setAgentDraft(null);
+    } catch (reason) {
+      setError(errorMessage(reason));
+    }
   }
 
   useEffect(() => {
@@ -552,9 +671,8 @@ export function TaskDetail({
         ...(canEdit && {
           body: next.body,
           projectId: next.projectId,
-          provider: next.provider ? agentProviderSchema.parse(next.provider) : null,
-          model: next.model.trim() || null,
-          effortLevel: next.effortLevel.trim() || null,
+          ...agentInput(exactAgent(next)),
+          ...(contextDirty && { context: switchContext }),
         }),
         ...(editableDraft && promptImages.length > 0 && { attachments: promptImages }),
         // Queue only after the epic and mode are saved, so a failure leaves the task a draft.
@@ -675,15 +793,14 @@ export function TaskDetail({
         const saved = await board.updateTask({
           id: task.id,
           projectId: draft.projectId,
-          provider: draft.provider ? agentProviderSchema.parse(draft.provider) : null,
-          model: draft.model.trim() || null,
-          effortLevel: draft.effortLevel.trim() || null,
+          ...agentInput(exactAgent(draft)),
+          ...(contextDirty && { context: switchContext }),
         });
         setDraft(promptDraftFor(saved));
-        if (pendingMode) {
-          if (!(await execution.change("mode", pendingMode))) return;
-          setDraftMode(null);
-        }
+      }
+      if (pendingMode) {
+        if (!(await execution.change("mode", pendingMode))) return;
+        setDraftMode(null);
       }
       await board.respondTask({ id: task.id, message: reply.trim(), ...replyExtras() });
       clearSent(true);
@@ -1355,7 +1472,14 @@ export function TaskDetail({
                   }}
                 />
               )}
-              {!agentDraft && modelSwitchNotice(draft)}
+              {!agentDraft && switching && canEdit && !turnActive && (
+                <SwitchContextLine
+                  {...switchProps}
+                  model={`${providerLabels[nextProvider]} ${modelLabel}`}
+                  onChange={(context) => void changeSavedContext(context)}
+                />
+              )}
+              {!agentDraft && !switching && canEdit && agentNotice(draft)}
               {failure}
               {replyDraft.error !== null && (
                 <p role="alert" className={styles.error}>
@@ -1367,7 +1491,7 @@ export function TaskDetail({
           contextUsage={contextUsage}
           resumeGauge={gaugeByRetry ? undefined : resumeGauge}
           {...(resumeGauge && { resumeDescription })}
-          {...(canEdit && { onPickAgent: () => setAgentDraft(draft) })}
+          {...((canEdit || canInterrupt) && { onPickAgent: () => setAgentDraft(draft) })}
         />
       )}
       {editableDraft && (
@@ -1496,13 +1620,23 @@ export function TaskDetail({
           value={agentDraft}
           onChange={(next) => setAgentDraft({ ...agentDraft, ...next })}
           board={board}
-          allowDefault={isDraft && !agentLocked}
-          agentLocked={agentLocked}
-          modelLocked={Boolean(promptRules.modelLocked)}
-          notice={modelSwitchNotice(agentDraft)}
-          valid={savable(agentDraft)}
+          allowDefault={isDraft && !workStarted}
+          movableTo={movableTo}
+          modelLocked={hasStarted === undefined}
+          notice={agentNotice(agentDraft)}
+          stops={turnActive}
+          newAgent={hasStarted && nextProvider !== lastRun?.provider ? nextProvider : null}
+          valid={
+            workStarted
+              ? contextDirty || JSON.stringify(agentDraft) !== JSON.stringify(promptDraftFor(task))
+              : savable(agentDraft)
+          }
           error={error}
           onSave={() => {
+            if (workStarted) {
+              void saveAgent(agentDraft);
+              return;
+            }
             setDraft(agentDraft);
             void save(undefined, agentDraft);
           }}
@@ -1591,9 +1725,11 @@ function TaskAgentModal({
   onChange,
   board,
   allowDefault,
-  agentLocked,
+  movableTo,
   modelLocked,
   notice,
+  stops,
+  newAgent,
   valid,
   error,
   onSave,
@@ -1603,9 +1739,13 @@ function TaskAgentModal({
   onChange: (next: AgentDraft) => void;
   board: BoardState;
   allowDefault: boolean;
-  agentLocked: boolean;
+  movableTo: readonly AgentProvider[] | undefined;
   modelLocked: boolean;
   notice: ReactNode;
+  /** Saving stops the turn that is running, then continues with these choices. */
+  stops: boolean;
+  /** The agent a started task would move to. */
+  newAgent: AgentProvider | null;
   valid: boolean;
   error: string | null;
   onSave: () => void;
@@ -1630,12 +1770,17 @@ function TaskAgentModal({
             defaults={board.defaults}
             discovery={discovery}
             allowDefault={allowDefault}
-            agentLocked={agentLocked}
+            movableTo={movableTo}
             modelLocked={modelLocked}
           />
         </fieldset>
-        {agentLocked && <p className={styles.help}>The agent is fixed once work starts.</p>}
         {notice}
+        {newAgent && (
+          <p className={styles.help}>
+            {providerLabels[newAgent]} starts in its own permission mode. Full Access doesn’t carry
+            over.
+          </p>
+        )}
         {error && (
           <p className={styles.error} role="alert">
             {error}
@@ -1647,10 +1792,16 @@ function TaskAgentModal({
             Cancel
           </button>
           <button className={styles.primary} disabled={board.busy || !valid}>
-            Save changes
+            {stops ? "Stop and switch" : "Save changes"}
           </button>
         </div>
       </form>
     </Modal>
   );
 }
+
+const agentInput = ({ provider, model, effortLevel }: AgentDraft) => ({
+  provider: provider ? agentProviderSchema.parse(provider) : null,
+  model: model.trim() || null,
+  effortLevel: effortLevel.trim() || null,
+});

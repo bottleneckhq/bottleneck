@@ -83,6 +83,9 @@ Update and restart both programs before archiving from either one.
 The agent conversation is a General task with `conversation`
 in `extra`; `tasks.list` and the CLI leave it out. `ui.agentSeenAt` records the last reply seen.
 `0008-usage-history.ts` adds the device-local usage history.
+`0010-agent-switch.ts` changes no tables. It raises the minimum compatible migration to
+10, because an earlier CLI sets a task back to its first agent when it queues it. Update
+the app and CLI together.
 Do not rewrite applied migrations: add the next numbered migration when a
 reviewed storage change needs one.
 
@@ -248,8 +251,8 @@ again. A new run clears the setting. See [agent limits](agent-limits.md).
 Defaults resolve from task, project, then app when a task first enters Queued.
 The task stores the assignment; an event with `data.agentAssigned: true`
 distinguishes assigned CLI defaults from unresolved draft nulls. A started
-task retains its project and first run's provider for future attempts,
-including after restart. Claude choices are saved as exact versions; aliases from
+task keeps its project. Its agent, model, and effort can change between turns; see
+[Switching model or agent](#switching-model-or-agent). Claude choices are saved as exact versions; aliases from
 older releases are replaced at launch. A task with no chosen model runs the newest
 Opus. When Claude reports the exact model at startup, the run and task save it and
 later turns stay on it. At launch, older tasks that saved only an alias take the
@@ -257,9 +260,9 @@ version from recorded activity, cache observations, or the Claude transcript.
 A task whose version can't be found keeps its alias, and its finished card shows
 no version. Moving to another version is an explicit model change. Before the first run, `tasks.update` may change
 `projectId` to another live project; the task, timeline, and outbox commit
-together. Task identity and prior timeline records remain intact. Model and
-effort are editable before the first run and between runs; Working and queued follow-ups
-reject preference changes. The title can change in any status. A queued task with no started run remains editable.
+together. Task identity and prior timeline records remain intact. Agent, model, and
+effort are editable before the first run and between runs. Working tasks and queued follow-ups
+reject those changes, unless `interrupt` stops the running turn to make them. The title can change in any status. A queued task with no started run remains editable.
 When no explicit
 model was selected, the run records `cli-default`; that is not a measured
 model identity. Unreported cost remains null, and budget caps currently stay
@@ -322,7 +325,7 @@ retries on this profile and stays outside the sync outbox.
 The latest `run.started` event's ID is the durable cursor separating replies
 included in that attempt from later messages. Its `data.prompt` and
 `data.continuation` allow failed follow-ups to retry after restart. Continuation
-resumes only the recorded session from the same provider and device; it never
+resumes only a session recorded for this task from the same provider and device; it never
 selects the provider's latest session. Without a usable session, core rebuilds
 context from task intent and saved user/agent messages. Provider-owned session
 files remain local even though the run contains their session ID.
@@ -368,6 +371,92 @@ openings, then lose the tasks with the oldest activity. Nothing is stored, so th
 requests don't appear in the app's usage. The app setting `search.agent` holds
 `{ provider, model }`, read by the renderer: a null provider turns agent search off, a null model uses the
 provider's smallest, and no value follows the default agent. Hidden agents never search.
+
+### Bot's sessions
+
+The Bot conversation can span several provider sessions. A long session resends its
+whole context with every request, most of it old tool output, and a return after the
+prompt cache expires sends all of it uncached. `conversations.send` therefore replaces
+the session when all of these hold:
+
+- the conversation is idle, with no replies waiting;
+- its last request had at least 30,000 tokens of context, from `resume_cache_device_local`;
+- that request was over an hour ago on Claude, or two hours ago on Codex. Claude's
+  longest cache lifetime is one hour. Codex reports none, so two hours is an estimate.
+  Other providers record no cache use and keep their session;
+- the message isn't a slash command, which acts on the current session.
+
+`context: "new"` starts a new session at any time (**New topic**), and `context: "full"`
+keeps the current one (**Keep full context**). Before an automatic fresh start, the pane
+says so and offers that choice. Plan approvals and answers to questions always keep
+their session, since they don't go through `conversations.send`.
+
+A fresh start saves an `agent.context_fresh` event, shown as a divider, and marks the
+reply's data with `freshContext`. The turn's prompt then holds the latest messages, up to
+8,000 characters and 4,000 for any one, followed by the new message. It leaves out tool
+output and earlier images. Antigravity and OpenCode get only the new message. The
+`run.started` data records `fresh`, so a retry can resend that prompt if the turn failed
+before its session was saved. The new session also loads Bot's memory file as it is then.
+Compacting a cold session would have to read all of it first, so Bottleneck doesn't.
+
+### Switching model or agent
+
+A started task can move to another model, or to Claude, Codex, or Grok. OpenCode and
+Antigravity tasks can leave but not be moved to, since neither should be sent replayed
+history. The Bot conversation's agent can't change.
+
+A prompt cache belongs to one model, so keeping a session means sending all of it uncached
+once. `tasks.update` therefore takes `context` with the new `provider` or `model`:
+
+| `context` | What the next turn gets | Cost |
+| --- | --- | --- |
+| `full` | A resumed session: the last one that ran on this model, or else this agent's latest. If it missed turns, it also gets the messages since. | The whole session uncached, unless its own cache is still warm |
+| `summary` | A new session with a note of up to 1,000 words from the previous agent, and the latest exchange | One read-only turn on the old session and model, cheap while its cache is warm |
+| `new` | A new session with up to 12,000 characters of recent messages, and 4,000 for any one | No extra model call |
+
+New sessions also get the original request, the unanswered messages in full, and up to 100
+changed file paths. An earlier summary stands in for the turns before it, and a newer one replaces it. Tool output is never copied. When messages were cut, the prompt names
+`bottleneck tasks <id> --history`, which prints the rest. Antigravity's replies are left out
+of both, since Google objects to sending them to other agents.
+
+The choice is saved as `switchContext` in the data of the `task.updated` or
+`task.status_changed` event, so it survives a restart and applies to a retry as well as a
+reply. It is pending until the next `run.started`. `execution/agent-switch.ts` works out what
+is pending and falls back to `new` when the choice isn't possible. Without a choice, as from
+the CLI, a new model resumes the session and a new agent gets `new`. A summary never runs
+unless it was asked for.
+
+The dispatcher writes the summary before the run starts. It holds an execution slot, has
+120 seconds, and can be stopped with the task. The old session is resumed with every tool
+refused, rather than compacted, so switching back loses nothing. Only Claude and Codex can
+summarize: Grok fixes a session's sandbox when it is created. The note is saved as
+`agent.handoff_summary`, and a retry reuses it. If it fails, `agent.handoff_failed` says why
+and the switch goes ahead with `new`. Its usage isn't added to a run, but it appears in the
+usage report, which reads the agents' own logs. The run that makes the switch records
+`agent.switched`, shown as a divider.
+
+Private desktop IPC returns the possible choices with estimated tokens and API-price cost, and
+the one to preselect (`execution/switch-context.ts`). `agent.switchContext` controls that.
+Balanced picks:
+
+| | Up to 60,000 tokens | Larger, old cache warm | Larger, old cache cold |
+| --- | --- | --- | --- |
+| This agent has a session | `full` | `summary` | `full` |
+| It has none | `summary` if the old cache is warm, otherwise `new` | `summary` | `new` |
+
+An earlier session whose own cache is still warm on the chosen model is kept at any size.
+To recognize that model, the dialog saves the new agent's exact default model, not null.
+An unknown size counts as small, and an unknown cache as cold. Codex reports no cache
+lifetime, so an hour is assumed.
+
+`interrupt: true` lets `tasks.update` make the change while the app's agent is working (**Stop
+and switch**). The task is queued with the change; the dispatcher stops the run, saves its
+work, and then starts the new one. The next prompt says the last turn was cut short. A
+terminal's turn can't be interrupted this way.
+
+A new agent starts in its own permission mode, and Full Access never carries over. Changing
+effort alone keeps the session. On Claude models before Opus 5.5, Sonnet 5.5, Haiku 5.5, and
+Fable 5.1 it also drops the prompt cache, and Task Detail says so.
 
 `events.list` defaults to ascending UUIDv7 order, with exclusive `afterId` and
 `beforeId` bounds, optional descending order, and a 1–500 limit (default 100).
@@ -422,6 +511,7 @@ worktree is ready. Past worktree artifacts keep their merge history.
 | `agent.defaults`                | App/project execution defaults; app UI also remembers per-provider model/effort choices in `providerDefaults`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `agent.visibility`              | App; renderer visibility exclusions for providers, per-provider models, and per-provider permission modes; preserves saved assignments and does not restrict execution                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `agent.lastPermissionModes`     | App; maps each provider to the native mode last chosen for one of its tasks (`tasks.setPermissionMode`, including New task). New task starts on it unless it is hidden; when it differs from the default, New task saves it on the created task                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `agent.switchContext`           | App; `balanced` (default), `most`, or `least`: which way of carrying context is preselected when a started task changes model or agent; edited in Settings → Models                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `execution.limits`              | App; global/per-project integers 1–32, defaults 4/1; edited in Settings → General                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `terminal.folder`               | App; folder where terminals start when a mod passes no project, an absolute or `~/` path, default `~/`; edited in Settings → General                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `terminal.paneFolders`          | App; `{ deviceId, panes: [{ paneId, start, folder }] }`, the folder each Terminal pane was last in when it differs from `start`, its starting folder. Written by main, ignored on other devices, and limited to the 200 most recently changed panes                                                                                                                                                                                                                                                                                                                                                                                                  |

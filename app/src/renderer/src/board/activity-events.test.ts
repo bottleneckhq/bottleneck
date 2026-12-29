@@ -97,6 +97,13 @@ describe("task detail activity", () => {
   });
 });
 
+it("shows that a summary is being written only until it ends", () => {
+  const started = event("agent.handoff_started", "Claude is summarizing", null);
+  const note = event("agent.handoff_summary", "The box is in the header.", null);
+  expect(visibleActivityEvents([started])).toEqual([started]);
+  expect(visibleActivityEvents([started, note])).toEqual([note]);
+});
+
 describe("task detail work summaries", () => {
   it("groups completed work and keeps the final response, replies and diagnostics visible", () => {
     const runId = uuidv7();

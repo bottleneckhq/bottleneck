@@ -2005,6 +2005,9 @@ export function createWorkspaces({
     /** Whether a worktree operation is running, so no agent may start. */
     busy: (taskId: string) => operations.has(taskId) || switching !== null,
     isIdle: () => operations.size === 0 && switching === null,
+    /** The names of the extra directories that have their own worktree in this task. */
+    directories: (taskId: string): string[] =>
+      worktrees(taskId).flatMap(({ artifact: { directory } }) => directory ?? []),
     /** Where the task's agent starts, or null for the project folder. */
     folder(taskId: string): string | null {
       const workspace = latest(taskId);

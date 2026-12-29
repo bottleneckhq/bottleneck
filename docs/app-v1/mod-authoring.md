@@ -472,7 +472,7 @@ status or needs-input change. Other edits, such as a new title, add only 1 ms.
 | `tasks.diffFile`     | `{ id, path, directory?, compare? }`                                                                    | `{ taskId, file }`: one file of that diff with every unchanged line                 |
 | `tasks.diffOptions`  | `{ id, directory? }`                                                                                    | `{ taskId, branch, targetBranch, branches, latestTurn, commits }` for `compare`     |
 | `tasks.create`       | `{ projectId, title, body, provider?, model?, effortLevel?, tags?, attachments? }`                      | `{ task: Task }` with status `draft`                                                |
-| `tasks.update`       | `{ id, projectId?, title?, body?, status?, needsInputReason?, provider?, model?, effortLevel?, tags?, attachments? }` | `{ task: Task }` |
+| `tasks.update`       | `{ id, projectId?, title?, body?, status?, needsInputReason?, provider?, model?, effortLevel?, tags?, attachments?, context?, interrupt? }` | `{ task: Task }` |
 | `tasks.move`         | `{ id, columnId, action?, discardUnmerged? }`                                                           | `{ task: Task, workspace }`: the merge it started, or null                          |
 | `tasks.delete`       | `{ id }`                                                                                                | `{ task: Task }`, now archived                                                      |
 | `tasks.respond`      | `{ id, message, attachments?, comments? }`                                                              | `{ task: Task }`                                                                    |
@@ -553,10 +553,16 @@ archives a task and returns it with `deletedAt` set. Its history and files are k
 Make actions like these explicit buttons. Ask for confirmation in the page
 before archiving.
 
-`tasks.update` can change a task's project and provider only before its
-first run. The destination project must be live. Model and effort can change
+`tasks.update` can change a task's project only before its
+first run. The destination project must be live. Provider, model, and effort can change
 before the first run or between runs; working tasks and queued follow-ups reject setting
-changes. A queued task that has never started may still change its settings.
+changes. After the first run, `provider` can only become `claude`, `codex`, or `grok`, and
+changing it clears `model` and `effortLevel` unless you pass them. Pass `context` with a new
+provider or model to choose what the next turn keeps: `full` resumes a session and may resend
+all of it uncached, `summary` has the previous agent write a note first, and `new` sends
+recent messages without an extra model call. `summary` and `full` can use a lot of the user's
+quota, so let the user choose them. `interrupt: true` stops a working agent to make the
+change and queues the task, so ask first. A queued task that has never started may still change its settings.
 Check `runs.list` for a non-null `timing.startedAt` rather than inferring this
 from task status. Core enforces the locks after restart as well. A mod that
 offers prompt shortcuts can discover models with `agents.catalog` and save

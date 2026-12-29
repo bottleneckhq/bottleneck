@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 
 import {
   RESUME_CHANNEL,
+  SWITCH_OPTIONS_CHANNEL,
   COMPACT_CONTEXT_CHANNEL,
   CREATE_BRANCH_CHANNEL,
   ADD_NOTE_CHANNEL,
@@ -48,6 +49,7 @@ const onPage = vi.fn();
 const window = { on: onWindow, webContents: { id: 7, on: onPage } } as unknown as BrowserWindow;
 const merges = { answer: vi.fn(), cancel: vi.fn() };
 const estimateResume = vi.fn(async (_taskId: string) => null);
+const switchOptions = vi.fn(async () => null);
 const compactContext = vi.fn(async (_taskId: string) => {});
 const createBranch = vi.fn();
 const searchTasks = vi.fn(async (_request: SearchTasksRequest) => [taskId]);
@@ -83,6 +85,7 @@ beforeEach(() => {
     },
     merges,
     estimateResume,
+    switchOptions,
     compactContext,
     join(root, "journal.md"),
     searchTasks,
@@ -117,6 +120,7 @@ test("opens a native folder dialog attached to the app window and returns the se
     PICK_FOLDERS_CHANNEL,
     PROJECT_PATHS_CHANNEL,
     RESUME_CHANNEL,
+    SWITCH_OPTIONS_CHANNEL,
     COMPACT_CONTEXT_CHANNEL,
     CREATE_BRANCH_CHANNEL,
     FILES_LIST_CHANNEL,
@@ -173,6 +177,16 @@ test("reads resume estimates only for a valid task ID from the app window", asyn
   await expect(estimate(event, id, "other")).rejects.toThrow();
   await expect(estimate(event, id, "codex")).resolves.toBeNull();
   expect(estimateResume).toHaveBeenCalledWith(id, "codex");
+});
+
+test("estimates a switch only for a valid agent requested by Bottleneck's top-level page", async () => {
+  const request = { taskId: uuidv7(), provider: "codex", model: null, defaultModel: null };
+  const options = handler<null>(SWITCH_OPTIONS_CHANNEL);
+  await expect(options(event, { ...request, provider: "unknown" })).rejects.toThrow();
+  await expect(options({ ...event, senderFrame: null }, request)).rejects.toThrow("only available");
+  expect(switchOptions).not.toHaveBeenCalled();
+  await options(event, request);
+  expect(switchOptions).toHaveBeenCalledWith(request);
 });
 
 test("compacts only a valid task ID requested by Bottleneck's top-level page", async () => {

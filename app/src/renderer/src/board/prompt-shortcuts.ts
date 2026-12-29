@@ -68,8 +68,10 @@ export type PromptCatalogs = Partial<Record<AgentProvider, AgentCatalog>>;
 
 export interface PromptRules {
   projectLocked?: string | undefined;
-  /** Work has started, so only the current agent's models can be picked. */
+  /** Only the current agent's models can be picked. */
   agentLocked?: string | undefined;
+  /** The agents a started task can use. Any agent can start one. */
+  movableTo?: readonly AgentProvider[] | undefined;
   modelLocked?: string | undefined;
   effortLocked?: string | undefined;
   inheritDefaults?: boolean;
@@ -147,6 +149,10 @@ export function promptOptions(
       }));
   }
   const provider = (draft.provider || defaults.provider) as AgentProvider;
+  const cannotMove = (agent: AgentProvider) =>
+    rules.movableTo && !rules.movableTo.includes(agent)
+      ? `${providerLabels[agent]} can only run new tasks.`
+      : undefined;
   const options: SettingOption[] = agentProviders
     .filter((agent) => providerVisible(visibility, agent))
     .map((agent) => ({
@@ -156,7 +162,7 @@ export function promptOptions(
       detail: "Agent",
       value: agent,
       provider: agent,
-      disabledReason: rules.agentLocked ?? rules.modelLocked,
+      disabledReason: rules.agentLocked ?? rules.modelLocked ?? cannotMove(agent),
     }));
   for (const agent of agentProviders) {
     for (const model of catalogs[agent]?.models ?? []) {
@@ -168,7 +174,10 @@ export function promptOptions(
         detail: `Model · ${providerLabels[agent]}`,
         value: model.id,
         provider: agent,
-        disabledReason: (agent === provider ? undefined : rules.agentLocked) ?? rules.modelLocked,
+        disabledReason:
+          (agent === provider ? undefined : rules.agentLocked) ??
+          rules.modelLocked ??
+          cannotMove(agent),
       });
     }
   }

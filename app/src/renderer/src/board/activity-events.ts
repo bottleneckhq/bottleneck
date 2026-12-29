@@ -6,18 +6,29 @@ export function messageSender(event: Event | undefined): string {
   return typeof column === "string" ? column : "You";
 }
 
+/** What a summary for the next agent ends with, or is replaced by. */
+const handoffKinds = new Set([
+  "agent.handoff_started",
+  "agent.handoff_summary",
+  "agent.handoff_failed",
+  "run.started",
+]);
+
 export function visibleActivityEvents(events: readonly Event[]): Event[] {
   const finalMessages = new Map<string, string>();
   for (const event of events) {
     if (event.kind === "run.exited" && event.runId && event.message)
       finalMessages.set(event.runId, event.message);
   }
+  const summarizing = events.filter((event) => handoffKinds.has(event.kind)).at(-1);
   // Completion repeats the final response after the task's status change. Keep that
   // last entry, including when older pages containing its duplicate are loaded.
   return events.filter(
     (event) =>
       event.kind !== "agent.command" &&
       event.kind !== "run.usage" &&
+      // Only while it is still happening; the note, or why there is none, replaces it.
+      (event.kind !== "agent.handoff_started" || event === summarizing) &&
       !(
         event.kind === "agent.message" &&
         event.runId &&

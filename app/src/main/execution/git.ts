@@ -1500,21 +1500,30 @@ async function newInConflict(top: string): Promise<string[]> {
   return found;
 }
 
+/** The checkout a view reads. Commit-to-commit diffs can also be read in a bare repository. */
+async function diffFolder({ folder, to }: DiffView): Promise<string> {
+  const root = await tryGit(folder, ["rev-parse", "--show-toplevel"]);
+  if (root.code === 0) return root.stdout.trim();
+  if (to !== null && (await git(folder, ["rev-parse", "--is-bare-repository"])) === "true")
+    return folder;
+  throw new Error(root.stderr.trim() || "This project has no Git checkout.");
+}
+
+/** The paths a view's changes touch, without reading any patch. */
+export async function changedPaths(view: DiffView): Promise<string[]> {
+  const top = await diffFolder(view);
+  const paths = (await trackedFiles(top, diffRange(view))).map(({ path }) => path);
+  if (view.to === null) paths.push(...(await untrackedPaths(top, view.ignored)));
+  return [...new Set(paths)];
+}
+
 /** Every changed file, or `only` one of them with all of its unchanged lines as context. */
 async function readPatches(
   view: DiffView,
   only?: string,
 ): Promise<{ files: PatchFile[]; truncated: boolean }> {
-  const { folder, from, to, ignored } = view;
-  const root = await tryGit(folder, ["rev-parse", "--show-toplevel"]);
-  // Commit-to-commit diffs can also be read in a bare repository.
-  const top =
-    root.code === 0
-      ? root.stdout.trim()
-      : to !== null && (await git(folder, ["rev-parse", "--is-bare-repository"])) === "true"
-        ? folder
-        : null;
-  if (!top) throw new Error(root.stderr.trim() || "This project has no Git checkout.");
+  const { from, to, ignored } = view;
+  const top = await diffFolder(view);
   const range = diffRange(view);
   const tracked = (await trackedFiles(top, range)).filter(
     ({ path }) => only === undefined || path === only,

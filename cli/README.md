@@ -223,6 +223,7 @@ closed. The app's Bottleneck agent uses them.
 bottleneck tasks                     # Every open task: what it waits for, what was last said
 bottleneck tasks --project my-app    # One project's
 bottleneck tasks <id>                # One task in full
+bottleneck tasks <id> --history      # Every message of one task, uncut
 bottleneck epics <id>                # An epic's notes and all its tasks
 bottleneck add "Fix the login page"  # Adds it to To do, in the current folder's project
 bottleneck add --project my-app --title "Fix login" < prompt.md
@@ -249,7 +250,11 @@ for the installed provider's model IDs and effort choices. Pick a model and effo
 the task and the least-permissive mode that lets it finish without repeated prompts.
 `fullAccess` requires an explicit choice and runs without a sandbox or permission prompts.
 The add confirmation and `bottleneck tasks <id>` show the saved choices.
-The project and provider are fixed once work starts.
+The project is fixed once work starts. The provider can still change to Claude, Codex, or
+Grok while the task is idle, which clears its model and effort unless you pass them. The next
+turn then starts a new session with recent messages. To keep a session or have the previous
+agent write a summary, switch in the desktop app. A new model alone resumes the session,
+which sends all of it uncached once.
 
 `start` and `reply` use the desktop app's execution queue. The app picks up requests while it is
 running. A reply sent during a turn waits for that turn to finish.

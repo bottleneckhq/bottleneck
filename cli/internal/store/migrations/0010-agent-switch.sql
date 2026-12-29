@@ -1,0 +1,1 @@
+UPDATE meta SET value = MAX(CAST(value AS INTEGER), 10) WHERE key = 'min_migration';

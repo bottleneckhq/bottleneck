@@ -281,18 +281,22 @@ export const claudeAdapter: AgentAdapter = {
             // Mode changes go through Bottleneck so the badge and sandbox stay accurate.
             const reason = request.compact
               ? "Context compaction does not require tools."
-              : tool === "EnterPlanMode"
-                ? "Bottleneck sets Plan mode. Ask the user to switch this task to Plan mode."
-                : tool === "ExitPlanMode" && mode !== "plan"
-                  ? "This task is not in Plan mode."
-                  : modeSandboxed(mode) &&
-                      ((unsandboxed && (mode === "plan" || tool !== "Bash")) ||
-                        (path && credentialPaths().some((root) => inside(path, root))) ||
-                        (fileWrite &&
-                          !planFile &&
-                          (!path || mode === "plan" || !roots.some((root) => inside(path, root)))))
-                    ? "Bottleneck keeps this action outside the permitted sandbox boundary."
-                    : "";
+              : request.noTools
+                ? "Answer from the conversation without tools."
+                : tool === "EnterPlanMode"
+                  ? "Bottleneck sets Plan mode. Ask the user to switch this task to Plan mode."
+                  : tool === "ExitPlanMode" && mode !== "plan"
+                    ? "This task is not in Plan mode."
+                    : modeSandboxed(mode) &&
+                        ((unsandboxed && (mode === "plan" || tool !== "Bash")) ||
+                          (path && credentialPaths().some((root) => inside(path, root))) ||
+                          (fileWrite &&
+                            !planFile &&
+                            (!path ||
+                              mode === "plan" ||
+                              !roots.some((root) => inside(path, root)))))
+                      ? "Bottleneck keeps this action outside the permitted sandbox boundary."
+                      : "";
             // Hooks run before Claude's own mode checks, so Auto and Bypass cannot skip this ask.
             if (!reason && unsandboxed && modeSandboxed(mode)) {
               respond(await reviewUnsandboxed(id, args));

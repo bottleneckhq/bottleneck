@@ -1,8 +1,12 @@
 import type { Operations } from "#api";
-import { GENERAL_PROJECT_ID, type Task } from "#schema";
+import { GENERAL_PROJECT_ID, uuidv7, type Task } from "#schema";
 import type { z } from "zod";
 
 import { transaction, type Database } from "../db/connection.js";
+import { freshContext } from "../execution/handoff.js";
+import { freshStartAt } from "../execution/resume-cache.js";
+import { pendingReplies, taskTurnState } from "../execution/task-turn.js";
+import { createEventsRepository } from "../repositories/events.js";
 import { createRunsRepository } from "../repositories/runs.js";
 import type { TaskRepliesService } from "./task-replies.js";
 import type { TasksService } from "./tasks.js";
@@ -11,23 +15,60 @@ type Input<N extends keyof Operations> = z.output<Operations[N]["input"]>;
 
 /**
  * The one conversation with Bottleneck's own agent. It is a marked task in General, so runs,
- * replies, sessions, and usage work as they do for tasks. Deleting it starts over.
+ * replies, sessions, and usage work as they do for tasks. Deleting it starts over. It can move to a
+ * new provider session along the way, which gets the recent messages but not the tool output.
  */
 export function createConversationsService(
   db: Database,
+  deviceId: string,
   tasks: TasksService,
   replies: TaskRepliesService,
+  now = Date.now,
 ) {
   const runs = createRunsRepository(db);
+  const events = createEventsRepository(db);
   const current = (): Task | null =>
     tasks
       .list({ projectId: GENERAL_PROJECT_ID })
       .filter((task) => task.conversation)
       .at(-1) ?? null;
 
+  /** Whether resuming would send a large context again after its prompt cache expired. */
+  function isCold({ id, status }: Task): boolean {
+    if (status === "queued" || status === "working" || pendingReplies(db, id).length > 0)
+      return false;
+    const provider = runs.list({ taskId: id }).at(-1)?.provider;
+    if (!provider) return false;
+    const { sessionId } = taskTurnState(db, id, deviceId, provider);
+    const freshAt = freshStartAt(db, id, deviceId, provider, sessionId);
+    return freshAt !== null && now() >= freshAt;
+  }
+
+  /** Shows in the conversation where a new session began. */
+  function markFresh(taskId: string, message: string) {
+    const timestamp = now();
+    const event = events.insert({
+      id: uuidv7(),
+      taskId,
+      runId: null,
+      kind: "agent.context_fresh",
+      message,
+      data: {},
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      deletedAt: null,
+      deviceId,
+    });
+    db.prepare("INSERT INTO change_log (entity, entity_id, changed_at) VALUES (?, ?, ?)").run(
+      "event",
+      event.id,
+      timestamp,
+    );
+  }
+
   return {
     current,
-    send({ message, attachments = [], ...agent }: Input<"conversations.send">): Task {
+    send({ message, attachments = [], context, ...agent }: Input<"conversations.send">): Task {
       return transaction(db, () => {
         const conversation = current();
         if (conversation) {
@@ -43,7 +84,13 @@ export function createConversationsService(
               attachments,
               status: "queued",
             });
-          return replies.submit({ id, message, attachments });
+          // A slash command acts on the session it was typed for.
+          const fresh =
+            context === "new" ||
+            (context !== "full" && !message.startsWith("/") && isCold(conversation));
+          if (!fresh) return replies.submit({ id, message, attachments });
+          markFresh(id, context === "new" ? "New topic" : "Fresh session after a break");
+          return replies.submit({ id, message, attachments }, freshContext);
         }
         const { id } = tasks.create(
           {

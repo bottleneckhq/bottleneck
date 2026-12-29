@@ -1,9 +1,17 @@
 import type { AgentProvider, Task } from "#schema";
 
 import type { TurnOutcome } from "../../shared/board-layout.js";
-import type { AgentAdapter, SessionEvent, SessionHandle, SessionResult } from "../agents/types.js";
+import type {
+  AgentAdapter,
+  SessionEvent,
+  SessionHandle,
+  SessionRequest,
+  SessionResult,
+} from "../agents/types.js";
+import type { AgentSwitch } from "./agent-switch.js";
 import type { ExecutionStore, TaskNotice } from "./store.js";
 import type { ExecutionPermissions } from "./permissions.js";
+import { taskChangedPaths } from "./task-diffs.js";
 import type { Workspaces } from "./workspaces.js";
 
 interface ProcessHandle {
@@ -18,6 +26,9 @@ interface ProcessHandle {
   outcome?: TurnOutcome;
 }
 
+/** A summary or compaction past this is stuck or not worth the wait. */
+const sideTurnLimit = 120_000;
+
 /** The database owns running state; this map holds only this process's live handles. */
 export function createDispatcher(
   store: ExecutionStore,
@@ -31,6 +42,18 @@ export function createDispatcher(
   /** Queued tasks whose worktrees are being set up. Each holds an execution slot. */
   const preparing = new Map<string, { projectId: string; done: Promise<void> }>();
   const compacting = new Map<string, { projectId: string | null; handle: SessionHandle }>();
+  /** Queued tasks collecting what their next agent needs to know. Each holds an execution slot. */
+  const handingOff = new Map<
+    string,
+    {
+      projectId: string | null;
+      handle: SessionHandle | null;
+      cancelled: boolean;
+      done: Promise<void>;
+    }
+  >();
+  /** Finished handoffs, with the files the task has changed, until their turn starts. */
+  const handedOff = new Map<string, string[]>();
   let timer: ReturnType<typeof setInterval> | undefined;
   let stopping = false;
   let started = false;
@@ -63,6 +86,92 @@ export function createDispatcher(
         tick();
       });
     preparing.set(task.id, { projectId: task.projectId, done });
+  }
+  const adapterFor = (provider: AgentProvider) =>
+    "start" in adapters ? adapters : adapters[provider];
+  const isQueued = (taskId: string) => !stopping && store.tasks.get(taskId)?.status === "queued";
+  /** The user stopped the task, or the app is closing. Queueing it again starts its handoff over. */
+  const isAbandoned = (taskId: string) =>
+    !isQueued(taskId) || handingOff.get(taskId)?.cancelled === true;
+  /** Runs a turn that isn't the task's own, stopping it when it takes too long. */
+  async function sideTurn(
+    provider: AgentProvider,
+    request: SessionRequest,
+    onEvent: (event: SessionEvent) => void,
+    onStart: (handle: SessionHandle) => void,
+  ): Promise<SessionResult & { timedOut: boolean }> {
+    const adapter = adapterFor(provider);
+    if (!adapter) throw new Error("This agent is unavailable.");
+    const handle = adapter.start(request, onEvent);
+    onStart(handle);
+    let timedOut = false;
+    const timeout = setTimeout(() => {
+      timedOut = true;
+      handle.cancel();
+    }, sideTurnLimit);
+    timeout.unref();
+    try {
+      return { ...(await handle.done), timedOut };
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+  /** Has the previous agent write a note. Without one, the next agent gets recent messages. */
+  async function summarize(task: Task, { from }: AgentSwitch) {
+    let problem: string;
+    try {
+      const { ok, message, timedOut } = await sideTurn(
+        from.provider,
+        store.summaryRequest(task, from, workspaces?.folder(task.id)),
+        ({ cache }) => {
+          if (cache !== undefined) store.recordSummaryCache(from, cache);
+        },
+        (handle) => {
+          const entry = handingOff.get(task.id);
+          if (entry) entry.handle = handle;
+          if (entry?.cancelled) handle.cancel();
+        },
+      );
+      if (isAbandoned(task.id)) return;
+      if (ok && message.trim()) {
+        store.recordSummary(from, message.trim());
+        return;
+      }
+      problem = timedOut ? "It took too long." : message;
+    } catch (error) {
+      problem = error instanceof Error ? error.message : "";
+    }
+    if (!isAbandoned(task.id)) store.recordSummaryFailure(from, problem);
+  }
+  function handOff(task: Task, change: AgentSwitch) {
+    const entry = {
+      projectId: store.slotProject(task.id),
+      handle: null as SessionHandle | null,
+      cancelled: false,
+      done: Promise.resolve(),
+    };
+    handingOff.set(task.id, entry);
+    entry.done = (async () => {
+      if (change.context === "summary" && !change.summary) await summarize(task, change);
+      return workspaces ? await taskChangedPaths(workspaces, task.id) : [];
+    })()
+      // The next agent can ask Git itself.
+      .catch((error: unknown): string[] => {
+        report(error);
+        return [];
+      })
+      .then((files) => {
+        if (!isAbandoned(task.id)) handedOff.set(task.id, files);
+        handingOff.delete(task.id);
+        tick();
+      });
+  }
+  /** Whether a switched task still has to collect something before its turn can start. */
+  function needsHandOff(task: Task): AgentSwitch | null {
+    if (handedOff.has(task.id)) return null;
+    const change = store.pendingSwitch(task);
+    if (!change || change.context === "full") return null;
+    return workspaces || (change.context === "summary" && !change.summary) ? change : null;
   }
   /** Commits a finished turn before anything else can start in its worktree. */
   function save(process: ProcessHandle, result: SessionResult, spaces: Workspaces) {
@@ -100,6 +209,12 @@ export function createDispatcher(
       for (const [id, { handle }] of compacting) {
         if (stopping || !store.tasks.get(id)) handle.cancel();
       }
+      for (const [id, entry] of handingOff) {
+        if (isQueued(id) || entry.cancelled) continue;
+        entry.cancelled = true;
+        entry.handle?.cancel();
+      }
+      for (const id of handedOff.keys()) if (!isQueued(id)) handedOff.delete(id);
       for (const [id, process] of processes) {
         if (process.result) {
           if (workspaces && !process.saved) {
@@ -138,15 +253,20 @@ export function createDispatcher(
       for (const task of store.tasks.list({ status: "queued" })) {
         if (
           limits.global !== null &&
-          active.length + preparing.size + compacting.size >= limits.global
+          active.length + preparing.size + compacting.size + handingOff.size >= limits.global
         )
           break;
-        if (active.some((run) => run.taskId === task.id) || compacting.has(task.id)) continue;
+        if (
+          active.some((run) => run.taskId === task.id) ||
+          compacting.has(task.id) ||
+          handingOff.has(task.id)
+        )
+          continue;
         // Setting up, merging, or saving this task's worktree; it starts when that ends.
         if (workspaces?.busy(task.id)) continue;
         const projectActive =
           active.filter((run) => store.slotProject(run.taskId) === task.projectId).length +
-          [...preparing.values(), ...compacting.values()].filter(
+          [...preparing.values(), ...compacting.values(), ...handingOff.values()].filter(
             (entry) => entry.projectId === task.projectId,
           ).length;
         if (!task.conversation && projectActive >= limits.perProject) continue;
@@ -155,15 +275,23 @@ export function createDispatcher(
             prepare(task, workspaces);
             continue;
           }
+          const change = needsHandOff(task);
+          if (change) {
+            handOff(task, change);
+            continue;
+          }
+          const files = handedOff.get(task.id);
+          handedOff.delete(task.id);
           const { run, request } = store.start(
             task,
             workspaces?.folder(task.id),
             workspaces?.extraFolders(task.id),
+            files,
           );
           active.push(run);
           let handle: SessionHandle;
           try {
-            const adapter = "start" in adapters ? adapters : adapters[run.provider];
+            const adapter = adapterFor(run.provider);
             if (!adapter) throw new Error(`Execution is not available for ${run.provider}.`);
             handle = adapter.start(permissions?.begin(run, request) ?? request, (event) =>
               store.event(run.id, event),
@@ -223,6 +351,7 @@ export function createDispatcher(
         stopping ||
         compacting.has(taskId) ||
         preparing.has(taskId) ||
+        handingOff.has(taskId) ||
         workspaces?.busy(taskId) ||
         active.some((run) => run.taskId === taskId) ||
         permissions?.get(taskId).requests.length
@@ -234,7 +363,7 @@ export function createDispatcher(
       );
       const projectId = store.slotProject(taskId);
       const limits = store.limits();
-      const preparatory = [...preparing.values(), ...compacting.values()];
+      const preparatory = [...preparing.values(), ...compacting.values(), ...handingOff.values()];
       if (
         (limits.global !== null && active.length + preparatory.length >= limits.global) ||
         (projectId !== null &&
@@ -245,26 +374,19 @@ export function createDispatcher(
         throw new Error(
           "All available agent slots are busy. Try compaction again after a task finishes.",
         );
-      const adapter = "start" in adapters ? adapters : adapters[provider];
-      if (!adapter) throw new Error("This agent is unavailable.");
       let context: SessionEvent["context"] = provider === "codex" ? null : undefined;
-      const handle = adapter.start(request, (event) => {
-        if (event.context !== undefined) context = event.context;
-      });
-      compacting.set(taskId, { projectId, handle });
-      let timedOut = false;
-      const timeout = setTimeout(() => {
-        timedOut = true;
-        handle.cancel();
-      }, 120_000);
-      timeout.unref();
       try {
-        const result = await handle.done;
-        if (!result.ok)
-          throw new Error(timedOut ? "Context compaction timed out." : result.message);
+        const { ok, message, timedOut } = await sideTurn(
+          provider,
+          request,
+          (event) => {
+            if (event.context !== undefined) context = event.context;
+          },
+          (handle) => compacting.set(taskId, { projectId, handle }),
+        );
+        if (!ok) throw new Error(timedOut ? "Context compaction timed out." : message);
         store.recordCompaction(run, context);
       } finally {
-        clearTimeout(timeout);
         compacting.delete(taskId);
         tick();
       }
@@ -274,6 +396,7 @@ export function createDispatcher(
       processes.size === 0 &&
       preparing.size === 0 &&
       compacting.size === 0 &&
+      handingOff.size === 0 &&
       store.active().length === 0 &&
       (workspaces?.isIdle() ?? true),
     start() {
@@ -291,6 +414,7 @@ export function createDispatcher(
       tick();
       await Promise.all([...processes.values()].map((process) => process.handle.done));
       await Promise.all([...compacting.values()].map(({ handle }) => handle.done));
+      await Promise.all([...handingOff.values()].map(({ done }) => done));
       tick();
       await Promise.all([...processes.values()].map((process) => process.saving));
       await Promise.all([...preparing.values()].map((entry) => entry.done));

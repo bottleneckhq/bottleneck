@@ -10,6 +10,7 @@ import {
   resolveColumn,
   type TurnOutcome,
 } from "../../shared/board-layout.js";
+import { sameModel, switchTargets } from "../../shared/agent-switch.js";
 import { executionKey, permissionModeKey } from "../../shared/execution.js";
 import { cleanTags } from "../../shared/task-tags.js";
 import { taskWorktreeKey } from "../../shared/worktrees.js";
@@ -62,8 +63,8 @@ export function createTasksService(
     );
   }
 
-  const firstRun = (id: string) =>
-    runs.list({ taskId: id }).find((run) => run.timing.startedAt !== null);
+  const startedRuns = (id: string) =>
+    runs.list({ taskId: id }).filter((run) => run.timing.startedAt !== null);
 
   function requireTask(id: string): Task {
     const task = tasks.get(id);
@@ -155,7 +156,7 @@ export function createTasksService(
   transaction(db, () => {
     for (const previous of tasks.list()) {
       if (hasAssignment(previous.id)) continue;
-      const run = firstRun(previous.id);
+      const run = startedRuns(previous.id)[0];
       if (!run && previous.status !== "queued") continue;
       const assigned = run
         ? {
@@ -225,16 +226,17 @@ export function createTasksService(
         input.projectId !== previous.projectId
       )
         throw new ApiError("invalid_input", "Remove this task from its epic before moving it.");
-      const { attachments: uploads = [], ...fields } = input;
+      const { attachments: uploads = [], context, interrupt, ...fields } = input;
       let next = { ...previous, ...fields };
+      const active = runs.list({ taskId: previous.id, activeOnly: true });
       if (next.status === "queued" && previous.status !== "queued")
         // Replies wait for a terminal's turn to end, but there's nothing to send without one.
-        if (runs.list({ taskId: previous.id, activeOnly: true }).some(isExternal))
+        if (active.some(isExternal))
           throw new ApiError(
             "invalid_input",
             "The agent is still on this task in your terminal. Send a reply to continue it here.",
           );
-      const run = firstRun(previous.id);
+      const run = startedRuns(previous.id).at(-1);
       if (uploads.length > 0) {
         if (previous.status !== "draft" || run || !["draft", "queued"].includes(next.status))
           throw new ApiError(
@@ -263,18 +265,43 @@ export function createTasksService(
           throw new ApiError("not_found", "Project not found");
       }
       if (run) {
-        if (input.provider !== undefined && input.provider !== run.provider)
-          throw new ApiError("invalid_input", "The agent cannot change after a task has started.");
-        next.provider = run.provider;
+        const provider =
+          input.provider === undefined ? (previous.provider ?? run.provider) : input.provider;
+        if (provider === null)
+          throw new ApiError("invalid_input", "A started task needs an agent. Choose one.");
+        // Going back to the agent of the last turn is always possible, since nothing has moved yet.
+        if (provider !== previous.provider && provider !== run.provider) {
+          if (previous.conversation)
+            throw new ApiError("invalid_input", "This conversation's agent cannot change.");
+          if (!switchTargets.includes(provider))
+            throw new ApiError(
+              "invalid_input",
+              "A started task can only move to Claude, Codex, or Grok.",
+            );
+        }
+        next.provider = provider;
+        // The previous agent's model and effort mean nothing to another one.
+        if (provider !== previous.provider) {
+          next.model = input.model ?? null;
+          next.effortLevel = input.effortLevel ?? null;
+        }
       }
-      const preferencesChanged = ["projectId", "provider", "model", "effortLevel"] as const;
-      if (
-        (runs.list({ taskId: previous.id, activeOnly: true }).length > 0 ||
+      const preferencesChanged = (["projectId", "provider", "model", "effortLevel"] as const).some(
+        (field) => input[field] !== undefined && input[field] !== previous[field],
+      );
+      if (interrupt && preferencesChanged && active.length > 0) {
+        if (active.some(isExternal))
+          throw new ApiError(
+            "invalid_input",
+            "The agent is still on this task in your terminal. Stop it there first.",
+          );
+        // The dispatcher stops a run whose task is queued, then starts the next one.
+        next.status = "queued";
+      } else if (
+        (active.length > 0 ||
           previous.status === "working" ||
           (previous.status === "queued" && run)) &&
-        preferencesChanged.some(
-          (field) => input[field] !== undefined && input[field] !== previous[field],
-        )
+        preferencesChanged
       )
         throw new ApiError(
           "invalid_input",
@@ -291,7 +318,17 @@ export function createTasksService(
           ? JSON.stringify(previous.tags) !== JSON.stringify(validated.tags)
           : previous[field] !== validated[field],
       );
-      if (changed.length === 0 && uploads.length === 0) return previous;
+      // Saved with the change, so it applies whenever the next turn starts, even after a restart.
+      const switched =
+        run &&
+        !previous.conversation &&
+        (changed.includes("provider") ||
+          changed.includes("model") ||
+          (context !== undefined &&
+            (validated.provider !== run.provider || !sameModel(validated.model, run.model))))
+          ? { switchContext: context ?? null }
+          : null;
+      if (changed.length === 0 && uploads.length === 0 && !switched) return previous;
       const task = touch(previous, withColumn(previous, validated, outcome));
       return transaction(db, () => {
         if (task.projectId !== previous.projectId)
@@ -299,6 +336,7 @@ export function createTasksService(
         if (previous.status === task.status) {
           commit(task, "task.updated", "Task updated", {
             fields: uploads.length > 0 ? [...changed, "attachments"] : changed,
+            ...switched,
           });
         } else {
           commit(task, "task.status_changed", `Moved to ${task.status.replaceAll("_", " ")}`, {
@@ -306,6 +344,7 @@ export function createTasksService(
             to: task.status,
             needsInputReason: task.needsInputReason,
             ...(assigning ? { agentAssigned: true } : {}),
+            ...switched,
           });
         }
         if (uploads.length > 0) attachments?.send(task.id, null, uploads, now());

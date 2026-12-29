@@ -1,4 +1,4 @@
-import { agentProviders, agentProviderSchema } from "#schema";
+import { agentProviders, agentProviderSchema, type AgentProvider } from "#schema";
 
 import { claudeModelVersion } from "../../../shared/claude-models";
 import styles from "../App.module.css";
@@ -40,7 +40,7 @@ export function AgentFields({
   defaults,
   discovery,
   allowDefault = true,
-  agentLocked = false,
+  movableTo,
   modelLocked = false,
 }: {
   value: AgentDraft;
@@ -49,8 +49,8 @@ export function AgentFields({
   /** The catalog of the agent in `value`, or of the default agent when it has none. */
   discovery: AgentDiscovery;
   allowDefault?: boolean;
-  /** Work has started, so only the model and effort can change. */
-  agentLocked?: boolean;
+  /** The agents a started task can use. Any agent can start one. */
+  movableTo?: readonly AgentProvider[] | undefined;
   modelLocked?: boolean;
 }) {
   const visibility = useAgentVisibility();
@@ -94,7 +94,7 @@ export function AgentFields({
         Agent
         <select
           name="provider"
-          disabled={agentLocked || modelLocked}
+          disabled={modelLocked}
           value={value.provider}
           onChange={(event) =>
             onChange({ provider: event.target.value, model: "", effortLevel: "" })
@@ -105,12 +105,16 @@ export function AgentFields({
           )}
           {agentProviders
             .filter((option) => providerVisible(visibility, option) || option === provider)
-            .map((option) => (
-              <option key={option} value={option} disabled={!providerVisible(visibility, option)}>
-                {providerLabels[option]}
-                {!providerVisible(visibility, option) ? " (disabled)" : ""}
-              </option>
-            ))}
+            .map((option) => {
+              const movable = !movableTo || movableTo.includes(option);
+              const visible = providerVisible(visibility, option);
+              return (
+                <option key={option} value={option} disabled={!visible || !movable}>
+                  {providerLabels[option]}
+                  {!visible ? " (disabled)" : !movable ? " (new tasks only)" : ""}
+                </option>
+              );
+            })}
         </select>
       </label>
       <label>

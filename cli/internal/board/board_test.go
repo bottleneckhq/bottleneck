@@ -298,3 +298,12 @@ func TestReopensAgentsTheAppHasContinued(t *testing.T) {
 		}
 	}
 }
+
+func TestTerminalLeavesAPendingSwitchToTheApp(t *testing.T) {
+	m := &model{}
+	task := store.Task{ID: "a", Provider: "codex", Status: store.Review,
+		Run: store.Run{ID: "r", Provider: "claude", SessionID: "s", Status: store.Exited}}
+	if _, _, err := m.prepare(&task); err == nil || !strings.Contains(err.Error(), "moving from Claude to Codex") {
+		t.Errorf("got %v", err)
+	}
+}

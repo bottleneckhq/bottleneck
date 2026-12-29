@@ -142,6 +142,40 @@ func Show(w io.Writer, s *store.Store, id string) error {
 	return nil
 }
 
+// History shows a task's whole conversation, for an agent that took the task over
+// with only its recent messages.
+func History(w io.Writer, s *store.Store, id string) error {
+	t, err := s.Task(id)
+	if err != nil {
+		return err
+	}
+	if t == nil {
+		return fmt.Errorf("no task has the ID %q", id)
+	}
+	messages, err := s.History(id)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(w, "%s\n%s\n\n## First prompt\n\n%s\n", clean(cardTitle(*t)), facts(*t), cleanLines(prompt(t)))
+	for _, m := range messages {
+		title, text := "User", m.Text
+		switch {
+		case m.Provider == "antigravity":
+			// Google objects to sending Antigravity's replies to other agents.
+			title, text = "Antigravity", "(This reply is not shown to other agents.)"
+		case m.Kind == "agent.handoff_summary":
+			title = "Summary for the next agent"
+		case m.Provider != "":
+			title = agent.Name(m.Provider)
+		}
+		if strings.TrimSpace(text) == "" {
+			text = "(images or comments only)"
+		}
+		fmt.Fprintf(w, "\n## %s\n\n%s\n", title, cleanLines(text))
+	}
+	return nil
+}
+
 // ShowEpic describes an epic and every task in it, finished ones included.
 func ShowEpic(w io.Writer, s *store.Store, id string) error {
 	epic, err := s.Epic(id)

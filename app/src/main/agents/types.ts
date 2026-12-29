@@ -50,6 +50,8 @@ export interface SessionRequest {
   resumeSessionId?: string;
   /** Invoke native compaction on the recorded session instead of starting a prompt turn. */
   compact?: boolean;
+  /** Refuses every tool, for a turn that only writes text. Only Claude enforces it. */
+  noTools?: boolean;
 }
 
 export interface CacheObservation {

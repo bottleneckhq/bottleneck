@@ -170,6 +170,15 @@ describe("task prompt shortcuts", () => {
     expect(applyPromptOption(value, query, option, defaults, catalogs)).toBe(value);
   });
 
+  it("offers a started task only the agents that can take it over", () => {
+    const reasonFor = (body: string) =>
+      promptOptions(promptQuery(body, body.length)!, projects, draft, defaults, catalogs, {
+        movableTo: ["claude", "codex"],
+      })[0]!.disabledReason;
+    expect(reasonFor("#claude")).toBeUndefined();
+    expect(reasonFor("#antigravity")).toBe("Antigravity can only run new tasks.");
+  });
+
   it("clears stale model and effort choices when switching agents", () => {
     expect(apply("#claude", "agent:claude", { model: "deep", effortLevel: "high" })).toEqual({
       ...draft,

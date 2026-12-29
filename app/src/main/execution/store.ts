@@ -22,7 +22,22 @@ import {
   formatEpicReference,
   formatTaskReference,
 } from "../../shared/task-references.js";
-import type { SessionEvent, SessionRequest, SessionResult } from "../agents/types.js";
+import type {
+  CacheObservation,
+  SessionEvent,
+  SessionRequest,
+  SessionResult,
+} from "../agents/types.js";
+import {
+  agentName,
+  agentNames,
+  changedSinceStart,
+  pendingSwitch,
+  summaryFailedKind,
+  summaryKind,
+  switchMessage,
+} from "./agent-switch.js";
+import { summaryPrompt } from "./handoff.js";
 import { saveCache } from "./resume-cache.js";
 import { transaction, type Database } from "../db/connection.js";
 import { createEventsRepository } from "../repositories/events.js";
@@ -46,14 +61,6 @@ import { pendingReplies, taskTurn, taskTurnState } from "./task-turn.js";
 
 /** These resume a session only in the folder it started in. */
 const folderBoundProviders: AgentProvider[] = ["grok", "opencode"];
-
-const runnableProviders: Partial<Record<AgentProvider, string>> = {
-  claude: "Claude",
-  codex: "Codex",
-  grok: "Grok",
-  antigravity: "Antigravity",
-  opencode: "OpenCode",
-};
 
 function reason(message: string): TaskNeedsInputReason {
   if (/unauthorized|authentication|log in|login|sign in|401|not logged/i.test(message))
@@ -168,6 +175,38 @@ export function createExecutionStore(
     projectId,
     key,
   });
+  const lastRun = (taskId: string) =>
+    runs
+      .list({ taskId })
+      .filter((run) => run.timing.startedAt !== null)
+      .at(-1);
+  /** Resumes a run's session as it was, to do something between turns that can't change files. */
+  function idleRequest(task: Task, run: Run, folder: string | null | undefined): SessionRequest {
+    const local = db
+      .prepare("SELECT * FROM project_device_local WHERE project_id = ? AND device_id = ?")
+      .get(task.projectId, deviceId);
+    const project = projects.get(task.projectId);
+    if (!local || !project || project.deletedAt !== null)
+      throw new Error("This project has no repository folder on this device.");
+    const executable = db
+      .prepare(
+        "SELECT executable_path FROM cli_executable_device_local WHERE device_id = ? AND provider = ?",
+      )
+      .get(deviceId, run.provider)?.["executable_path"];
+    return {
+      cwd: folder ?? ((task.conversation && botFolder) || String(local["repo_path"])),
+      extraDirectories: [],
+      ...(task.conversation
+        ? { instructions: botInstructions(botFolder), providerMemory: false }
+        : {}),
+      ...(typeof executable === "string" ? { executable } : {}),
+      model: run.model === "cli-default" ? null : run.model,
+      effort: run.effort.level,
+      sandbox: "read-only",
+      prompt: "",
+      ...(run.sessionId ? { resumeSessionId: run.sessionId } : {}),
+    };
+  }
   return {
     runs,
     tasks: taskRecords,
@@ -202,37 +241,49 @@ export function createExecutionStore(
         runs.list({ taskId, activeOnly: true }).length > 0
       )
         throw new Error("Wait until the task is idle to compact its context.");
-      const provider = task.provider;
+      // The session is the last turn's, even if another agent or effort was picked since.
+      const provider = lastRun(taskId)?.provider;
       if (provider !== "claude" && provider !== "codex")
         throw new Error("Context compaction is available for Claude and Codex sessions.");
       const { previous: run, sessionId } = taskTurnState(db, task.id, deviceId, provider);
       if (!run || !sessionId) throw new Error("This task has no resumable session on this device.");
-      const local = db
-        .prepare("SELECT * FROM project_device_local WHERE project_id = ? AND device_id = ?")
-        .get(task.projectId, deviceId);
-      const project = projects.get(task.projectId);
-      if (!local || !project || project.deletedAt !== null)
-        throw new Error("This project has no repository folder on this device.");
-      const executable = db
-        .prepare(
-          "SELECT executable_path FROM cli_executable_device_local WHERE device_id = ? AND provider = ?",
-        )
-        .get(deviceId, provider)?.["executable_path"];
-      const request: SessionRequest = {
-        cwd: folder ?? ((task.conversation && botFolder) || String(local["repo_path"])),
-        extraDirectories: [],
-        ...(task.conversation
-          ? { instructions: botInstructions(botFolder), providerMemory: false }
-          : {}),
-        ...(typeof executable === "string" ? { executable } : {}),
-        model: run.model === "cli-default" ? null : run.model,
-        effort: task.effortLevel,
-        sandbox: "read-only",
-        prompt: "",
-        resumeSessionId: sessionId,
-        compact: true,
-      };
-      return { run, provider, request };
+      return { run, provider, request: { ...idleRequest(task, run, folder), compact: true } };
+    },
+    /** The change of model or agent the task's next turn makes, if any. */
+    pendingSwitch: (task: Task) => pendingSwitch(db, tasks.get(task.id), deviceId),
+    /** Asks a switched task's last agent for a note, on its own model so its cache still works. */
+    summaryRequest(task: Task, run: Run, folder?: string | null): SessionRequest {
+      const request = idleRequest(task, run, folder);
+      transaction(db, () => {
+        activity(
+          task.id,
+          null,
+          "agent.handoff_started",
+          `${agentName(run.provider)} is summarizing the task for the next session`,
+        );
+      });
+      return { ...request, prompt: summaryPrompt, noTools: true };
+    },
+    /** Reading the session for a summary also keeps its prompt cache warm. */
+    recordSummaryCache(run: Run, cache: CacheObservation | null) {
+      transaction(db, () => {
+        if (taskRecords.get(run.taskId)) saveCache(db, run, cache, now());
+      });
+    },
+    recordSummary(run: Run, summary: string) {
+      transaction(db, () => {
+        activity(run.taskId, null, summaryKind, summary, { provider: run.provider });
+      });
+    },
+    recordSummaryFailure(run: Run, problem: string) {
+      transaction(db, () => {
+        activity(
+          run.taskId,
+          null,
+          summaryFailedKind,
+          `${agentName(run.provider)} could not write a summary, so recent messages were used instead. ${problem}`,
+        );
+      });
     },
     recordCompaction(run: Run, context: SessionEvent["context"]) {
       transaction(db, () => {
@@ -245,12 +296,14 @@ export function createExecutionStore(
     },
     /**
      * `folder` is the task's own worktree; without one the agent uses the project folder.
-     * `extra` replaces the project's extra directories when some have worktrees too.
+     * `extra` replaces the project's extra directories when some have worktrees too. `files` are
+     * what the task has changed, for an agent that takes it over.
      */
     start(
       task: Task,
       folder?: string | null,
       extra?: { directories: string[]; copies: FolderCopy[] } | null,
+      files: readonly string[] = [],
     ): { run: Run; request: SessionRequest } {
       return transaction(db, () => {
         const current = tasks.get(task.id);
@@ -266,11 +319,8 @@ export function createExecutionStore(
           .get(project.id, deviceId);
         if (!local) throw new Error("This project has no repository folder on this device");
         // Queue entry captures defaults; later settings changes cannot alter a turn.
-        const firstRun = runs
-          .list({ taskId: current.id })
-          .find((run) => run.timing.startedAt !== null);
-        const provider = firstRun?.provider ?? current.provider;
-        const providerName = provider ? runnableProviders[provider] : undefined;
+        const provider = current.provider ?? lastRun(current.id)?.provider;
+        const providerName = provider ? agentNames[provider] : undefined;
         if (!provider || !providerName) throw new Error("Select a supported agent for this task.");
         if (provider === "opencode") {
           const saved = settings.get(
@@ -294,7 +344,7 @@ export function createExecutionStore(
         const sandbox = readAccess(access?.value ?? null);
         if (!access) settings.update({ ...accessIdentity, value: { sandbox } });
         const timestamp = now();
-        const turn = taskTurn(db, current, deviceId, provider);
+        const turn = taskTurn(db, current, deviceId, provider, files);
         if (turn.attachmentIds.length > 0 && !attachments)
           throw new Error("Image attachments are not available.");
         // A conversation from before the bot had its own folder may have to stay in General's.
@@ -325,9 +375,16 @@ export function createExecutionStore(
         activity(current.id, run.id, "run.started", `Starting ${providerName}`, {
           continuation: turn.continuation,
           prompt: turn.prompt,
+          ...(turn.fresh ? { fresh: true } : {}),
           ...(bot ? { botFolder: true } : {}),
           ...(images.length > 0 ? { attachmentIds: turn.attachmentIds } : {}),
         });
+        if (turn.change)
+          activity(current.id, run.id, "agent.switched", switchMessage(turn.change), {
+            from: { provider: turn.change.from.provider, model: turn.change.from.model },
+            to: { provider, model },
+            context: turn.change.context,
+          });
         // A slash command would read appended instructions as arguments.
         const isCommand = turn.prompt.trimStart().startsWith("/");
         const asksForCommit = Boolean(folder) && !isCommand;
@@ -398,7 +455,9 @@ export function createExecutionStore(
           saveCache(db, previous, event.cache, now());
           return;
         }
-        if (event.model) tasks.recordModel(previous.taskId, event.model);
+        // A model picked while this turn was stopping is for the next one.
+        if (event.model && !changedSinceStart(db, previous.taskId))
+          tasks.recordModel(previous.taskId, event.model);
         if (event.sessionId || event.model || event.tokens || event.costUsd !== undefined)
           saveRun({
             ...previous,
@@ -553,10 +612,13 @@ export function createExecutionStore(
       }
       return candidates.flatMap((task): UnrecordedClaudeModel[] => {
         // Newest first.
-        const history = started.get(task.id) ?? [];
-        const run = history[0];
+        const turns = started.get(task.id) ?? [];
+        const run = turns[0];
+        // A task that is moving to Claude has its model picked, not recorded from a turn.
+        if (run?.provider !== "claude") return [];
+        const history = turns.filter((item) => item.provider === "claude");
         // An exact run means the user has since chosen this alias to move to its newest version.
-        if (!run || history.some((item) => !isClaudeAlias(item.model))) return [];
+        if (history.some((item) => !isClaudeAlias(item.model))) return [];
         const seen = history.find((item) => observed.has(item.id));
         if (seen) return [{ task, run, model: observed.get(seen.id)!, sessionId: null }];
         const local = history.find((item) => item.sessionId && item.deviceId === deviceId);

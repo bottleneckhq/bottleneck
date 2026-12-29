@@ -5,10 +5,10 @@ export {
   CLIENT_VERSION_HEADER,
 } from "./version.js";
 
-export { MAX_ATTACHMENTS, operations } from "./operations.js";
+export { MAX_ATTACHMENTS, operations, switchContextSchema } from "./operations.js";
 export { diffCommentSchema, MAX_COMMENTS } from "./comments.js";
 export type { DiffComment, DiffLine } from "./comments.js";
-export type { OperationName, Operations } from "./operations.js";
+export type { OperationName, Operations, SwitchContext } from "./operations.js";
 export type { ExecutionQuestion, ExecutionState, QuestionAnswers } from "./execution.js";
 export type {
   DiffComparison,

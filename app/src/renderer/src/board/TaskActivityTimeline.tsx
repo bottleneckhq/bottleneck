@@ -307,6 +307,17 @@ function ActivityEvent({ event, openFile }: { event: Event; openFile: (href: str
       </div>
     );
   const text = event.message ?? event.kind;
+  if (event.kind === "agent.handoff_summary")
+    return (
+      <details className={detail.steps}>
+        <summary>Summary for the next session</summary>
+        <div className={`${styles.markdown} ${detail.response}`}>
+          <Markdown text={text} onOpenFile={openFile} />
+        </div>
+      </details>
+    );
+  if (event.kind === "agent.context_fresh" || event.kind === "agent.switched")
+    return <p className={detail.divider}>{text}</p>;
   if (event.kind === "user.message" || event.kind === "user.answer")
     return (
       <p className={detail.said}>

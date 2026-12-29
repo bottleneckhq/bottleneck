@@ -27,7 +27,7 @@ export async function createMemory(folder: string): Promise<void> {
 export const memoryGuide = (path: string) => `## Memory
 
 \`${path}\` holds the user's lasting preferences and decisions. It is
-your only memory between conversations, and the user edits it too. Claude and Codex get its text
+your only memory between sessions, and the user edits it too. Claude and Codex get its text
 with their launch instructions. If you don't see it there, read the file before your first reply.
 
 Entries are one short line each, with the date, the scope, and where it came from:

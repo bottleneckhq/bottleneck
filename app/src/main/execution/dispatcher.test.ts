@@ -430,9 +430,9 @@ test.each(["working", "draft", "needs_input", "pending_approval", "done"] as con
         expect(() => f.tasks.update({ id: task.id, status: "queued", ...patch })).toThrow(
           /current turn/,
         );
-    for (const patch of [{ provider: "claude" }, { provider: null }] as const)
-      expect(() => f.tasks.update({ id: task.id, status: "queued", ...patch })).toThrow(
-        /cannot change/,
+    for (const provider of [null, "opencode", "antigravity"] as const)
+      expect(() => f.tasks.update({ id: task.id, status: "queued", provider })).toThrow(
+        provider ? /can only move to/ : /needs an agent/,
       );
     expect(f.tasks.get(task.id)).toEqual(before);
     expect(createEventsRepository(f.db).list({ taskId: task.id })).toHaveLength(eventCount);

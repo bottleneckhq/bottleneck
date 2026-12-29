@@ -52,6 +52,9 @@ can review with you. Press ⌘J again to open and edit the journal, and Esc to c
 Press ⌘B (Ctrl+B on Windows/Linux) to open or close Bot beside the current view.
 In Settings → Notifications, set how many seconds toast messages stay on screen.
 Click a toast about one task to open that task.
+After a long break, Bot continues a large conversation in a fresh session with its recent
+messages, which uses less than resending everything. Choose Keep full context to resend it, or
+New topic to start fresh at any time.
 The scope below includes goals that are not implemented yet.
 
 ## Principles
@@ -98,7 +101,7 @@ The CLI is a Go program that builds and tests alone. It uses the same local data
 - Names are camelCase in TypeScript, JSON, and the API, and snake_case for SQLite columns (`createdAt` is stored as `created_at`).
 - Migrations are numbered and versioned. No ad-hoc `ALTER` checks.
 - The data is normalized:
-  - `task` holds the intent: project, title, prompt (`body`), status, tags, and provider/model/effort preferences. Draft nulls inherit task → project → app defaults at first queue entry; assigned null model/effort values leave the choice to the CLI. Project and provider stay fixed after the first run starts; model and effort can change between turns.
+  - `task` holds the intent: project, title, prompt (`body`), status, tags, and provider/model/effort preferences. Draft nulls inherit task → project → app defaults at first queue entry; assigned null model/effort values leave the choice to the CLI. The project stays fixed after the first run starts; provider, model, and effort can change between turns.
   - `run` holds one agent attempt: provider, model preference, session, cost, tokens, timing, and exit reason. `cli-default` records an unspecified model, not a measured model identity.
   - `event` holds the activity timeline.
   - `artifact` holds branches, worktrees, diffs, and attachments.

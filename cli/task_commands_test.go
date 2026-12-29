@@ -374,8 +374,10 @@ func TestTaskTurnsAndEditRestrictions(t *testing.T) {
 	}
 	_, err = taskCLI(t, "edit", task.ID, "--project", other.ID, "--title", "Must not save")
 	requireActionError(t, err, "project cannot change")
-	_, err = taskCLI(t, "edit", task.ID, "--provider", "claude")
-	requireActionError(t, err, "provider cannot change")
+	_, err = taskCLI(t, "edit", task.ID, "--provider", "opencode")
+	requireActionError(t, err, "can only move to claude, codex, grok")
+	_, err = taskCLI(t, "edit", task.ID, "--provider", "")
+	requireActionError(t, err, "needs a provider")
 	if _, err := taskCLI(t, "edit", task.ID, "--permission-mode", "plan"); err != nil {
 		t.Fatal(err)
 	}
@@ -389,6 +391,55 @@ func TestTaskTurnsAndEditRestrictions(t *testing.T) {
 	}
 	if last, err := s.LastRequest(task.ID); err != nil || last != "Next turn, please." {
 		t.Fatalf("latest request: %q, %v", last, err)
+	}
+}
+
+func TestMovingAStartedTaskToAnotherAgent(t *testing.T) {
+	s, p := taskStore(t)
+	task, err := s.CreateTask(p.ID, "Search", "Add a search box.", "claude", "claude-opus-5-6", "high")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Tx(func(c *store.Conn) error {
+		if err := c.StartRun(task, "claude", task.Model, "session", task.Body, 0); err != nil {
+			return err
+		}
+		if err := c.FinishRun(&task.Run, store.Completed, "Added it."); err != nil {
+			return err
+		}
+		return c.SetStatus(task, store.Review, "")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := taskCLI(t, "edit", task.ID, "--provider", "codex"); err != nil {
+		t.Fatal(err)
+	}
+	var choice string
+	db, err := sql.Open("sqlite", filepath.Join(os.Getenv("BOTTLENECK_USER_DATA"), "bottleneck.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	// JSON null tells the app that nothing was picked, so it never pays for a summary.
+	if err := db.QueryRow(`SELECT json_type(data, '$.switchContext') FROM events WHERE task_id = ?
+		AND kind = 'task.updated' ORDER BY id DESC LIMIT 1`, task.ID).Scan(&choice); err != nil || choice != "null" {
+		t.Fatalf("switch choice: %q, %v", choice, err)
+	}
+	if _, err := taskCLI(t, "reply", task.ID, "Now add filters"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Task(task.ID)
+	if err != nil || got.Provider != "codex" || got.Model != "" || got.Status != store.Queued {
+		t.Fatalf("queueing lost the new agent: %+v, %v", got, err)
+	}
+	var out strings.Builder
+	if err := board.History(&out, s, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"## First prompt\n\nAdd a search box.", "## Claude\n\nAdded it.", "## User\n\nNow add filters"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("missing %q in:\n%s", want, out.String())
+		}
 	}
 }
 

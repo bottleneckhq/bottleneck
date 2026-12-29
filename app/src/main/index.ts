@@ -4,6 +4,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { app, BrowserWindow, dialog, Notification } from "electron";
 
+import type { Task } from "#schema";
+
 import { openDatabase, type Database } from "./db/connection.js";
 import { copyDataFolder, databaseFile } from "./db/data-folder.js";
 import { migrate } from "./db/migrate.js";
@@ -34,7 +36,7 @@ import { searchTasksWithAgent } from "./agents/agent-search.js";
 import { discoverClaude, modelDiscovery } from "./agents/catalog.js";
 import { codexSessionAdapter } from "./agents/codex-session.js";
 import { claudeAdapter } from "./agents/claude.js";
-import { savedCache } from "./execution/resume-cache.js";
+import { freshStartAt, savedCache } from "./execution/resume-cache.js";
 import { readCodexCacheEstimate } from "./agents/codex-resume.js";
 import { readClaudeCacheEstimate, readClaudeModel } from "./agents/claude-resume.js";
 import { openCodeAdapter } from "./agents/opencode.js";
@@ -43,6 +45,7 @@ import { grokAdapter } from "./agents/grok.js";
 import { pinClaudeAliases } from "./execution/claude-aliases.js";
 import { createDispatcher, type Dispatcher } from "./execution/dispatcher.js";
 import { createExecutionStore } from "./execution/store.js";
+import { createSwitchOptions } from "./execution/switch-options.js";
 import { taskTurnState } from "./execution/task-turn.js";
 import { createExecutionPermissions } from "./execution/permissions.js";
 import { createConversationsService } from "./services/conversations.js";
@@ -53,7 +56,7 @@ import {
   createDevelopmentRebuild,
   isDevelopmentRebuildShortcut,
 } from "./development-rebuild.js";
-import { DEV_REBUILD_CHANNEL, MERGE_REQUEST_CHANNEL } from "../shared/ipc.js";
+import { DEV_REBUILD_CHANNEL, MERGE_REQUEST_CHANNEL, type ResumeProvider } from "../shared/ipc.js";
 import { terminalFolderKey } from "../shared/terminal.js";
 import { createModRegistry } from "./mods/registry.js";
 import { registerMods } from "./mods/register.js";
@@ -229,8 +232,9 @@ async function start(): Promise<void> {
 
   const projects = createProjectsService(db, deviceId);
   const merges = createMergeConfirmation();
+  const modelPrices = createModelPrices(join(userData, "model-prices.json"));
   const usageReports = createUsageReports(
-    createModelPrices(join(userData, "model-prices.json")),
+    modelPrices,
     () =>
       sessionTasks(
         execution.runs.list(),
@@ -252,7 +256,7 @@ async function start(): Promise<void> {
     workspaces,
     board,
     epics: createEpicsService(db, deviceId, tasks),
-    conversations: createConversationsService(db, tasks, replies),
+    conversations: createConversationsService(db, deviceId, tasks, replies),
     usageReports,
     async confirmMerge(details) {
       const window = BrowserWindow.getAllWindows()[0];
@@ -334,6 +338,27 @@ async function start(): Promise<void> {
       managingBrowserReview = false;
     }
   }
+  /** What a session's last request cached, from the database or else the agent's own log. */
+  async function readCache(task: Task, provider: ResumeProvider, sessionId: string) {
+    let cache = savedCache(db, task.id, deviceId, provider, sessionId);
+    if (provider === "codex" && cache === undefined)
+      cache = await readCodexCacheEstimate(sessionId);
+    if (
+      provider === "claude" &&
+      (cache === undefined ||
+        (cache && "recacheTokens" in cache && cache.recacheTokens && cache.expiresAt === null))
+    ) {
+      const cwd =
+        workspaces.folder(task.id) ?? projects.localPaths(task.projectId)?.repoPath ?? null;
+      const fallback = await readClaudeCacheEstimate(sessionId, cwd);
+      if (
+        !cache ||
+        (fallback?.contextTokens === cache.contextTokens && fallback.expiresAt !== null)
+      )
+        cache = fallback;
+    }
+    return cache ?? null;
+  }
   revealWindow = async () => {
     // A packaged macOS app takes its Dock icon from the bundle; until then, set it here.
     if (process.platform === "darwin" && !app.isPackaged) app.dock?.setIcon(icon);
@@ -407,25 +432,14 @@ async function start(): Promise<void> {
           return null;
         const turn = taskTurnState(db, id, deviceId, provider);
         if (!turn.sessionId) return null;
-        let cache = savedCache(db, id, deviceId, provider, turn.sessionId);
-        if (provider === "codex" && cache === undefined)
-          cache = await readCodexCacheEstimate(turn.sessionId);
-        if (
-          provider === "claude" &&
-          (cache === undefined ||
-            (cache && "recacheTokens" in cache && cache.recacheTokens && cache.expiresAt === null))
-        ) {
-          const cwd =
-            workspaces.folder(id) ?? projects.localPaths(task.projectId)?.repoPath ?? null;
-          const fallback = await readClaudeCacheEstimate(turn.sessionId, cwd);
-          if (
-            !cache ||
-            (fallback?.contextTokens === cache.contextTokens && fallback.expiresAt !== null)
-          )
-            cache = fallback;
-        }
-        return cache ? { retryResumes: turn.continuation, cache } : null;
+        const cache = await readCache(task, provider, turn.sessionId);
+        if (!cache) return null;
+        const freshAt = task.conversation
+          ? freshStartAt(db, id, deviceId, provider, turn.sessionId)
+          : null;
+        return { retryResumes: turn.continuation, cache, freshAt };
       },
+      createSwitchOptions(db, deviceId, tasks, settings, modelPrices, readCache),
       taskDispatcher.compact,
       instructionPaths.journal,
       ({ agent, query, taskIds }) => {

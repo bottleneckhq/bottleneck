@@ -109,15 +109,12 @@ export function ResumeGauge({ id, cache }: { id: string; cache: Cache }) {
   );
 }
 
-/** Prompt caches belong to one model, so a switch sends the whole context again uncached. */
-export function ModelSwitchNotice({ model, cache }: { model: string; cache: Cache | null }) {
-  const size = cache ? `about ${tokens.format(cache.contextTokens)} tokens of` : "the task’s";
-  const expired = cache?.expiresAt != null && cache.expiresAt <= Date.now();
+/** Older Claude models can't reuse their prompt cache at another effort. */
+export function EffortChangeNotice({ model, cache }: { model: string; cache: Cache | null }) {
+  const size = cache ? `, about ${tokens.format(cache.contextTokens)} tokens` : "";
   return (
     <p className={styles.help} role="status">
-      {expired
-        ? `The next turn switches to ${model}. The cache has already expired, so ${size} context must be recached on either model.`
-        : `The next turn switches to ${model} and recaches ${size} context, because models can’t share a cache. Running /compact first makes this smaller.`}
+      Changing effort makes {model} reread the whole session uncached{size}.
     </p>
   );
 }

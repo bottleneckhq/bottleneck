@@ -3,11 +3,12 @@ import { homedir } from "node:os";
 import { dirname } from "node:path";
 
 import { dialog, ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from "electron";
-import { uuidV7Schema } from "#schema";
+import { agentProviderSchema, uuidV7Schema } from "#schema";
 import { z } from "zod";
 
 import {
   RESUME_CHANNEL,
+  SWITCH_OPTIONS_CHANNEL,
   COMPACT_CONTEXT_CHANNEL,
   CREATE_BRANCH_CHANNEL,
   ADD_NOTE_CHANNEL,
@@ -38,6 +39,7 @@ import {
 } from "../../shared/files.js";
 import { canPreviewFile, isMarkdown, listFiles, readDocument, saveDocument } from "../files.js";
 import { searchAgentSchema } from "../../shared/agent-search.js";
+import type { SwitchOptions, SwitchOptionsRequest } from "../../shared/agent-switch.js";
 import type { MergeConfirmation } from "../merge-confirmation.js";
 import { submitFeedback } from "../feedback.js";
 import { resolveFileLink } from "../file-links.js";
@@ -64,6 +66,13 @@ const searchTasksRequest = z.object({
   taskIds: z.array(uuidV7Schema),
 });
 
+const switchOptionsRequest = z.object({
+  taskId: uuidV7Schema,
+  provider: agentProviderSchema,
+  model: z.string().min(1).nullable(),
+  defaultModel: z.string().min(1).nullable(),
+});
+
 export function registerIpc(
   handlers: Handlers,
   window: BrowserWindow,
@@ -73,6 +82,7 @@ export function registerIpc(
   workspaces: Pick<Workspaces, "folder" | "worktreeDirectories" | "createBranch">,
   merges: Pick<MergeConfirmation, "answer" | "cancel">,
   resumeEstimate: (taskId: string, provider: ResumeProvider) => Promise<ResumeEstimate | null>,
+  switchOptions: (request: SwitchOptionsRequest) => Promise<SwitchOptions | null>,
   compactContext: (taskId: string) => Promise<void>,
   journalPath: string,
   searchTasks: (request: SearchTasksRequest) => Promise<string[]>,
@@ -131,6 +141,11 @@ export function registerIpc(
     if (provider !== "claude" && provider !== "codex")
       throw new Error("Unsupported resume provider");
     return resumeEstimate(uuidV7Schema.parse(taskId), provider);
+  });
+  ipcMain.handle(SWITCH_OPTIONS_CHANNEL, async (event, request: unknown) => {
+    if (!trusted(event))
+      throw new Error("Switch estimates are only available in Bottleneck's window");
+    return switchOptions(switchOptionsRequest.parse(request));
   });
   ipcMain.handle(COMPACT_CONTEXT_CHANNEL, async (event, taskId: unknown) => {
     if (!trusted(event))

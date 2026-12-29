@@ -464,6 +464,10 @@ func (m *model) prepare(t *store.Task) (folder string, args []string, err error)
 	}
 	provider := t.Provider
 	if t.Run.Provider != "" {
+		if provider != "" && provider != t.Run.Provider {
+			return "", nil, fmt.Errorf("this task is moving from %s to %s. Continue it in the desktop app, which hands over its context",
+				agent.Name(t.Run.Provider), agent.Name(provider))
+		}
 		provider = t.Run.Provider
 	}
 	if provider == "" {
@@ -577,7 +581,7 @@ func (m *model) queueDesktopDraft(t *store.Task) bool {
 
 func (m *model) changeAgent(t *store.Task) {
 	if t.Run.ID != "" || t.Status == store.Queued || m.open[t.ID] {
-		m.check(errors.New("the agent can only be changed before a task starts"))
+		m.check(errors.New("change a started task's agent in the desktop app or with bottleneck edit --provider"))
 		return
 	}
 	to := agent.Providers[0]

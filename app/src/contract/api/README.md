@@ -155,12 +155,23 @@ deleted fails without `discardUnmerged: true`.
 status; the live dispatcher treats a manual change to Working as a queue request under
 concurrency limits. Defaults are
 captured at first queue entry. The optional `projectId` input moves an unstarted
-task to another live project, preserving its identity and timeline. Project and
-provider cannot change after a run has started, even after restart. Model and
+task to another live project, preserving its identity and timeline. The project
+cannot change after a run has started, even after restart. Provider, model, and
 effort can change before the first run and between runs. Working tasks and
 queued follow-ups reject preference changes; queued tasks that have never
 started may still change them. Project changes commit with their timeline and
-outbox entries. `tasks.respond({ id, message, attachments? })` records a
+outbox entries.
+
+A started task can move to `claude`, `codex`, or `grok`. Changing `provider` clears
+`model` and `effortLevel` unless they are given. `context` says what the next turn keeps:
+`full` resumes a session, `summary` has the previous agent write a note first, which uses
+its quota, and `new` sends recent messages. When a choice isn't possible, `new` is used.
+Without `context`, a new model resumes the session and a new provider gets `new`.
+`interrupt: true` allows the change while the app's agent is working: it stops that turn and
+queues the task. See [switching model or
+agent](../../../../docs/app-v1/data-architecture.md#switching-model-or-agent).
+
+`tasks.respond({ id, message, attachments? })` records a
 trimmed `user.message` event and queues an idle non-draft task, preserving task
 intent. The message may be empty only when images are attached.
 Replies during a turn wait for success; failed turns require retry.

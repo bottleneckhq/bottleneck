@@ -1,4 +1,4 @@
-import type { Run } from "#schema";
+import type { AgentProvider, Run } from "#schema";
 import type { ResumeEstimate, ResumeProvider } from "../../shared/ipc.js";
 import type { Database } from "../db/connection.js";
 import type { CacheObservation } from "../agents/types.js";
@@ -33,6 +33,35 @@ export function saveCache(
     cache?.writes ?? null,
     lifetime,
   );
+}
+
+const hour = 3_600_000;
+/** How long after its last request a provider's prompt cache is probably gone. */
+const cacheIdle: Partial<Record<AgentProvider, number>> = {
+  // Claude's longest cache lifetime. Shorter ones still wait, so a short break keeps the session.
+  claude: hour,
+  // Codex reports no lifetime. Its caches usually outlast one idle hour, but not two.
+  codex: 2 * hour,
+};
+/** Below this, resuming costs little more than a new session's own instructions and tools. */
+const smallContext = 30_000;
+
+/**
+ * When the bot's next message should start a new session rather than send this one's whole context
+ * uncached. Null when resuming is cheap, or when the provider's cache can't be judged.
+ */
+export function freshStartAt(
+  db: Database,
+  taskId: string,
+  deviceId: string,
+  provider: AgentProvider,
+  sessionId: string | null,
+): number | null {
+  const idle = cacheIdle[provider];
+  const row =
+    idle && sessionId ? db.prepare(lookup).get(taskId, deviceId, provider, sessionId) : undefined;
+  if (!idle || !row || Number(row["context_tokens"]) < smallContext) return null;
+  return Number(row["observed_at"]) + idle;
 }
 
 // A compacted session has a row with no context. Only absent rows need legacy lookup.
