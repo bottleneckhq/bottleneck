@@ -5,33 +5,36 @@ import { dialogOpen } from "../board/shortcuts";
 import styles from "./ToastHost.module.css";
 import type { Toast } from "./use-toasts";
 
-const duration = 8_000;
-
 function ToastCard({
   toast,
   paused,
+  durationMs,
   onDismiss,
 }: {
   toast: Toast;
   paused: boolean;
+  durationMs: number;
   onDismiss: (id: string) => void;
 }) {
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
-  const countdown = useRef({ toast, remaining: duration });
+  const countdown = useRef({ toast, elapsed: 0 });
   const waiting = paused || hovered || focused;
 
   useEffect(() => {
-    if (countdown.current.toast !== toast) countdown.current = { toast, remaining: duration };
+    if (countdown.current.toast !== toast) countdown.current = { toast, elapsed: 0 };
     if (waiting) return;
     const clock = countdown.current;
     const start = performance.now();
-    const timer = window.setTimeout(() => onDismiss(toast.id), clock.remaining);
+    const timer = window.setTimeout(
+      () => onDismiss(toast.id),
+      Math.max(0, durationMs - clock.elapsed),
+    );
     return () => {
       window.clearTimeout(timer);
-      clock.remaining = Math.max(0, clock.remaining - (performance.now() - start));
+      clock.elapsed += performance.now() - start;
     };
-  }, [toast, waiting, onDismiss]);
+  }, [toast, waiting, durationMs, onDismiss]);
 
   return (
     <li
@@ -64,10 +67,12 @@ function ToastCard({
 export function ToastHost({
   toasts,
   announcement,
+  durationMs,
   onDismiss,
 }: {
   toasts: readonly Toast[];
   announcement: Toast | undefined;
+  durationMs: number;
   onDismiss: (id: string) => void;
 }) {
   const [paused, setPaused] = useState(false);
@@ -111,7 +116,13 @@ export function ToastHost({
       {toasts.length > 0 && (
         <ul className={styles.stack} aria-label="Task notifications">
           {toasts.map((toast) => (
-            <ToastCard key={toast.id} toast={toast} paused={paused} onDismiss={onDismiss} />
+            <ToastCard
+              key={toast.id}
+              toast={toast}
+              paused={paused}
+              durationMs={durationMs}
+              onDismiss={onDismiss}
+            />
           ))}
         </ul>
       )}

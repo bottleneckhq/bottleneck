@@ -10,6 +10,7 @@ import type { AgentCatalog } from "./board/agent-catalog";
 import type * as CatalogModule from "./board/agent-catalog";
 import { standardLayout } from "../../shared/board-layout";
 import type * as TabsModule from "./workspace/use-workspace-tabs";
+import { ToastHost } from "./toasts/ToastHost";
 import type { Toast } from "./toasts/use-toasts";
 
 const mocks = vi.hoisted(() => ({
@@ -47,6 +48,9 @@ const mocks = vi.hoisted(() => ({
 vi.mock("./board/use-board", () => ({ useBoard: () => mocks.board }));
 vi.mock("./agent/use-conversation", () => ({ useConversation: () => ({ unread: false }) }));
 vi.mock("./theme/use-theme", () => ({ useTheme: () => ({ themeId: "default" }) }));
+vi.mock("./toasts/use-toast-duration", () => ({
+  useToastDuration: () => ({ seconds: 12 }),
+}));
 vi.mock("./mods/use-mods", () => ({ useMods: () => ({ pages: mocks.pages }) }));
 vi.mock("./workspace/use-workspace-tabs", async (importOriginal) => ({
   ...(await importOriginal<typeof TabsModule>()),
@@ -399,6 +403,10 @@ const publishedToasts = () =>
   mocks.setState.mock.calls.flatMap(([update]) =>
     typeof update === "function" ? ((update({ toasts: [] })?.toasts ?? []) as Toast[]) : [],
   );
+
+it("uses the saved toast duration in the notification stack", () => {
+  expect(find(App(), ToastHost)?.props).toHaveProperty("durationMs", 12_000);
+});
 
 it("opens a search result in the same task workspace as its board card", () => {
   const task = card("found");

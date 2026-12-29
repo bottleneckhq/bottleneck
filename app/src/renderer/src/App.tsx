@@ -76,10 +76,12 @@ import { TabNameInput } from "./workspace/TabNameInput";
 import { tabName, useWorkspaceTabs } from "./workspace/use-workspace-tabs";
 import { ToastHost } from "./toasts/ToastHost";
 import { batchToast, columnMoveOutcome, type TaskOutcome } from "./toasts/task-toasts";
+import { useToastDuration } from "./toasts/use-toast-duration";
 import { ToastPublisher, useToasts } from "./toasts/use-toasts";
 
 export function App() {
   const { toasts, announcement, publish, dismiss } = useToasts();
+  const toastDuration = useToastDuration();
   const board = useBoard(publish);
   const [agentOpen, setAgentOpen] = useState(false);
   const conversation = useConversation(agentOpen);
@@ -690,7 +692,12 @@ export function App() {
             </button>
           </div>
         </header>
-        <ToastHost toasts={toasts} announcement={announcement} onDismiss={dismiss} />
+        <ToastHost
+          toasts={toasts}
+          announcement={announcement}
+          durationMs={toastDuration.seconds * 1_000}
+          onDismiss={dismiss}
+        />
         {board.error && (
           <div className={styles.errorBanner} role="alert">
             <span>{board.error}</span>
@@ -1022,6 +1029,7 @@ export function App() {
             board={board}
             theme={theme}
             mods={mods}
+            toastDuration={toastDuration}
             page={settingsPage}
             onPageChange={setSettingsPage}
             onOpenDocumentation={workspaceTabs.tabs ? openModDocumentation : undefined}

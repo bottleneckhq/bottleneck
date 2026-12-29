@@ -387,6 +387,11 @@ worktree is ready. Past worktree artifacts keep their merge history.
 | `ui.workspaceLayout`            | App; the single Workspace page's layout from before tabs. Copied to the first tab when `ui.workspaceTabs` is missing, and otherwise unused.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `ui.taskWorkspace.<taskId>`     | App; split layout of the task workspace opened from the board or global task search, in the `ui.workspaceTabs.<tabId>` format. The assigned task pane stays in the layout when the workspace closes.                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
+Settings → Notifications stores `ui.toastDurationSeconds` as an app-scoped
+integer from 1 to 60. Missing or invalid values default to 5 seconds. Toasts
+count only the time when they are neither hovered nor focused and no modal is
+open. Saving a new duration also updates the countdown for visible toasts.
+
 Mod settings calls are restricted to their own app namespace: mods cannot
 read/write project or core settings through `settings.*`. Declared domain
 operations otherwise expose the authorized task/project/run/event data; the

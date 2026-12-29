@@ -50,6 +50,7 @@ The experimental journal is off by default. Turn it on in Settings → Experimen
 press ⌘J on any page to add a thought or to-do to a Markdown file that agents in General
 can review with you. Press ⌘J again to open and edit the journal, and Esc to close it.
 Press ⌘B (Ctrl+B on Windows/Linux) to open or close Bot beside the current view.
+In Settings → Notifications, set how many seconds toast messages stay on screen.
 The scope below includes goals that are not implemented yet.
 
 ## Principles

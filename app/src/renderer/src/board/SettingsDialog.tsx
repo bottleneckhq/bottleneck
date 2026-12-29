@@ -12,14 +12,17 @@ import { AgentsSettings } from "./AgentsSettings";
 import { FeedbackPanel } from "./FeedbackPanel";
 import { BoardSettings } from "./BoardSettings";
 import { GeneralSettings } from "./GeneralSettings";
+import { NotificationsSettings } from "./NotificationsSettings";
 import { errorMessage } from "./task-display";
 import type { BoardState } from "./use-board";
+import type { ToastDurationState } from "../toasts/use-toast-duration";
 
 const settingsPages = [
   ["general", "General"],
   ["board", "Board"],
   ["agents", "Models"],
   ["appearance", "Appearance"],
+  ["notifications", "Notifications"],
   ["mods", "Mods"],
   ["shortcuts", "Keybinds"],
   ["experimental", "Experimental"],
@@ -33,6 +36,7 @@ export function SettingsDialog({
   board,
   theme,
   mods,
+  toastDuration,
   page,
   onPageChange,
   onOpenDocumentation,
@@ -42,6 +46,7 @@ export function SettingsDialog({
   board: BoardState;
   theme: ThemeState;
   mods: ModsState;
+  toastDuration: ToastDurationState;
   page: SettingsPage;
   onPageChange: (page: SettingsPage) => void;
   onOpenDocumentation: (() => Promise<void>) | undefined;
@@ -123,6 +128,7 @@ export function SettingsDialog({
           {page === "board" && <BoardSettings layout={board.layout} onEdit={onEditBoard} />}
           {page === "agents" && <AgentsSettings board={board} />}
           {page === "appearance" && <Appearance theme={theme} />}
+          {page === "notifications" && <NotificationsSettings duration={toastDuration} />}
           {page === "mods" && (
             <ModsSettings
               mods={mods}
