@@ -62,7 +62,10 @@ older.title = "Read the next page of the selected history view";
 footer.append(count, older);
 timeline.append(table);
 toolbar.append(project, historyView, load);
-root.append(toolbar, notice, timeline, footer);
+const refList = element("div", "ref-list");
+refList.setAttribute("role", "tooltip");
+refList.hidden = true;
+root.append(toolbar, notice, timeline, footer, refList);
 
 const supported = !/Windows/i.test(navigator.userAgent);
 let commits: Commit[] = [];
@@ -128,6 +131,37 @@ function drawGraph(row: ReturnType<typeof layoutGraph>["rows"][number], width: n
     }),
   );
   return graph;
+}
+
+let refListTimer: number | undefined;
+
+function hideRefList() {
+  clearTimeout(refListTimer);
+  refList.hidden = true;
+}
+
+/** Leaves time to move the pointer into the list, which scrolls when it is long. */
+function hideRefListSoon() {
+  clearTimeout(refListTimer);
+  refListTimer = window.setTimeout(hideRefList, 150);
+}
+
+function showRefList(anchor: HTMLElement, names: string[]) {
+  clearTimeout(refListTimer);
+  refList.replaceChildren(...names.map((name) => element("div", "", name)));
+  refList.hidden = false;
+  refList.scrollTop = 0;
+  const margin = 8;
+  const gap = 4;
+  const target = anchor.getBoundingClientRect();
+  const below = window.innerHeight - target.bottom - gap - margin;
+  const above = target.top - gap - margin;
+  refList.style.maxHeight = "";
+  const placeBelow = refList.offsetHeight <= below || below >= above;
+  refList.style.maxHeight = `${Math.min(refList.offsetHeight, placeBelow ? below : above)}px`;
+  const { width, height } = refList.getBoundingClientRect();
+  refList.style.left = `${Math.max(margin, Math.min(target.left, window.innerWidth - width - margin))}px`;
+  refList.style.top = `${placeBelow ? target.bottom + gap : target.top - gap - height}px`;
 }
 
 function showSelection() {
@@ -201,9 +235,20 @@ function renderHistory() {
       details.append(ref);
     }
     if (commit.refs.length > 2) {
-      const more = element("span", "ref", `+${commit.refs.length - 2}`);
-      more.title = commit.refs.slice(2).join("\n");
-      more.setAttribute("aria-label", more.title);
+      const names = commit.refs.slice(2);
+      const more = element("span", "ref more", `+${names.length}`);
+      more.tabIndex = 0;
+      more.setAttribute("role", "note");
+      more.setAttribute("aria-label", `${names.length} more: ${names.join(", ")}`);
+      more.addEventListener("mouseenter", () => showRefList(more, names));
+      more.addEventListener("mouseleave", hideRefListSoon);
+      more.addEventListener("focus", () => {
+        // Focus can scroll the row into view, and scrolling hides the list. Open it after that.
+        requestAnimationFrame(() => {
+          if (document.activeElement === more) showRefList(more, names);
+        });
+      });
+      more.addEventListener("blur", hideRefList);
       details.append(more);
     }
     details.append(author);
@@ -216,6 +261,7 @@ function renderHistory() {
     hash.append(code);
     fragment.append(row);
   }
+  hideRefList();
   body.replaceChildren(fragment);
   selection = keepListed(
     selection,
@@ -313,6 +359,7 @@ function changeHistory() {
   commits = [];
   hasMore = false;
   selection = noSelection;
+  hideRefList();
   body.replaceChildren();
   if (supported) showNotice("");
   controls();
@@ -322,6 +369,13 @@ project.addEventListener("change", changeHistory);
 historyView.addEventListener("change", changeHistory);
 load.addEventListener("click", () => void loadHistory(false));
 older.addEventListener("click", () => void loadHistory(true));
+refList.addEventListener("mouseenter", () => clearTimeout(refListTimer));
+refList.addEventListener("mouseleave", hideRefListSoon);
+timeline.addEventListener("scroll", hideRefList);
+window.addEventListener("resize", hideRefList);
+window.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") hideRefList();
+});
 controls();
 sdk.onPaneData((data) => {
   // Saved data arrives before the first load. Later reports only repeat this pane's own choices.
@@ -334,6 +388,7 @@ sdk.onVisibilityChange((visible) => {
     void loadProjects().then(() => loadHistory(false));
   } else {
     cancelLoad();
+    hideRefList();
     controls();
   }
 });
