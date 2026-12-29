@@ -8,7 +8,7 @@ import styles from "./WorkflowMap.module.css";
 export const arrivalLabels: Record<BoardColumn["arrival"]["action"], string> = {
   none: "Do nothing",
   run: "Run agent",
-  finish: "Finish the task",
+  finish: "Mark done",
   stop: "Stop agent",
 };
 

@@ -1,8 +1,11 @@
 import {
   BOARD_COLUMN_IDS,
+  MAX_COLUMN_BUTTONS,
   boardLayoutSchema,
   type BoardColumn,
   type BoardLayout,
+  type ButtonAction,
+  type ColumnButton,
   type Task,
   type TaskStatus,
 } from "#schema";
@@ -34,7 +37,7 @@ export const standardLayout: BoardLayout = {
       name: "Drafts",
       tone: "draft",
       arrival: { action: "stop" },
-      buttons: [{ label: null, to: ids.queued }],
+      buttons: [{ label: null, action: "run", to: ids.queued }],
     }),
     column({ id: ids.working, name: "Working", tone: "working", arrival: run() }),
     column({
@@ -49,13 +52,17 @@ export const standardLayout: BoardLayout = {
       id: ids.needsInput,
       name: "Needs input",
       tone: "needs_input",
-      buttons: [{ label: "Retry", to: ids.queued }],
+      buttons: [{ label: "Retry", action: "run", to: ids.queued }],
     }),
     column({
       id: ids.review,
       name: "Review",
       tone: "pending_approval",
-      buttons: [{ label: null, to: ids.done }],
+      // Merged work stays here to be verified before it is marked done.
+      buttons: [
+        { label: null, action: "merge", to: ids.review },
+        { label: null, action: "finish", to: ids.done },
+      ],
     }),
     column({ id: ids.done, name: "Done", tone: "done", arrival: { action: "finish" } }),
   ],
@@ -69,10 +76,55 @@ export const standardLayout: BoardLayout = {
   },
 };
 
+type Json = Record<string, unknown>;
+const isRecord = (value: unknown): value is Json =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+/**
+ * Gives buttons saved before they had an action the one they took from their column. Finishing
+ * merged unmerged changes then, so such a button becomes two where there is room: one that merges
+ * and leaves the card in place, and one that marks it done.
+ */
+export function upgradeLayout(value: unknown): unknown {
+  if (!isRecord(value) || !Array.isArray(value["columns"])) return value;
+  const columns = value["columns"] as unknown[];
+  const arrivalOf = (id: unknown) => {
+    const found = columns.find((item) => isRecord(item) && item["id"] === id);
+    const arrival = isRecord(found) ? found["arrival"] : null;
+    return isRecord(arrival) ? arrival["action"] : undefined;
+  };
+  const isOld = (button: unknown): button is Json => isRecord(button) && !("action" in button);
+  const upgraded = columns.map((item) => {
+    if (!isRecord(item) || !Array.isArray(item["buttons"])) return item;
+    const old = item["buttons"] as unknown[];
+    if (!old.some(isOld)) return item;
+    let room = arrivalOf(item["id"]) !== "finish" && old.length < MAX_COLUMN_BUTTONS;
+    const buttons = old.flatMap((button) => {
+      if (!isOld(button)) return [button];
+      const action = arrivalOf(button["to"]) ?? "none";
+      if (action !== "finish" || !room) return [{ ...button, action }];
+      room = false;
+      const { main, label, ...rest } = button;
+      const merges = typeof label === "string" && /merge/i.test(label);
+      return [
+        {
+          label: merges ? label : null,
+          action: "merge",
+          to: item["id"],
+          ...(main !== undefined && { main }),
+        },
+        { ...rest, label: merges ? null : label, action },
+      ];
+    });
+    return { ...item, buttons };
+  });
+  return { ...value, columns: upgraded };
+}
+
 /** Falls back to the standard board, saying why, when the saved layout can't be used. */
 export function readLayout(value: unknown): { layout: BoardLayout; problem: string | null } {
   if (value === undefined || value === null) return { layout: standardLayout, problem: null };
-  const parsed = boardLayoutSchema.safeParse(value);
+  const parsed = boardLayoutSchema.safeParse(upgradeLayout(value));
   const known = parsed.success ? new Set(parsed.data.columns.map(({ id }) => id)) : null;
   if (
     !parsed.success ||
@@ -133,40 +185,57 @@ export function landingColumnId(layout: BoardLayout, from: BoardColumn, status: 
   return layout.landing[status];
 }
 
-/** What a button says: its own label, or one that names what its column does. */
-export function buttonLabel(
-  layout: BoardLayout,
-  button: BoardColumn["buttons"][number],
-  unmerged = false,
-): string {
+/** What a button says: its own label, or one that names what it does. */
+export function buttonLabel(layout: BoardLayout, button: ColumnButton): string {
   if (button.label) return button.label;
+  if (button.action === "merge") return "Merge";
+  if (button.action === "finish") return "Done";
   const target = findColumn(layout, button.to);
   if (!target) return "Move";
-  if (target.arrival.action === "finish") return unmerged ? "Merge" : "Done";
-  if (target.arrival.action === "run" && !keepsRunningCards(layout, target)) return "Queue";
+  if (button.action === "run" && !keepsRunningCards(layout, target)) return "Queue";
   return target.name;
+}
+
+/**
+ * Whether a button in `from` with this action can send cards to `to`. Only done cards belong in a
+ * column that finishes tasks, and only a merge can leave its card where it is.
+ */
+export function canSend(from: BoardColumn, action: ButtonAction, to: BoardColumn): boolean {
+  if (action === "merge") return true;
+  if (from.id === to.id) return false;
+  const finishes = to.arrival.action === "finish";
+  if (action === "finish") return finishes;
+  return !finishes || (action === "none" && from.arrival.action === "finish");
 }
 
 /** The button that is highlighted and pressed with ⌘⇧↵: the one the user chose, or the first. */
 export const mainButton = ({ buttons }: Pick<BoardColumn, "buttons">) =>
   buttons.find(({ main }) => main) ?? buttons[0];
 
-/** What a button does, which is whatever its column does when a card arrives. */
-export function describeButton(
-  layout: BoardLayout,
-  button: BoardColumn["buttons"][number],
-): string {
+/** What a button in the column `from` does. */
+export function describeButton(layout: BoardLayout, from: string, button: ColumnButton): string {
   const target = findColumn(layout, button.to);
   if (!target) return "Its column isn't on the board.";
-  switch (target.arrival.action) {
+  switch (button.action) {
+    case "merge": {
+      const then =
+        target.arrival.action === "finish"
+          ? `marks it done in ${quote(target.name)}`
+          : target.id === from
+            ? "leaves it in this column"
+            : `moves it to ${quote(target.name)}${target.arrival.action === "run" ? " without starting an agent" : ""}`;
+      return `Merges the task's work after you approve it, then ${then}. If there are conflicts, you can have the agent resolve them.`;
+    }
     case "finish":
-      return "Merges the task's work after you approve it. If there are conflicts, you can have the agent resolve them. With nothing to merge, it marks the task done.";
+      return `Marks the task done in ${quote(target.name)} without merging. If it has unmerged changes, you are asked before they are deleted.`;
     case "run":
+      if (target.arrival.action !== "run")
+        return `Queues the task's agent. The task waits in ${quote(target.name)} until it starts.`;
       return target.arrival.instructions.trim()
         ? `Runs the agent with the instructions from ${quote(target.name)}. A task that has never run uses its own prompt.`
         : "Runs the agent on the task's prompt, or runs its last attempt again.";
     case "stop":
-      return "Stops the agent and turns the task back into a draft.";
+      return `Stops the agent, turns the task back into a draft, and moves it to ${quote(target.name)}.`;
     case "none":
       return `Moves the task to ${quote(target.name)}. No agent starts or stops.`;
   }
@@ -211,6 +280,7 @@ function nextColumnIds(layout: BoardLayout, item: BoardColumn): string[] {
   const { landing } = layout;
   const next = item.buttons.map(({ to }) => to);
   const keeps = keepsRunningCards(layout, item);
+  if (item.buttons.some(({ action }) => action === "run")) next.push(landing.queued);
   if (item.arrival.action === "run" && !keeps) next.push(landing.queued);
   if (item.id === landing.queued) next.push(landing.working);
   if (keeps || item.id === landing.working) next.push(finishedColumnId(layout, item));
@@ -279,13 +349,24 @@ export function checkLayout(layout: BoardLayout): LayoutCheck {
       dangling = true;
       fail(item.id, `${quote(item.name)} sends cards to a column that isn't on the board.`);
     }
-    if (item.buttons.some(({ to }) => to === item.id))
-      fail(item.id, `A button in ${quote(item.name)} goes to its own column.`);
+    for (const button of item.buttons) {
+      const to = findColumn(layout, button.to);
+      if (!to || canSend(item, button.action, to)) continue;
+      const name = `The ${quote(buttonLabel(layout, button))} button in ${quote(item.name)}`;
+      fail(
+        item.id,
+        to === item
+          ? `${name} goes to its own column.`
+          : button.action === "finish"
+            ? `${name} marks tasks done, but ${quote(to.name)} isn't a column for done tasks.`
+            : `${name} goes to ${quote(to.name)}, which is only for done tasks. Set the button to “Mark done” or choose another column.`,
+      );
+    }
   }
   if (!columns.some(({ arrival }) => arrival.action === "run"))
     fail(null, "No column runs an agent. Set one to “Run agent” when a card arrives.");
   if (!columns.some(({ arrival }) => arrival.action === "finish"))
-    fail(null, "No column finishes tasks. Set one to “Finish” when a card arrives.");
+    fail(null, "No column finishes tasks. Set one to “Mark done” when a card arrives.");
 
   // The remaining rules follow cards between columns, so every column must exist first.
   if (!dangling) {
@@ -313,6 +394,17 @@ export function checkLayout(layout: BoardLayout): LayoutCheck {
           reached.size === 1
             ? `Cards in ${quote(item.name)} are stuck. Add a button that moves them on.`
             : `Cards in ${quote(item.name)} can never be finished. Add a button that leads to a column that finishes tasks.`,
+        );
+      else if (
+        item.buttons.length > 0 &&
+        nextColumnIds(layout, {
+          ...item,
+          buttons: item.buttons.filter(({ action }) => action !== "merge"),
+        }).length === 0
+      )
+        warn(
+          item.id,
+          `Tasks in ${quote(item.name)} with nothing to merge have no button that moves them on.`,
         );
     }
 
@@ -396,7 +488,11 @@ export function arrangeByWorkflow(layout: BoardLayout): BoardLayout {
       .flatMap((item) => {
         const next: (string | undefined)[] = [];
         const isWaiting = item.id === landing.needs_input;
-        if (!isWaiting) next.push(mainButton(item)?.to);
+        if (!isWaiting)
+          // A merge can leave its card in place, so follow the next button that moves it.
+          next.push(
+            [mainButton(item), ...item.buttons].find((next) => next && next.to !== item.id)?.to,
+          );
         if (item.id === landing.queued) next.push(landing.working);
         if (item.id === landing.working) next.push(landing.needs_input);
         if (item.id === landing.working || keepsRunningCards(layout, item))
@@ -456,9 +552,7 @@ export function describeColumn(layout: BoardLayout, item: BoardColumn): string {
         : "Moving a card here starts its agent.",
     );
   if (item.arrival.action === "finish")
-    parts.push(
-      "Moving a card here merges its work, or marks it done if there is nothing to merge.",
-    );
+    parts.push("Moving a card here marks it done without merging.");
   if (item.arrival.action === "stop") parts.push("Moving a card here stops its agent.");
   if (keepsRunningCards(layout, item) || item.id === landing.working) {
     const finished = finishedColumnId(layout, item);
@@ -469,7 +563,11 @@ export function describeColumn(layout: BoardLayout, item: BoardColumn): string {
     );
   }
   for (const button of item.buttons)
-    parts.push(`The ${buttonLabel(layout, button)} button sends a card to ${name(button.to)}.`);
+    parts.push(
+      button.to === item.id
+        ? `The ${buttonLabel(layout, button)} button leaves a card here.`
+        : `The ${buttonLabel(layout, button)} button sends a card to ${name(button.to)}.`,
+    );
   return parts.join(" ") || "Cards stay here until you move them.";
 }
 
@@ -545,7 +643,7 @@ export function presetLayout(preset: LayoutPreset["id"], newId: () => string): B
           name: "Backlog",
           tone: "queued",
           arrival: { action: "stop" },
-          buttons: [{ label: null, to: ids.drafts }],
+          buttons: [{ label: null, action: "stop", to: ids.drafts }],
         }),
         ...columns.map((item) => (item.id === ids.drafts ? { ...item, name: "Ready" } : item)),
       ],
@@ -565,7 +663,7 @@ export function presetLayout(preset: LayoutPreset["id"], newId: () => string): B
             tone: "working",
             arrival: run(agentReviewInstructions),
             whenFinished: ids.review,
-            buttons: [{ label: "Skip", to: ids.review }],
+            buttons: [{ label: "Skip", action: "none", to: ids.review }],
           }),
           item,
         ];

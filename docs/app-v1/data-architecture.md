@@ -155,21 +155,38 @@ there, unless that column is where queued or working cards go. When it finishes,
 card goes to the column's `whenFinished`, or to the landing column for
 `pending_approval`.
 
-`tasks.move` does what the column does when a card arrives:
+`tasks.move` does what the column does when a card arrives, or the `action` it is given:
 
 | Arrival  | Effect |
 | -------- | ------ |
 | `none`   | Moves the card. A done card, or a stopped one that needed input, is marked for review, or becomes a draft if it never ran |
 | `run`    | Queues the task. If it has run before, the column's instructions are sent as a `user.message` with `data.boardColumnId` |
-| `finish` | Starts the merge the user approves, or marks the task done when there is nothing to merge |
+| `finish` | Marks the task done. Never merges, and fails if that would delete unmerged work, unless `discardUnmerged` is set |
 | `stop`   | Stops the agent and returns the task to Draft |
 
-A column's `buttons` are the ones at the bottom of Task Detail. A button stores only a label
-and the column it moves the card to; what it does is that column's arrival action, which
-Edit board shows beside it. `main: true` marks the button that is highlighted and pressed
+A column's `buttons` are the ones at the bottom of Task Detail. A button stores a label, an
+`action`, and `to`, the column the card goes to. The action is one of those above or `merge`,
+and replaces what `to` does when a card arrives: a button that only moves a card to a column
+that runs agents starts none, while dragging the card there does. Only `finish` and `merge`
+can send unfinished cards to a column that finishes tasks.
+
+`merge` starts the merge the user approves. The card stays where it is until its changes land,
+then goes to `to` in the transaction that records the merge. It is marked done if that column
+finishes tasks, and otherwise waits for review there; `to` can be the button's own column. The
+destination belongs to that one merge, so a merge that stops, or sends conflicts to the agent,
+leaves the card alone and the button is pressed again. `tasks.merge` has no destination.
+
+`main: true` marks the button that is highlighted and pressed
 with ⌘⇧↵; without it, that is the first. While the main button can't act, the shortcut does
-nothing. `renderer/src/board/task-buttons.ts` leaves out buttons that can't
-act on the task yet. Arrival actions
+nothing, except that a main Merge with nothing to merge gives way to the button that marks the
+task done. `renderer/src/board/task-buttons.ts` leaves out buttons that can't
+act on the task yet.
+
+Layouts saved before buttons had an action are upgraded when read (`upgradeLayout`). Each
+button takes its column's arrival action. One that led to a finishing column, which used to
+merge too, becomes a Merge that leaves the card in place and a Done, if the column has room.
+
+Arrival actions
 run only when the user moves a card, or when an agent finishes successfully and its card
 changes column. A finished agent can start only a column that has instructions. The
 execution store asks for that after it records the end of the run. A column runs an agent

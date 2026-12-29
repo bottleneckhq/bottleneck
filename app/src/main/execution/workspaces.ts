@@ -123,6 +123,11 @@ interface MergeOptions {
    * to have the agent reconcile them. Any others stop the merge.
    */
   edits?: ReadonlyMap<string, readonly string[]> | "agent";
+  /**
+   * Settles the task once its changes are on their targets, instead of leaving it in review. Runs
+   * in the transaction that records the merge.
+   */
+  onLanded?: (() => void) | undefined;
   /** Called once the task is finished, before its worktree is removed, or when merging stops. */
   onSettled?: () => void;
 }
@@ -980,6 +985,7 @@ export function createWorkspaces({
       resolveConflicts,
       emptyTips,
       edits,
+      onLanded,
       onSettled,
     }: { parts: MergePart[]; message: string; resolveConflicts: boolean } & MergeOptions,
     operation: Operation,
@@ -1084,13 +1090,14 @@ export function createWorkspaces({
               commit: targetCommit,
             });
         }
-        // Landed changes wait in review for the user to verify. With none, the task is finished,
-        // unless a reply sent in the last moments queued it to continue in a new worktree.
+        // A reply sent in the last moments queued the task to continue in a new worktree.
+        const status = db.prepare("SELECT status FROM tasks WHERE id = ?").get(task.id)?.["status"];
+        if (status !== task.status) return;
+        if (onLanded) return onLanded();
+        // Landed changes wait in review for the user to verify. With none, the task is finished.
         const reviewed = task.status === "pending_approval" || task.status === "done";
         if (changed && reviewed) return;
-        const status = db.prepare("SELECT status FROM tasks WHERE id = ?").get(task.id)?.["status"];
-        if (status === task.status)
-          tasks.update({ id: task.id, status: changed ? "pending_approval" : "done" });
+        tasks.update({ id: task.id, status: changed ? "pending_approval" : "done" });
       });
       onSettled?.();
       // The work is safe now, so a cleanup problem is retried later rather than reported here.
@@ -1948,6 +1955,41 @@ export function createWorkspaces({
     return state(taskId);
   }
 
+  /** A worktree's commit when its target already has it and no edits are waiting, or null. */
+  async function emptyTip(
+    { path }: Workspace,
+    folder: string,
+    { ours, theirs }: Awaited<ReturnType<typeof mergeTips>>,
+  ): Promise<string | null> {
+    const empty =
+      ours &&
+      theirs &&
+      existsSync(path) &&
+      (await isAncestor(folder, ours, theirs)) &&
+      (await readCheckout(path)).uncommitted === 0 &&
+      !(await mergeOpen(path));
+    return empty ? ours : null;
+  }
+
+  function assertSameMerge(before: ReturnType<typeof mergeDetails>) {
+    const after = mergeDetails(before.task.id);
+    if (
+      after.task.updatedAt !== before.task.updatedAt ||
+      JSON.stringify(after.parts) !== JSON.stringify(before.parts)
+    )
+      throw new ApiError("invalid_input", "The task or project changed. Review the merge again.");
+  }
+
+  /** Finishes a task whose worktrees are all empty. Quick, so the caller can wait for the result. */
+  const settleEmpty = (
+    taskId: string,
+    emptyTips: ReadonlyMap<string, string>,
+    onLanded?: () => void,
+  ) =>
+    new Promise<void>((onSettled) => {
+      startMerge(taskId, false, { emptyTips, onLanded, onSettled });
+    }).then(() => state(taskId));
+
   return {
     state,
     changes,
@@ -2033,25 +2075,38 @@ export function createWorkspaces({
       startMerge(taskId, resolveConflicts),
     resolveCheck,
     discard,
-    /** `confirm` resolves with the user's approval, or null to cancel. */
+    /**
+     * Settles a task with nothing to merge and removes its worktrees. Returns false, changing
+     * nothing, when any of them has work that is not on its target.
+     */
+    async finishEmpty(taskId: string, onLanded: () => void): Promise<boolean> {
+      const before = mergeDetails(taskId);
+      const emptyTips = new Map<string, string>();
+      for (const workspace of unlanded(taskId)) {
+        const { id, branchName, baseBranch } = workspace.artifact;
+        const folder = repository(workspace);
+        const tips = await mergeTips(folder, branchName, baseBranch);
+        const tip = await emptyTip(workspace, folder, tips);
+        if (!tip) return false;
+        emptyTips.set(id, tip);
+      }
+      assertSameMerge(before);
+      const { error } = await settleEmpty(taskId, emptyTips, onLanded);
+      if (error) throw new ApiError("invalid_input", error);
+      return true;
+    },
+    /**
+     * `confirm` resolves with the user's approval, or null to cancel. `onLanded` settles the task
+     * once its changes land; without it, they wait in review.
+     */
     async requestMerge(
       taskId: string,
       confirm: (details: MergeApproval) => Promise<MergeAnswer | null>,
+      onLanded?: () => void,
     ) {
       if (confirmingMerge)
         throw new ApiError("invalid_input", "A merge confirmation is already open.");
       const before = mergeDetails(taskId);
-      function assertSameMerge() {
-        const after = mergeDetails(taskId);
-        if (
-          after.task.updatedAt !== before.task.updatedAt ||
-          JSON.stringify(after.parts) !== JSON.stringify(before.parts)
-        )
-          throw new ApiError(
-            "invalid_input",
-            "The task or project changed. Review the merge again.",
-          );
-      }
       confirmingMerge = true;
       try {
         const emptyTips = new Map<string, string>();
@@ -2062,15 +2117,9 @@ export function createWorkspaces({
           const part = before.parts.find(({ artifactId }) => artifactId === artifact.id)!;
           const folder = repository(workspace);
           const tips = await mergeTips(folder, artifact.branchName, part.target);
-          if (
-            tips.ours &&
-            tips.theirs &&
-            existsSync(path) &&
-            (await isAncestor(folder, tips.ours, tips.theirs)) &&
-            (await readCheckout(path)).uncommitted === 0 &&
-            !(await mergeOpen(path))
-          ) {
-            emptyTips.set(artifact.id, tips.ours);
+          const tip = await emptyTip(workspace, folder, tips);
+          if (tip) {
+            emptyTips.set(artifact.id, tip);
             continue;
           }
           // Conflicts already open in the worktree, such as from changing the branch, come first:
@@ -2094,11 +2143,8 @@ export function createWorkspaces({
           });
         }
         if (directories.length === 0) {
-          assertSameMerge();
-          // Quick, so the caller gets the finished state instead of progress to follow.
-          return new Promise<void>((onSettled) => {
-            startMerge(taskId, false, { emptyTips, onSettled });
-          }).then(() => state(taskId));
+          assertSameMerge(before);
+          return settleEmpty(taskId, emptyTips, onLanded);
         }
         const { target, projectPath, checkCommand, conflicts } = directories[0]!;
         const approved = await confirm({
@@ -2113,11 +2159,12 @@ export function createWorkspaces({
         if (approved === null) return state(taskId);
         const message = cleanCommitMessage(approved.message);
         if (!message) throw new ApiError("invalid_input", "Enter a commit message.");
-        assertSameMerge();
+        assertSameMerge(before);
         // Untested is asked as such, so older Git can still have the agent resolve conflicts.
         const resolves = directories.some((entry) => entry.conflicts?.length !== 0);
         return startMerge(taskId, resolves, {
           message,
+          onLanded,
           ...(approved.edits && { edits: approved.edits === "agent" ? "agent" : combine }),
         });
       } finally {

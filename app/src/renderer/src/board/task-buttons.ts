@@ -1,4 +1,4 @@
-import type { BoardLayout, ColumnArrival, Task } from "#schema";
+import type { BoardLayout, ButtonAction, Task } from "#schema";
 
 import {
   buttonLabel,
@@ -10,10 +10,10 @@ import {
 
 /** A button at the bottom of task detail, from the ones chosen for the task's column. */
 export interface TaskButton {
-  /** The column it moves the task to, whose arrival action does the work. */
+  /** The column it moves the task to. */
   to: string;
   label: string;
-  action: ColumnArrival["action"];
+  action: ButtonAction;
   description: string;
   /** Highlighted, and pressed with ⌘⇧↵. */
   main: boolean;
@@ -25,13 +25,13 @@ export function taskButtons(
   task: Pick<Task, "status" | "placement" | "conversation">,
   {
     canFinish,
-    unmerged,
+    canMerge,
     answering,
   }: {
-    /** The task can be merged or marked done as it is. */
+    /** The task can be marked done as it is. */
     canFinish: boolean;
-    /** Finishing the task merges saved changes. */
-    unmerged: boolean;
+    /** The task has saved changes that can be merged. */
+    canMerge: boolean;
     /** The agent is waiting for an answer, which continues its run. */
     answering: boolean;
   },
@@ -40,11 +40,17 @@ export function taskButtons(
   const running = task.status === "working" || task.status === "queued";
   const done = task.status === "done";
   const column = resolveColumn(layout, task);
-  const main = mainButton(column);
+  const chosen = mainButton(column);
+  // Once there is nothing to merge, the next step is marking the task done.
+  const main =
+    chosen?.action === "merge" && !canMerge
+      ? (column.buttons.find(({ action }) => action === "finish") ?? chosen)
+      : chosen;
   return column.buttons.flatMap((button) => {
     const target = findColumn(layout, button.to);
     if (!target) return [];
-    const { action } = target.arrival;
+    const { action } = button;
+    if (action === "merge" && !canMerge) return [];
     if (action === "finish" && !canFinish && !done) return [];
     if (action === "run" && (running || answering)) return [];
     return [
@@ -52,12 +58,10 @@ export function taskButtons(
         to: button.to,
         // A finished task only moves, so its button can't promise to finish it.
         label:
-          done && action === "finish"
-            ? (button.label ?? target.name)
-            : buttonLabel(layout, button, unmerged),
+          done && action === "finish" ? (button.label ?? target.name) : buttonLabel(layout, button),
         action,
-        description: describeButton(layout, button),
-        // While the main button can't act, no other takes its shortcut.
+        description: describeButton(layout, column.id, button),
+        // While the main button can't act, no other but Done takes its shortcut.
         main: button === main,
       },
     ];

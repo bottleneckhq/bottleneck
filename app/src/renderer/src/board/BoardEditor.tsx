@@ -7,6 +7,7 @@ import {
   uuidv7,
   type BoardColumn,
   type BoardLayout,
+  type ButtonAction,
   type Task,
 } from "#schema";
 import { useId, useMemo, useState } from "react";
@@ -28,6 +29,8 @@ import {
 import {
   addButton,
   addColumn,
+  buttonTargets,
+  changeAction,
   chooseMainButton,
   draftFromPreset,
   moveColumn,
@@ -48,14 +51,14 @@ const columnDragType = "application/x-bottleneck-column";
 const arrivalHelp: Record<BoardColumn["arrival"]["action"], string> = {
   none: "The card moves, and its agent carries on as it was.",
   run: "Starts the agent. A card's first run uses its own prompt.",
-  finish:
-    "Merges its work, or marks it done when there is nothing to merge. You approve each merge.",
+  finish: "Marks the task done without merging. You are asked before unmerged changes are deleted.",
   stop: "Stops the agent and turns the task back into a draft.",
 };
 
 /** What a button does, in the order the editor offers them. */
-const buttonActions: [BoardColumn["arrival"]["action"], string][] = [
-  ["finish", "Merge or mark done"],
+const buttonActionLabels: [ButtonAction, string][] = [
+  ["merge", "Merge"],
+  ["finish", "Mark done"],
   ["run", "Run agent"],
   ["none", "Only move"],
   ["stop", "Stop agent"],
@@ -453,40 +456,57 @@ export function BoardEditor({
                     position === index ? { ...item, ...changes } : item,
                   ),
                 });
-              const automatic = { ...button, label: null };
-              const names = new Set([
-                buttonLabel(layout, automatic, true),
-                buttonLabel(layout, automatic),
-              ]);
+              const targets = buttonTargets(layout, selected, button.action);
               return (
                 <div key={index} className={styles.button}>
                   <input
                     aria-label={`Button ${index + 1} label`}
                     value={button.label ?? ""}
                     maxLength={20}
-                    placeholder={[...names].join(" / ")}
+                    placeholder={buttonLabel(layout, { ...button, label: null })}
                     onChange={(event) =>
                       setButton({ label: event.target.value.trimStart() || null })
                     }
                   />
-                  <span aria-hidden="true">→</span>
                   <select
                     aria-label={`Button ${index + 1} action`}
+                    aria-describedby={`${buttonHelp}-${index}`}
+                    value={button.action}
+                    onChange={(event) =>
+                      setButton(
+                        changeAction(layout, selected, button, event.target.value as ButtonAction),
+                      )
+                    }
+                  >
+                    {buttonActionLabels.map(([action, label]) => (
+                      <option
+                        key={action}
+                        value={action}
+                        disabled={buttonTargets(layout, selected, action).length === 0}
+                      >
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                  <span aria-hidden="true">→</span>
+                  <select
+                    aria-label={
+                      button.action === "merge"
+                        ? `Where button ${index + 1} moves the task after merging`
+                        : `Where button ${index + 1} moves the task`
+                    }
                     aria-describedby={`${buttonHelp}-${index}`}
                     value={button.to}
                     onChange={(event) => setButton({ to: event.target.value })}
                   >
-                    {buttonActions.flatMap(([action, label]) =>
-                      layout.columns
-                        .filter(
-                          ({ id, arrival }) => id !== selected.id && arrival.action === action,
-                        )
-                        .map(({ id, name }) => (
-                          <option key={id} value={id}>
-                            {label}: {name || "Unnamed"}
-                          </option>
-                        )),
-                    )}
+                    {layout.columns
+                      // A column that no longer suits the button still shows, as a problem to fix.
+                      .filter((item) => targets.includes(item) || item.id === button.to)
+                      .map((item) => (
+                        <option key={item.id} value={item.id} disabled={!targets.includes(item)}>
+                          {item === selected ? "Stay here" : item.name || "Unnamed"}
+                        </option>
+                      ))}
                   </select>
                   <label
                     className={styles.check}
@@ -511,14 +531,17 @@ export function BoardEditor({
                   >
                     <CloseIcon />
                   </button>
-                  <small id={`${buttonHelp}-${index}`}>{describeButton(layout, button)}</small>
+                  <small id={`${buttonHelp}-${index}`}>
+                    {describeButton(layout, selected.id, button)}
+                    {button.action === "merge" && " Hidden while there is nothing to merge."}
+                  </small>
                 </div>
               );
             })}
             <small>
               {selected.buttons.length === 0
                 ? "This column has no task detail buttons."
-                : "Shown at the bottom of task detail. Each moves the task to a column and does what that column does when a card arrives. The main button is highlighted and pressed with ⌘⇧↵."}
+                : "Shown at the bottom of task detail. Each does its own action, then moves the task to the column you choose. The main button is highlighted and pressed with ⌘⇧↵. When that is Merge and there is nothing to merge, the button that marks the task done takes its place."}
             </small>
             {selected.buttons.length < MAX_COLUMN_BUTTONS && (
               <button

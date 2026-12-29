@@ -1,4 +1,10 @@
-import { BOARD_COLUMN_IDS as ids, uuidv7, type BoardColumn, type BoardLayout } from "#schema";
+import {
+  BOARD_COLUMN_IDS as ids,
+  uuidv7,
+  type BoardColumn,
+  type BoardLayout,
+  type ButtonAction,
+} from "#schema";
 import { describe, expect, test } from "vitest";
 
 import {
@@ -66,7 +72,11 @@ test("reads saved layouts, and falls back when one can't be used", () => {
 
 describe("finding a card's column", () => {
   const qa = uuidv7();
-  const layout = add({ id: qa, name: "QA", buttons: [{ label: null, to: ids.done }] });
+  const layout = add({
+    id: qa,
+    name: "QA",
+    buttons: [{ label: null, action: "finish", to: ids.done }],
+  });
 
   test("uses its placement only while the status and column still match", () => {
     expect(resolveColumn(layout, card("pending_approval")).name).toBe("Review");
@@ -112,8 +122,8 @@ describe("what blocks saving", () => {
     );
     const [a, b] = [uuidv7(), uuidv7()];
     const circle = add(
-      { id: a, name: "A", buttons: [{ label: null, to: b }] },
-      add({ id: b, name: "B", buttons: [{ label: null, to: a }] }),
+      { id: a, name: "A", buttons: [{ label: null, action: "none", to: b }] },
+      add({ id: b, name: "B", buttons: [{ label: null, action: "none", to: a }] }),
     );
     expect(errors(circle)).toHaveLength(2);
     expect(errors(circle)[0]).toContain("can never be finished");
@@ -155,7 +165,7 @@ describe("what blocks saving", () => {
   test("no way to run or finish", () => {
     const none = { arrival: { action: "none" } } as const;
     expect(errors(edit(ids.done, none))).toContain(
-      "No column finishes tasks. Set one to “Finish” when a card arrives.",
+      "No column finishes tasks. Set one to “Mark done” when a card arrives.",
     );
     expect(errors(edit(ids.working, none, edit(ids.queued, none)))).toContain(
       "No column runs an agent. Set one to “Run agent” when a card arrives.",
@@ -167,19 +177,105 @@ describe("what blocks saving", () => {
     expect(errors({ ...standardLayout, columns })).toEqual([
       "Choose a column for: cards whose agent finished.",
     ]);
-    expect(errors(edit(ids.review, { buttons: [{ label: null, to: uuidv7() }] }))).toEqual([
-      "“Review” sends cards to a column that isn't on the board.",
-    ]);
+    expect(
+      errors(edit(ids.review, { buttons: [{ label: null, action: "none", to: uuidv7() }] })),
+    ).toEqual(["“Review” sends cards to a column that isn't on the board."]);
     expect(errors(edit(ids.review, { name: " " }))).toEqual(["Name this column."]);
     expect(errors(edit(ids.review, { name: "done" }))).toEqual([
       "Two columns are named “Done”. Rename one.",
     ]);
-    expect(
-      errors(
-        edit(ids.review, { buttons: [ids.review, ids.done].map((to) => ({ label: null, to })) }),
-      ),
-    ).toEqual(["A button in “Review” goes to its own column."]);
     expect(errors(edit(ids.review, { name: "x".repeat(31) }))).toHaveLength(1);
+  });
+});
+
+test("a button's column has to suit its action", () => {
+  const problems = (action: ButtonAction, to: string) =>
+    errors(
+      edit(ids.review, {
+        buttons: [
+          { label: null, action: "finish", to: ids.done },
+          { label: "Go", action, to },
+        ],
+      }),
+    );
+  // A merge can go anywhere, and only a merge can leave its card where it is.
+  for (const to of [ids.review, ids.done, ids.drafts]) expect(problems("merge", to)).toEqual([]);
+  expect(problems("run", ids.review)).toEqual([
+    "The “Go” button in “Review” goes to its own column.",
+  ]);
+  expect(problems("finish", ids.drafts)).toEqual([
+    "The “Go” button in “Review” marks tasks done, but “Drafts” isn't a column for done tasks.",
+  ]);
+  for (const action of ["none", "run", "stop"] as const) {
+    expect(problems(action, ids.drafts)).toEqual([]);
+    expect(problems(action, ids.done).join()).toContain("“Done”, which is only for done tasks");
+  }
+  // Done cards can move between columns that hold them.
+  const archive = uuidv7();
+  const layout = add({ id: archive, name: "Archive", arrival: { action: "finish" } });
+  const moves = { buttons: [{ label: null, action: "none" as const, to: archive }] };
+  expect(errors(edit(ids.done, moves, layout))).toEqual([]);
+});
+
+test("warns when tasks with nothing to merge would have no button", () => {
+  const merge = { label: null, action: "merge", to: ids.done } as const;
+  const layout = edit(ids.review, { buttons: [merge] });
+  expect(errors(layout)).toEqual([]);
+  expect(warnings(layout)).toEqual([
+    "Tasks in “Review” with nothing to merge have no button that moves them on.",
+  ]);
+  // A merge that leaves its card in place never gets it to Done.
+  expect(errors(edit(ids.review, { buttons: [{ ...merge, to: ids.review }] }))).toContain(
+    "Cards in “Review” are stuck. Add a button that moves them on.",
+  );
+});
+
+describe("boards saved before buttons had an action", () => {
+  const review = (buttons: object[]) => {
+    const saved = edit(ids.review, { buttons: buttons as BoardColumn["buttons"] });
+    const { layout, problem } = readLayout(saved);
+    expect(problem).toBeNull();
+    return layout.columns.find(({ id }) => id === ids.review)!.buttons;
+  };
+  const merge = { label: null, action: "merge", to: ids.review };
+  const done = { label: null, action: "finish", to: ids.done };
+
+  test("take it from the column each led to", () => {
+    const { columns } = standardLayout;
+    const old = columns.map((item) => ({
+      ...item,
+      buttons: item.buttons
+        .filter(({ action }) => action !== "merge")
+        .map(({ label, to }) => ({ label, to })),
+    }));
+    expect(readLayout({ ...standardLayout, columns: old })).toEqual({
+      layout: standardLayout,
+      problem: null,
+    });
+  });
+
+  test("split the button that merged or marked done", () => {
+    expect(review([{ label: null, to: ids.done }])).toEqual([merge, done]);
+    expect(
+      review([
+        { label: "Again", to: ids.queued },
+        { label: "Ship", to: ids.done, main: true },
+      ]),
+    ).toEqual([
+      { label: "Again", action: "run", to: ids.queued },
+      { ...merge, main: true },
+      { ...done, label: "Ship" },
+    ]);
+    // A label that promises a merge stays with the button that merges.
+    expect(review([{ label: "Merge it", to: ids.done }])).toEqual([
+      { ...merge, label: "Merge it" },
+      done,
+    ]);
+  });
+
+  test("only mark done when the column has no room for another button", () => {
+    const buttons = [ids.done, ids.queued, ids.drafts].map((to) => ({ label: null, to }));
+    expect(review(buttons).map(({ action }) => action)).toEqual(["finish", "run", "stop"]);
   });
 });
 
@@ -189,7 +285,7 @@ describe("column order", () => {
     expect(errors(backwards)).toEqual([]);
     expect(warnings(backwards)).toEqual(
       expect.arrayContaining([
-        "The main button in “Review” moves cards left, to “Done”.",
+        "The main button in “Drafts” moves cards left, to “Queued”.",
         "New cards don't start in the first column.",
         "“Done” isn't the last column.",
       ]),
@@ -216,7 +312,11 @@ describe("column order", () => {
 
 describe("cards under a new layout", () => {
   const qa = uuidv7();
-  const layout = add({ id: qa, name: "QA", buttons: [{ label: null, to: ids.done }] });
+  const layout = add({
+    id: qa,
+    name: "QA",
+    buttons: [{ label: null, action: "finish", to: ids.done }],
+  });
 
   test("stay put when only the rules change", () => {
     const draft = card("draft");
@@ -250,21 +350,22 @@ describe("cards under a new layout", () => {
 test("names buttons after what they do", () => {
   const layout = presetLayout("agentReview", uuidv7);
   const review = layout.columns.find(({ name }) => name === "Agent review")!;
-  const label = (to: string, unmerged = false) =>
-    buttonLabel(layout, { label: null, to }, unmerged);
-  expect(label(ids.queued)).toBe("Queue");
-  expect(label(ids.done)).toBe("Done");
-  expect(label(ids.done, true)).toBe("Merge");
-  expect(label(review.id)).toBe("Agent review");
-  expect(buttonLabel(layout, { label: "Ship", to: ids.done })).toBe("Ship");
+  const label = (action: ButtonAction, to: string) =>
+    buttonLabel(layout, { label: null, action, to });
+  expect(label("run", ids.queued)).toBe("Queue");
+  expect(label("run", review.id)).toBe("Agent review");
+  expect(label("none", ids.queued)).toBe("Queued");
+  expect(label("finish", ids.done)).toBe("Done");
+  expect(label("merge", ids.done)).toBe("Merge");
+  expect(buttonLabel(layout, { label: "Ship", action: "merge", to: ids.done })).toBe("Ship");
   expect(agentReviewInstructions).not.toBe("");
 });
 
 test("the board's order follows the main button, wherever it is in the list", () => {
   const layout = edit(ids.review, {
     buttons: [
-      { label: null, to: ids.done },
-      { label: null, to: ids.drafts, main: true },
+      { label: null, action: "finish", to: ids.done },
+      { label: null, action: "stop", to: ids.drafts, main: true },
     ],
   });
   expect(checkLayout(layout).warnings.map(({ message }) => message)).toContain(
@@ -275,12 +376,20 @@ test("the board's order follows the main button, wherever it is in the list", ()
 test("describes what a button does", () => {
   const layout = presetLayout("agentReview", uuidv7);
   const review = layout.columns.find(({ name }) => name === "Agent review")!;
-  const describeTo = (to: string) => describeButton(layout, { label: null, to });
-  expect(describeTo(ids.done)).toMatch(/^Merges .* conflicts, .* marks the task done\.$/);
-  expect(describeTo(review.id)).toContain("instructions from “Agent review”");
-  expect(describeTo(ids.queued)).toContain("last attempt again");
-  expect(describeTo(ids.drafts)).toContain("back into a draft");
-  expect(describeTo(ids.review)).toBe("Moves the task to “Review”. No agent starts or stops.");
+  const describe = (action: ButtonAction, to: string) =>
+    describeButton(layout, ids.review, { label: null, action, to });
+  expect(describe("merge", ids.done)).toMatch(/^Merges .* marks it done in “Done”\. .*conflicts/);
+  expect(describe("merge", ids.review)).toContain("then leaves it in this column.");
+  expect(describe("merge", ids.drafts)).toContain("then moves it to “Drafts”.");
+  expect(describe("merge", review.id)).toContain("“Agent review” without starting an agent.");
+  expect(describe("finish", ids.done)).toContain("without merging");
+  expect(describe("run", review.id)).toContain("instructions from “Agent review”");
+  expect(describe("run", ids.queued)).toContain("last attempt again");
+  expect(describe("run", ids.drafts)).toContain("waits in “Drafts”");
+  expect(describe("stop", ids.drafts)).toContain("back into a draft");
+  expect(describe("none", ids.drafts)).toBe(
+    "Moves the task to “Drafts”. No agent starts or stops.",
+  );
 });
 
 test("describes what a column does", () => {

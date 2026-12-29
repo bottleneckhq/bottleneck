@@ -218,27 +218,99 @@ test("a move that can't start its agent leaves the card alone", async () => {
   await expect(board.move({ id: task.id, columnId: uuidv7() })).rejects.toThrow("no longer");
 });
 
-test("finishing merges first, and never deletes unmerged work by surprise", async () => {
+test("marking a task done never merges, and never deletes unmerged work by surprise", async () => {
   const { board, create, columnOf, tasks } = setup();
   const task = create();
+  tasks.update({ id: task.id, status: "pending_approval" });
   const ready = { phase: "ready", unmerged: true, error: null } as WorkspaceState;
-  const merging = { ...ready, phase: "merging" } as WorkspaceState;
-  const workspaces = { state: () => ready, merge: vi.fn(async () => merging), discard: vi.fn() };
-  await expect(board.move({ id: task.id, columnId: ids.done }, { workspaces })).resolves.toBe(
-    merging,
-  );
-  expect(columnOf(task)).toBe("Drafts");
-
+  const workspaces = {
+    state: () => ready,
+    merge: vi.fn(),
+    finishEmpty: vi.fn(async () => false),
+    discard: vi.fn(),
+  };
+  const done = { id: task.id, columnId: ids.done };
+  await expect(board.move(done, { workspaces })).rejects.toThrow("unmerged changes");
+  // Nothing can check a worktree that isn't ready, so its last known state decides.
   const stuck = { ...workspaces, state: () => ({ ...ready, phase: "none" }) as WorkspaceState };
-  await expect(
-    board.move({ id: task.id, columnId: ids.done }, { workspaces: stuck }),
-  ).rejects.toThrow("unmerged changes");
+  await expect(board.move(done, { workspaces: stuck })).rejects.toThrow("unmerged changes");
+  expect(workspaces.finishEmpty).toHaveBeenCalledOnce();
   expect(workspaces.discard).not.toHaveBeenCalled();
-  await board.move(
-    { id: task.id, columnId: ids.done, discardUnmerged: true },
-    { workspaces: stuck },
-  );
+  expect(columnOf(task)).toBe("Review");
+
+  await board.move({ ...done, discardUnmerged: true }, { workspaces });
   expect(workspaces.discard).toHaveBeenCalledWith(task.id);
+  expect(workspaces.merge).not.toHaveBeenCalled();
+  expect(tasks.get(task.id).status).toBe("done");
+});
+
+test("a merge button moves its card only once the changes land", async () => {
+  const { id: qa, layout } = withQa();
+  const { board, create, columnOf, tasks } = setup(layout);
+  const merging = { phase: "merging", unmerged: true, error: null } as WorkspaceState;
+  let land = () => {};
+  const workspaces = {
+    state: () => merging,
+    merge: vi.fn((_id: string, onLanded: () => void) => {
+      land = onLanded;
+      return Promise.resolve(merging);
+    }),
+    finishEmpty: vi.fn(),
+    discard: vi.fn(),
+  };
+  const mergeTo = async (columnId: string) => {
+    const task = create();
+    tasks.update({ id: task.id, status: "pending_approval" });
+    const input = { id: task.id, columnId, action: "merge" } as const;
+    expect(await board.move(input, { workspaces })).toBe(merging);
+    expect(columnOf(task)).toBe("Review");
+    return task;
+  };
+  for (const [columnId, name, status] of [
+    [qa, "QA", "pending_approval"],
+    [ids.review, "Review", "pending_approval"],
+    [ids.done, "Done", "done"],
+    // Its agent doesn't start: the button merges, whatever the column does.
+    [ids.working, "Working", "pending_approval"],
+  ] as const) {
+    const task = await mergeTo(columnId);
+    land();
+    expect(columnOf(task)).toBe(name);
+    expect(tasks.get(task.id).status).toBe(status);
+  }
+
+  // The column can be removed while the merge runs.
+  const task = await mergeTo(qa);
+  board.save({ layout: standardLayout, moves: [{ from: qa, to: ids.review }] });
+  land();
+  expect(columnOf(task)).toBe("Review");
+  await expect(board.move({ id: task.id, columnId: ids.review, action: "merge" })).rejects.toThrow(
+    "no worktree",
+  );
+});
+
+test("a button does its own action instead of its column's", async () => {
+  const { id: qa, layout } = withQa();
+  const { board, create, columnOf, runAgent, tasks } = setup(layout);
+  const task = create();
+  const press = (action: "run" | "none" | "stop" | "finish", columnId: string) =>
+    board.move({ id: task.id, columnId, action });
+  await press("none", ids.queued);
+  expect(columnOf(task)).toBe("Queued");
+  expect(tasks.get(task.id).status).toBe("draft");
+  // It waits in QA, which runs nothing itself, and then goes where the board sends it.
+  await press("run", qa);
+  expect(columnOf(task)).toBe("QA");
+  expect(tasks.get(task.id).status).toBe("queued");
+  runAgent(task);
+  expect(columnOf(task)).toBe("Review");
+  await press("stop", qa);
+  expect(columnOf(task)).toBe("QA");
+  expect(tasks.get(task.id).status).toBe("draft");
+
+  await expect(press("none", ids.done)).rejects.toThrow("can't move the task to Done");
+  await expect(press("finish", ids.review)).rejects.toThrow("can't move the task to Review");
+  await press("finish", ids.done);
   expect(tasks.get(task.id).status).toBe("done");
 });
 

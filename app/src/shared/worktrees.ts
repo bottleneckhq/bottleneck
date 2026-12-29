@@ -10,10 +10,10 @@ export const canMergeWorktree = (status: TaskStatus, unmerged: boolean) =>
 type FinishingTask = Pick<Task, "status"> & Partial<Pick<Task, "needsInputReason">>;
 
 /**
- * Finishing this task first merges its worktree; other tasks are simply marked done. A task
- * waiting on a permission still has a live run, which must end before it can merge.
+ * Whether this task's worktree can be merged now, even if nothing in it changed. A task waiting on
+ * a permission still has a live run, which must end first.
  */
-export const mergesWhenDone = (task: FinishingTask, workspace: WorkspaceState | null | undefined) =>
+export const isMergeable = (task: FinishingTask, workspace: WorkspaceState | null | undefined) =>
   task.status !== "done" &&
   task.needsInputReason !== "permission" &&
   workspace?.phase === "ready" &&
@@ -29,6 +29,10 @@ export const discardsWork = (task: FinishingTask, workspace: WorkspaceState | nu
   (workspace.unmerged ||
     (workspace.phase === "ready" &&
       (workspace.error !== null || task.needsInputReason === "permission")));
+
+/** Why a task wasn't marked done. The renderer recognizes it, and asks before trying again. */
+export const unmergedWorkError =
+  "This task has unmerged changes, which marking it done would delete. Merge it first, or choose “Done without merging” in its task actions.";
 
 /** Project setting: whether its tasks use Git worktrees, and how to prepare and check one. */
 export const worktreeConfigKey = "execution.worktree";

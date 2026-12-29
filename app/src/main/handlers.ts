@@ -71,8 +71,8 @@ export function createHandlers({
     if (!found) throw new ApiError("not_found", `Project ${id} not found`);
     return found;
   }
-  const requestMerge = (id: string) =>
-    workspaces!.requestMerge(id, confirmMerge ?? (() => Promise.resolve(null)));
+  const requestMerge = (id: string, onLanded?: () => void) =>
+    workspaces!.requestMerge(id, confirmMerge ?? (() => Promise.resolve(null)), onLanded);
   return {
     ...(board
       ? {
@@ -85,6 +85,7 @@ export function createHandlers({
                 workspaces: workspaces && {
                   state: workspaces.state,
                   discard: workspaces.discard,
+                  finishEmpty: workspaces.finishEmpty,
                   merge: requestMerge,
                 },
               });

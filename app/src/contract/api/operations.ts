@@ -3,6 +3,7 @@ import {
   agentProviderSchema,
   attachmentArtifactSchema,
   boardLayoutSchema,
+  buttonActionSchema,
   epicSchema,
   eventSchema,
   projectSchema,
@@ -439,14 +440,16 @@ export const operations = {
       task: taskSchema,
     }),
   ),
-  // Moves a card to a board column and does what the column does when a card arrives. A card with
-  // work to merge stays where it is while the merge runs; `workspace` is that merge's state.
+  // Moves a card to a board column and does what the column does when a card arrives, or `action`
+  // instead. With `merge`, the card stays where it is until its changes land; `workspace` is that
+  // merge's state. It can name the card's own column. Otherwise `workspace` is null.
   "tasks.move": operation(
     "tasks.move",
     z.object({
       id: uuidV7Schema,
       columnId: uuidV7Schema,
-      /** Required to finish a task whose unmerged work can't be merged and would be deleted. */
+      action: z.exactOptional(buttonActionSchema),
+      /** Required to finish a task that has unmerged work, which is deleted. */
       discardUnmerged: z.exactOptional(z.boolean()),
     }),
     z.object({ task: taskSchema, workspace: workspaceStateSchema.nullable() }),

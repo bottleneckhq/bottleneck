@@ -11,7 +11,7 @@ import { presetLayout, standardLayout } from "../../../shared/board-layout";
 import { chooseMainButton, updateColumn } from "./board-draft";
 import { taskButtons } from "./task-buttons";
 
-const idle = { canFinish: true, unmerged: false, answering: false };
+const idle = { canFinish: true, canMerge: false, answering: false };
 const labels = (
   layout: typeof standardLayout,
   task: TaskStatus | Pick<Task, "status" | "placement">,
@@ -26,16 +26,16 @@ test("shows the buttons chosen for the task's column", () => {
   expect(labels(standardLayout, "draft")).toEqual(["Queue"]);
   expect(labels(standardLayout, "needs_input")).toEqual(["Retry"]);
   expect(labels(standardLayout, "pending_approval")).toEqual(["Done"]);
-  expect(labels(standardLayout, "pending_approval", { unmerged: true })).toEqual(["Merge"]);
+  expect(labels(standardLayout, "pending_approval", { canMerge: true })).toEqual(["Merge", "Done"]);
   expect(labels(standardLayout, "working")).toEqual([]);
   const layout = updateColumn(standardLayout, ids.review, {
     buttons: [
-      { label: "Ship", to: ids.done },
-      { label: "Try again", to: ids.queued },
-      { label: null, to: ids.needsInput },
+      { label: "Ship", action: "merge", to: ids.done },
+      { label: "Try again", action: "run", to: ids.queued },
+      { label: null, action: "none", to: ids.needsInput },
     ],
   });
-  expect(labels(layout, "pending_approval", { unmerged: true })).toEqual([
+  expect(labels(layout, "pending_approval", { canMerge: true })).toEqual([
     "Ship",
     "Try again",
     "Needs input",
@@ -49,13 +49,27 @@ test("the main button is the chosen one, or the first, even while it can't act",
       { status: "pending_approval" },
       { ...idle, ...state },
     ).map(({ main }) => main);
-  const buttons = [ids.done, ids.queued, ids.needsInput].map((to) => ({ label: null, to }));
+  const buttons: BoardColumn["buttons"] = [
+    { label: null, action: "finish", to: ids.done },
+    { label: null, action: "run", to: ids.queued },
+    { label: null, action: "none", to: ids.needsInput },
+  ];
   expect(mains(buttons)).toEqual([true, false, false]);
   const chosen = chooseMainButton(buttons, 1);
   expect(mains(chosen)).toEqual([false, true, false]);
   expect(mains(chosen, { answering: true })).toEqual([false, false]);
   // Going back to the first leaves nothing to save.
   expect(chooseMainButton(chosen, 0)).toEqual(buttons);
+});
+
+test("Done is the main button once there is nothing left to merge", () => {
+  const mains = (canMerge: boolean, canFinish = true) =>
+    taskButtons(standardLayout, { status: "pending_approval" }, { ...idle, canMerge, canFinish })
+      .filter(({ main }) => main)
+      .map(({ label }) => label);
+  expect(mains(true)).toEqual(["Merge"]);
+  expect(mains(false)).toEqual(["Done"]);
+  expect(mains(false, false)).toEqual([]);
 });
 
 test("leaves out buttons that can't act on the task now", () => {
@@ -70,10 +84,10 @@ test("leaves out buttons that can't act on the task now", () => {
     id,
     {
       buttons: [
-        { label: "Skip", to: ids.review },
-        { label: null, to: ids.queued },
-        { label: null, to: ids.done },
-        { label: "Stop", to: ids.drafts },
+        { label: "Skip", action: "none", to: ids.review },
+        { label: null, action: "run", to: ids.queued },
+        { label: null, action: "finish", to: ids.done },
+        { label: "Stop", action: "stop", to: ids.drafts },
       ],
     },
   );
@@ -85,8 +99,9 @@ test("a finished task's button names the column it moves to", () => {
   const layout = {
     ...standardLayout,
     columns: [
-      ...updateColumn(standardLayout, ids.done, { buttons: [{ label: null, to: released }] })
-        .columns,
+      ...updateColumn(standardLayout, ids.done, {
+        buttons: [{ label: null, action: "finish", to: released }],
+      }).columns,
       { ...standardLayout.columns.at(-1)!, id: released, name: "Released" },
     ],
   };

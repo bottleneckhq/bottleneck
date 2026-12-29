@@ -670,6 +670,16 @@ exports[`operation contracts are stable 1`] = `
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "action": {
+                            "enum": [
+                              "merge",
+                              "finish",
+                              "run",
+                              "none",
+                              "stop",
+                            ],
+                            "type": "string",
+                          },
                           "label": {
                             "anyOf": [
                               {
@@ -693,6 +703,7 @@ exports[`operation contracts are stable 1`] = `
                         },
                         "required": [
                           "label",
+                          "action",
                           "to",
                         ],
                         "type": "object",
@@ -887,6 +898,16 @@ exports[`operation contracts are stable 1`] = `
                           "items": {
                             "additionalProperties": false,
                             "properties": {
+                              "action": {
+                                "enum": [
+                                  "merge",
+                                  "finish",
+                                  "run",
+                                  "none",
+                                  "stop",
+                                ],
+                                "type": "string",
+                              },
                               "label": {
                                 "anyOf": [
                                   {
@@ -910,6 +931,7 @@ exports[`operation contracts are stable 1`] = `
                             },
                             "required": [
                               "label",
+                              "action",
                               "to",
                             ],
                             "type": "object",
@@ -1127,6 +1149,16 @@ exports[`operation contracts are stable 1`] = `
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "action": {
+                            "enum": [
+                              "merge",
+                              "finish",
+                              "run",
+                              "none",
+                              "stop",
+                            ],
+                            "type": "string",
+                          },
                           "label": {
                             "anyOf": [
                               {
@@ -1150,6 +1182,7 @@ exports[`operation contracts are stable 1`] = `
                         },
                         "required": [
                           "label",
+                          "action",
                           "to",
                         ],
                         "type": "object",
@@ -1376,6 +1409,16 @@ exports[`operation contracts are stable 1`] = `
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "action": {
+                            "enum": [
+                              "merge",
+                              "finish",
+                              "run",
+                              "none",
+                              "stop",
+                            ],
+                            "type": "string",
+                          },
                           "label": {
                             "anyOf": [
                               {
@@ -1399,6 +1442,7 @@ exports[`operation contracts are stable 1`] = `
                         },
                         "required": [
                           "label",
+                          "action",
                           "to",
                         ],
                         "type": "object",
@@ -1593,6 +1637,16 @@ exports[`operation contracts are stable 1`] = `
                           "items": {
                             "additionalProperties": false,
                             "properties": {
+                              "action": {
+                                "enum": [
+                                  "merge",
+                                  "finish",
+                                  "run",
+                                  "none",
+                                  "stop",
+                                ],
+                                "type": "string",
+                              },
                               "label": {
                                 "anyOf": [
                                   {
@@ -1616,6 +1670,7 @@ exports[`operation contracts are stable 1`] = `
                             },
                             "required": [
                               "label",
+                              "action",
                               "to",
                             ],
                             "type": "object",
@@ -6938,6 +6993,16 @@ exports[`operation contracts are stable 1`] = `
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "action": {
+            "enum": [
+              "merge",
+              "finish",
+              "run",
+              "none",
+              "stop",
+            ],
+            "type": "string",
+          },
           "columnId": {
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",

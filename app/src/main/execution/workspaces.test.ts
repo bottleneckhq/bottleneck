@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { DiffComparison } from "#api";
-import { uuidv7, type Task } from "#schema";
+import { BOARD_COLUMN_IDS, uuidv7, type Task } from "#schema";
 import { afterAll, expect, test as base, vi } from "vitest";
 
 import type { MergeAnswer } from "../../shared/ipc.js";
@@ -27,6 +27,7 @@ import { createHandlers } from "../handlers.js";
 import { createEventsRepository } from "../repositories/events.js";
 import { createProjectsRepository } from "../repositories/projects.js";
 import { createRunsRepository } from "../repositories/runs.js";
+import { createBoardService } from "../services/board.js";
 import { createSettingsService } from "../services/settings.js";
 import { createTaskRepliesService } from "../services/task-replies.js";
 import { createTasksService } from "../services/tasks.js";
@@ -178,6 +179,7 @@ function start(
     runs: store.runs,
     replies,
     workspaces,
+    board: createBoardService(db, deviceId, settings, tasks, replies),
     confirmMerge,
     onTasksChanged: dispatcher.tick,
   });
@@ -401,6 +403,76 @@ test("an actual merge that has nothing to land says so", async () => {
   expect(await f.settled(task.id)).toMatchObject({ phase: "merged", error: null });
   expect(f.tasks.get(task.id).status).toBe("done");
   expect(f.messages(task.id, "workspace.merged")).toEqual(["Nothing to merge into develop"]);
+});
+
+test("a merge button lands the task's changes, then moves it to the button's column", async () => {
+  const f = setup();
+  const move = (id: string, columnId: string) =>
+    f.handlers["tasks.move"]!({ id, columnId, action: "merge" });
+  const review = async (file: string) => {
+    const task = f.queue(f.projectId, `Add ${file}`);
+    const { cwd } = (await f.session(f.sessions.length + 1)).request;
+    writeFileSync(join(cwd, file), "new\n");
+    await f.finish(task);
+    return { task, cwd };
+  };
+  const parked = await review("parked.txt");
+  await move(parked.task.id, BOARD_COLUMN_IDS.needsInput);
+  await f.landed(parked.task.id);
+  expect(f.tasks.get(parked.task.id).placement).toEqual({
+    columnId: BOARD_COLUMN_IDS.needsInput,
+    status: "pending_approval",
+  });
+
+  const shipped = await review("shipped.txt");
+  await move(shipped.task.id, BOARD_COLUMN_IDS.done);
+  expect(await f.settled(shipped.task.id)).toMatchObject({ phase: "merged", error: null });
+  expect(f.tasks.get(shipped.task.id).status).toBe("done");
+  expect(existsSync(shipped.cwd)).toBe(false);
+  expect(log(f.repo)).toEqual(["Add shipped.txt", "Add parked.txt", "Initial"]);
+
+  // A merge that doesn't land leaves the task where it was.
+  const stuck = await review("stuck.txt");
+  writeFileSync(join(f.repo, "stuck.txt"), "in the way\n");
+  await move(stuck.task.id, BOARD_COLUMN_IDS.done);
+  expect((await f.settled(stuck.task.id)).error).not.toBeNull();
+  expect(f.tasks.get(stuck.task.id).status).toBe("pending_approval");
+});
+
+test("marking a task done never merges, and keeps work until the user gives it up", async () => {
+  const confirmMerge = vi.fn(async () => null);
+  const f = setup({ confirmMerge });
+  const done = (id: string, discardUnmerged?: boolean) =>
+    f.handlers["tasks.move"]!({
+      id,
+      columnId: BOARD_COLUMN_IDS.done,
+      ...(discardUnmerged && { discardUnmerged }),
+    });
+  const clean = f.queue(f.projectId);
+  const first = (await f.session(1)).request.cwd;
+  await f.finish(clean);
+  // Edits made after the last turn aren't saved, so only the worktree shows them.
+  writeFileSync(join(first, "late.txt"), "by hand\n");
+  expect(f.workspaces.state(clean.id).unmerged).toBe(false);
+  await expect(done(clean.id)).rejects.toThrow("unmerged changes");
+  expect(existsSync(join(first, "late.txt"))).toBe(true);
+  rmSync(join(first, "late.txt"));
+  await done(clean.id);
+  expect(f.tasks.get(clean.id).status).toBe("done");
+  expect(await f.settled(clean.id)).toMatchObject({ phase: "merged", error: null });
+  expect(f.messages(clean.id, "workspace.discarded")).toEqual([]);
+
+  const changed = f.queue(f.projectId);
+  const second = (await f.session(2)).request.cwd;
+  writeFileSync(join(second, "b.txt"), "new\n");
+  await f.finish(changed);
+  await expect(done(changed.id)).rejects.toThrow("unmerged changes");
+  expect(f.tasks.get(changed.id).status).toBe("pending_approval");
+  await done(changed.id, true);
+  expect(f.tasks.get(changed.id).status).toBe("done");
+  await wait(() => expect(existsSync(second)).toBe(false));
+  expect(log(f.repo)).toEqual(["Initial"]);
+  expect(confirmMerge).not.toHaveBeenCalled();
 });
 
 test("copied paths stay unstaged when the task updates the ignore rules", async () => {

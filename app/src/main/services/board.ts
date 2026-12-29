@@ -4,6 +4,7 @@ import type { z } from "zod";
 
 import {
   boardLayoutKey,
+  canSend,
   checkLayout,
   findColumn,
   keepsRunningCards,
@@ -11,8 +12,9 @@ import {
   readLayout,
   relocateCards,
   resolveColumn,
+  upgradeLayout,
 } from "../../shared/board-layout.js";
-import { discardsWork, mergesWhenDone } from "../../shared/worktrees.js";
+import { discardsWork, isMergeable, unmergedWorkError } from "../../shared/worktrees.js";
 import { transaction, type Database } from "../db/connection.js";
 import { ApiError } from "../ipc/router.js";
 import { createEventsRepository } from "../repositories/events.js";
@@ -29,8 +31,10 @@ interface MoveContext {
   workspaces?:
     | {
         state(id: string): WorkspaceState;
-        /** Asks the user to approve the merge, then starts it. */
-        merge(id: string): Promise<WorkspaceState>;
+        /** Asks the user to approve the merge, then starts it. `onLanded` settles the task. */
+        merge(id: string, onLanded: () => void): Promise<WorkspaceState>;
+        /** Settles a task with nothing to merge. Returns false when it has unmerged work. */
+        finishEmpty(id: string, onLanded: () => void): Promise<boolean>;
         discard(id: string): void;
       }
     | undefined;
@@ -96,7 +100,7 @@ export function createBoardService(
   const state = () => {
     const { layout, problem } = read();
     const previous = boardLayoutSchema.safeParse(
-      settings.get(setting(previousBoardLayoutKey))?.value,
+      upgradeLayout(settings.get(setting(previousBoardLayoutKey))?.value),
     );
     return { layout, previous: previous.success ? previous.data : null, problem };
   };
@@ -121,9 +125,22 @@ export function createBoardService(
     return state();
   }
 
-  /** Returns the merge it started, or null when the card has already moved. */
+  /** Puts a card where its button sends it, once its merge ends. The board can have changed since. */
+  function land(id: string, from: string, columnId: string) {
+    const { layout } = read();
+    const to = findColumn(layout, columnId);
+    const status = to?.arrival.action === "finish" ? "done" : "pending_approval";
+    if (tasks.get(id).status !== status) tasks.update({ id, status });
+    if (to && resolveColumn(layout, tasks.get(id)).id !== to.id)
+      tasks.move(id, to.id, { from, by: "user", ran: false });
+  }
+
+  /**
+   * Does what a button or the card's new column asks for. Returns the merge it started, or null
+   * when the card has already moved.
+   */
   async function move(
-    { id, columnId, discardUnmerged = false }: Input<"tasks.move">,
+    { id, columnId, action: chosen, discardUnmerged = false }: Input<"tasks.move">,
     { permissions, workspaces }: MoveContext = {},
   ): Promise<WorkspaceState | null> {
     const task = tasks.get(id);
@@ -132,30 +149,30 @@ export function createBoardService(
     const to = findColumn(layout, columnId);
     if (!to) throw new ApiError("not_found", "That column is no longer on the board.");
     const from = resolveColumn(layout, task);
-    if (from.id === to.id) return null;
+    const action = chosen ?? to.arrival.action;
+    if (from.id === to.id && action !== "merge") return null;
+    if (!canSend(from, action, to))
+      throw new ApiError("invalid_input", `This button can't move the task to ${to.name}.`);
     const place = (ran = false) => tasks.move(id, to.id, { from: from.id, by: "user", ran });
 
-    switch (to.arrival.action) {
+    switch (action) {
+      case "merge":
+        if (!workspaces) throw new ApiError("invalid_input", "This task has no worktree to merge.");
+        return workspaces.merge(id, () => land(id, from.id, to.id));
       case "finish": {
         if (task.status === "done") {
           place();
           return null;
         }
         const workspace = workspaces?.state(id) ?? null;
-        if (workspaces && mergesWhenDone(task, workspace)) {
-          // Merged work waits where it is to be verified. Moving the card again finishes it.
-          const merge = await workspaces.merge(id);
-          // With nothing to merge the task is already done, in the board's own done column.
-          const finished = tasks.get(id);
-          if (finished.status === "done" && resolveColumn(read().layout, finished).id !== to.id)
-            place();
-          return merge;
+        if (!discardUnmerged) {
+          if (workspaces && isMergeable(task, workspace)) {
+            // Looks in the worktree too, since edits there since the last turn aren't saved.
+            if (await workspaces.finishEmpty(id, () => land(id, from.id, to.id))) return null;
+            throw new ApiError("invalid_input", unmergedWorkError);
+          }
+          if (discardsWork(task, workspace)) throw new ApiError("invalid_input", unmergedWorkError);
         }
-        if (discardsWork(task, workspace) && !discardUnmerged)
-          throw new ApiError(
-            "invalid_input",
-            "This task has unmerged changes, which finishing it would delete.",
-          );
         transaction(db, () => {
           tasks.update({ id, status: "done" });
           place();
@@ -173,6 +190,14 @@ export function createBoardService(
         if (busy && !keepsRunningCards(layout, to)) {
           // It is already running or about to, so there is nothing to start.
           if (to.id === layout.landing[task.status]) place();
+          return null;
+        }
+        if (to.arrival.action !== "run") {
+          // It waits here until its agent starts, then follows the board.
+          transaction(db, () => {
+            tasks.update({ id, status: "queued" });
+            place();
+          });
           return null;
         }
         const instructions = to.arrival.instructions.trim();
@@ -195,7 +220,7 @@ export function createBoardService(
         // Leaving a finishing column reopens the task. Moving on from a stopped agent's problem
         // settles it.
         const settles =
-          task.status === "done" ||
+          (task.status === "done" && to.arrival.action !== "finish") ||
           (task.status === "needs_input" &&
             to.id !== layout.landing.needs_input &&
             !hasLiveRun(id));

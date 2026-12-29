@@ -35,11 +35,7 @@ export function workflowRoutes(layout: BoardLayout): WorkflowRoute[] {
     // The main button comes first, since the map follows a column's first route.
     const main = mainButton(column);
     const buttons = main ? [main, ...column.buttons.filter((button) => button !== main)] : [];
-    for (const button of buttons) {
-      const label = buttonLabel(layout, button);
-      const withChanges = buttonLabel(layout, button, true);
-      add(button.to, label === withChanges ? label : `${label} / ${withChanges}`, "manual");
-    }
+    for (const button of buttons) add(button.to, buttonLabel(layout, button), "manual");
     return routes;
   });
 }

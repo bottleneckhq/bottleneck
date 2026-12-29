@@ -473,7 +473,7 @@ status or needs-input change. Other edits, such as a new title, add only 1 ms.
 | `tasks.diffOptions`  | `{ id, directory? }`                                                                                    | `{ taskId, branch, targetBranch, branches, latestTurn, commits }` for `compare`     |
 | `tasks.create`       | `{ projectId, title, body, provider?, model?, effortLevel?, tags?, attachments? }`                      | `{ task: Task }` with status `draft`                                                |
 | `tasks.update`       | `{ id, projectId?, title?, body?, status?, needsInputReason?, provider?, model?, effortLevel?, tags?, attachments? }` | `{ task: Task }` |
-| `tasks.move`         | `{ id, columnId, discardUnmerged? }`                                                                    | `{ task: Task, workspace }`: the merge it started, or null                          |
+| `tasks.move`         | `{ id, columnId, action?, discardUnmerged? }`                                                           | `{ task: Task, workspace }`: the merge it started, or null                          |
 | `tasks.delete`       | `{ id }`                                                                                                | `{ task: Task }`, now archived                                                      |
 | `tasks.respond`      | `{ id, message, attachments?, comments? }`                                                              | `{ task: Task }`                                                                    |
 | `attachments.create` | `{ filename, dataUrl }` (PNG or JPEG)                                                                   | `{ attachment: { id, filename, mediaType, byteSize } }` to pass in `attachments`    |
@@ -542,8 +542,10 @@ a column's name or that the standard columns exist. A mod cannot call `board.sav
 
 Some operations change real work. Setting a task's status to `queued` starts
 an agent. `tasks.move` does what the column's `arrival.action` says: `run` starts an
-agent, `finish` merges or marks the task done, and `stop` stops the agent. Finishing can
-delete unmerged work, so pass `discardUnmerged: true` only after the user agrees.
+agent, `finish` marks the task done without merging, and `stop` stops the agent. Pass
+`action` to do that instead of what the column does, or `merge` to ask the user to approve a
+merge and move the card once its changes land. Finishing a task with unmerged work fails.
+Passing `discardUnmerged: true` deletes that work, so do it only after the user agrees.
 `tasks.respond` sends a reply to a waiting agent. `tasks.delete`
 archives a task and returns it with `deletedAt` set. Its history and files are kept.
 Make actions like these explicit buttons. Ask for confirmation in the page

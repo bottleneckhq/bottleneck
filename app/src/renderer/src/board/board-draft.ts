@@ -4,10 +4,13 @@ import {
   uuidv7,
   type BoardColumn,
   type BoardLayout,
+  type ButtonAction,
+  type ColumnButton,
   type Task,
 } from "#schema";
 
 import {
+  canSend,
   checkLayout,
   findColumn,
   relocateCards,
@@ -93,7 +96,7 @@ export function addColumn(
     stacked: next?.stacked ?? false,
     arrival: { action: "none" },
     whenFinished: null,
-    buttons: next ? [{ label: null, to: next.id }] : [],
+    buttons: next ? [{ label: null, action: next.arrival.action, to: next.id }] : [],
   });
   return { layout: { ...layout, columns }, id };
 }
@@ -114,12 +117,37 @@ export function removeColumn(layout: BoardLayout, id: string): BoardLayout {
   };
 }
 
-/** Adds a button to the first column that has none yet, or null when the column is full. */
+/** Adds a button that does what its column does, or null when there is no room or no column. */
 export function addButton(layout: BoardLayout, column: BoardColumn): BoardColumn["buttons"] | null {
   if (column.buttons.length >= MAX_COLUMN_BUTTONS) return null;
   const used = new Set([column.id, ...column.buttons.map(({ to }) => to)]);
-  const target = layout.columns.find(({ id }) => !used.has(id));
-  return target ? [...column.buttons, { label: null, to: target.id }] : null;
+  const target =
+    layout.columns.find(({ id }) => !used.has(id)) ??
+    layout.columns.find(({ id }) => id !== column.id);
+  return target
+    ? [...column.buttons, { label: null, action: target.arrival.action, to: target.id }]
+    : null;
+}
+
+/** The columns a button in `from` can send cards to. */
+export const buttonTargets = (layout: BoardLayout, from: BoardColumn, action: ButtonAction) =>
+  layout.columns.filter((to) => canSend(from, action, to));
+
+/** Changes what a button does. Its column stays if it can, or becomes the usual one. */
+export function changeAction(
+  layout: BoardLayout,
+  from: BoardColumn,
+  button: ColumnButton,
+  action: ButtonAction,
+): ColumnButton {
+  const targets = buttonTargets(layout, from, action);
+  const { landing } = layout;
+  const usual = { merge: from.id, finish: landing.done, run: landing.queued, stop: landing.draft };
+  const to =
+    targets.find(({ id }) => id === button.to) ??
+    targets.find(({ id }) => action !== "none" && id === usual[action]) ??
+    targets[0];
+  return { ...button, action, to: to?.id ?? button.to };
 }
 
 /** Makes one button the column's main one. The first needs no mark. */
@@ -127,8 +155,9 @@ export const chooseMainButton = (
   buttons: BoardColumn["buttons"],
   index: number,
 ): BoardColumn["buttons"] =>
-  buttons.map(({ label, to }, position) => ({
+  buttons.map(({ label, action, to }, position) => ({
     label,
+    action,
     to,
     ...(position === index && index > 0 && { main: true }),
   }));

@@ -45,16 +45,17 @@ started in the folder.
    access to your account. Bottleneck merges the latest target branch into the task
    branch, runs the check command if there are changes, then adds the result to
    the target as one commit with that message. The worktree and task branch
-   are removed. The **Unmerged** label clears and the task stays in review. If
-   there was nothing to merge, it becomes Done.
+   are removed. The **Unmerged** label clears and the task goes where its **Merge**
+   button sends it. On the standard board it stays in Review.
 5. **Verify.** Test the change in the project folder as you normally would. Then
    mark the task done, or reply to have the agent fix it.
 
-**Merge** or **Done** in task detail (⌘⇧↵ when it is the column's main button) and moving a card to a column that finishes tasks, such as Done, follow the same two steps for
-worktrees with changes to merge. The first merges, and the second marks the task
-done. A clean worktree whose commits are already in the target branch goes
-straight to Done and is cleaned up without a merge dialog, check command,
-merging status, or merge message in activity.
+**Merge** and **Done** are separate buttons in task detail. Edit board sets where each sends
+the task, so a **Merge** can also mark it done. **Done**, and moving a card to a column that
+finishes tasks, never merge. If the worktree has unmerged commits or uncommitted edits, they
+ask before deleting them. A clean worktree whose commits are already in the target branch
+goes straight to Done and is cleaned up without a question, check command, merging status,
+or merge message in activity.
 
 The suggested **commit message** comes from the task's own agent. Bottleneck adds a
 short instruction to each prompt in a worktree, and the agent ends its reply with
@@ -195,7 +196,7 @@ what Git left on disk, explicitly stage the file to confirm it.
 
 **Merge** stays available in task detail for a task in Draft or Needs input with
 saved worktree changes, even if its column has no button that merges, for example after a conflict-resolution turn stops or
-fails. A successful merge with changes returns the task to Review. If conflicts
+fails. Merging from there returns the task to Review once its changes land. If conflicts
 are still unresolved, the merge dialog lists them and offers **Resolve with
 agent** again. While the agent waits for a permission its turn is still running,
 so task detail shows no **Merge** or **Done** button until you answer or stop it.

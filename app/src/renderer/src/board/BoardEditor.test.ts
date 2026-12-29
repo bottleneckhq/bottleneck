@@ -1,4 +1,10 @@
-import { BOARD_COLUMN_IDS as ids, uuidv7, type BoardLayout, type TaskStatus } from "#schema";
+import {
+  BOARD_COLUMN_IDS as ids,
+  uuidv7,
+  type BoardLayout,
+  type ButtonAction,
+  type TaskStatus,
+} from "#schema";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test, vi } from "vitest";
@@ -12,6 +18,7 @@ import {
 import {
   addButton,
   addColumn,
+  changeAction,
   draftFromPreset,
   moveColumn,
   removeColumn,
@@ -62,8 +69,8 @@ describe("changing a draft", () => {
     const linked = updateColumn(
       updateColumn(layout, ids.review, {
         buttons: [
-          { label: null, to: id },
-          { label: null, to: ids.done },
+          { label: null, action: "none", to: id },
+          ...findColumn(standardLayout, ids.review)!.buttons,
         ],
       }),
       ids.working,
@@ -79,12 +86,25 @@ describe("changing a draft", () => {
   test("a new button leads somewhere the column doesn't already", () => {
     const review = findColumn(standardLayout, ids.review)!;
     expect(addButton(standardLayout, review)).toEqual([
-      { label: null, to: ids.done },
-      { label: null, to: ids.drafts },
+      ...review.buttons,
+      { label: null, action: "stop", to: ids.drafts },
     ]);
     const full = { ...review, buttons: Array(3).fill(review.buttons[0]) };
     expect(addButton(standardLayout, full)).toBeNull();
   });
+});
+
+test("changing what a button does keeps its column when it can", () => {
+  const review = findColumn(standardLayout, ids.review)!;
+  const button = { label: "Go", action: "none", to: ids.drafts } as const;
+  const change = (action: ButtonAction) => changeAction(standardLayout, review, button, action);
+  expect(change("merge")).toEqual({ label: "Go", action: "merge", to: ids.drafts });
+  expect(change("stop").to).toBe(ids.drafts);
+  // Drafts can't hold done tasks.
+  expect(change("finish")).toEqual({ label: "Go", action: "finish", to: ids.done });
+  const done = change("finish");
+  expect(changeAction(standardLayout, review, done, "merge").to).toBe(ids.done);
+  expect(changeAction(standardLayout, review, done, "run").to).toBe(ids.queued);
 });
 
 test("asks where cards go only for removed columns that have some", () => {
@@ -180,9 +200,18 @@ test("explains the board, and can't save it unchanged", () => {
   expect(html).toContain("Cards whose agent finished");
   expect(html).toContain("no agent can loop");
   // Each button says what pressing it does.
-  expect(html).toContain('placeholder="Merge / Done"');
+  expect(html).toContain('placeholder="Merge"');
+  expect(html).toContain('placeholder="Done"');
   expect(html).toMatch(/<input type="radio"[^>]*Button 1 is the main button"[^>]*checked=""/);
-  expect(html).toMatch(/<option[^>]*selected=""[^>]*>Merge or mark done: Done<\/option>/);
+  const select = (name: string) =>
+    new RegExp(`<select aria-label="${name}".*?</select>`).exec(html)![0];
+  expect(select("Button 1 action")).toContain('selected="">Merge</option>');
+  expect(select("Where button 1 moves the task after merging")).toMatch(
+    /<option[^>]*>Drafts<\/option>.*selected="">Stay here<\/option>.*>Done<\/option>/,
+  );
+  expect(select("Button 2 action")).toContain('selected="">Mark done</option>');
+  // Only a column that finishes tasks can hold done ones.
+  expect(select("Where button 2 moves the task").match(/<option/g)).toHaveLength(1);
   expect(html).toContain("If there are conflicts, you can have the agent resolve them.");
   expect(html).toMatch(/aria-selected="true"[^>]*>(?:(?!<\/button>).)*Review/);
   expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Save<\/button>/);

@@ -44,6 +44,7 @@ export {
   MAX_COLUMN_NAME_LENGTH,
   boardColumnSchema,
   boardLayoutSchema,
+  buttonActionSchema,
   columnArrivalSchema,
   columnButtonSchema,
   taskPlacementSchema,
@@ -51,6 +52,7 @@ export {
 export type {
   BoardColumn,
   BoardLayout,
+  ButtonAction,
   ColumnArrival,
   ColumnButton,
   TaskPlacement,

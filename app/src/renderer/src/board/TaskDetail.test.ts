@@ -158,12 +158,12 @@ describe("task workspace", () => {
     const layout = updateColumn(
       updateColumn(standardLayout, ids.review, {
         buttons: [
-          { label: "Try again", to: ids.queued },
-          { label: "Ship", to: ids.done, main: true },
+          { label: "Try again", action: "run", to: ids.queued },
+          { label: "Ship", action: "finish", to: ids.done, main: true },
         ],
       }),
       ids.drafts,
-      { buttons: [{ label: "Park", to: ids.review }] },
+      { buttons: [{ label: "Park", action: "none", to: ids.review }] },
     );
     const review = render("pending_approval", {}, board.defaults, layout);
     expect(review).toMatch(

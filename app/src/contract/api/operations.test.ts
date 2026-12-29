@@ -26,7 +26,7 @@ const column = {
   stacked: false,
   arrival: { action: "run", instructions: "Check it." },
   whenFinished: null,
-  buttons: [{ label: null, to: id }],
+  buttons: [{ label: null, action: "merge", to: id }],
 };
 const layout = {
   columns: [column],

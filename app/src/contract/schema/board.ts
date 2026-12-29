@@ -26,8 +26,7 @@ export const MAX_COLUMN_INSTRUCTIONS_LENGTH = 4_000;
 /**
  * What happens to a card when the user moves it into a column, or its agent finishes and it moves
  * there. `run` starts the agent; `instructions` are sent to a task that has already run. `finish`
- * merges the task's worktree, or marks it done when there is nothing to merge. `stop` stops the
- * agent and returns the task to a draft.
+ * marks the task done without merging it. `stop` stops the agent and returns the task to a draft.
  */
 export const columnArrivalSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("none") }),
@@ -41,10 +40,23 @@ export const columnArrivalSchema = z.discriminatedUnion("action", [
 
 export type ColumnArrival = z.infer<typeof columnArrivalSchema>;
 
-/** A button in task detail. It moves the card, so `to`'s arrival action does the work. */
+/**
+ * What a button in task detail does. `merge` merges the task's worktree. The rest are what a column
+ * can do when a card arrives.
+ */
+export const buttonActionSchema = z.enum(["merge", "finish", "run", "none", "stop"]);
+
+export type ButtonAction = z.infer<typeof buttonActionSchema>;
+
+/** A button in task detail. It does its own action, whatever `to` does when a card arrives. */
 export const columnButtonSchema = z.object({
-  /** Null names the button after what `to` does, such as Queue, Merge, or Done. */
+  /** Null names the button after what it does, such as Queue, Merge, or Done. */
   label: z.string().trim().min(1).max(20).nullable(),
+  action: buttonActionSchema,
+  /**
+   * Where the card goes. A merge moves it only once its changes land, and can name the button's own
+   * column to leave it there.
+   */
   to: uuidV7Schema,
   /** The column's main button, highlighted and pressed with ⌘⇧↵. Without one, it is the first. */
   main: z.exactOptional(z.boolean()),

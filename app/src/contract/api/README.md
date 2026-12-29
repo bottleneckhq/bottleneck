@@ -50,6 +50,7 @@ Task worktrees add two operations. Both return the state in
   with unmerged work. It returns once the merge starts. The task keeps
   its status when its changes land, so they can be verified before it is marked
   done. With nothing to merge, it becomes Done. Conflicts and failed checks queue a reply instead.
+  To choose where the task goes once its changes land, use `tasks.move` with `action: "merge"`.
 
 `tasks.diff({ id, compare? })` returns a bounded preview of Git changes. Without
 `compare`, they are the changes counted by `tasks.changes`. `compare` can instead

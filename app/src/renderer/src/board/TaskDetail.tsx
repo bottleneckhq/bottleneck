@@ -1,6 +1,7 @@
 import {
   agentProviderSchema,
   GENERAL_PROJECT_ID,
+  type ButtonAction,
   type Project,
   type Run,
   type Task,
@@ -60,7 +61,7 @@ import {
   useWorktreeDefault,
 } from "./use-workspaces";
 import { BranchChanges, ConflictWarning, WorktreeButton, WorktreeStatus } from "./Worktree";
-import { isMerging, mergesWhenDone, discardWarning, discardsWork } from "./workspace-display";
+import { isMerging, isMergeable, discardWarning, discardsWork } from "./workspace-display";
 import { editedEpic, type ComposerDraft, type ComposerEpic } from "./composer-draft";
 import { AttachmentList, useImageAttachments } from "./Attachments";
 import type { Upload } from "./image-attachments";
@@ -180,7 +181,7 @@ export function TaskDetail({
   );
   const worktreeDefault = useWorktreeDefault(task.projectId);
   const merging = isMerging(workspace);
-  const mergeable = mergesWhenDone(task, workspace);
+  const mergeable = isMergeable(task, workspace);
   // A live run waiting on a permission can't merge yet, so finishing it would leave its changes on
   // their branch. Only the task actions menu offers that.
   const leavesUnmerged =
@@ -192,7 +193,7 @@ export function TaskDetail({
     ((canComplete && mergeable) || task.status === "done");
   const buttons = taskButtons(board.layout, task, {
     canFinish: offersFinish,
-    unmerged: mergeable && workspace?.unmerged === true,
+    canMerge: offersMerge || (merging && workspace?.unmerged === true),
     answering: Boolean(execution.answering),
   });
   // A column without buttons leaves the shortcut to merging or marking the task done.
@@ -200,8 +201,9 @@ export function TaskDetail({
   const mainAction = buttons.find(({ main }) => main);
   const runButton = buttons.find(({ action }) => action === "run");
   const finishButton = offersFinish ? buttons.find(({ action }) => action === "finish") : undefined;
+  const mergeButton = buttons.find(({ action }) => action === "merge");
   // Saved work can always be merged here, even from a column without a button for it.
-  const offersOwnMerge = offersFinish && !finishButton && mergeable && workspace?.unmerged === true;
+  const offersOwnMerge = offersFinish && !mergeButton && mergeable && workspace?.unmerged === true;
   const provider = draft.provider
     ? agentProviderSchema.parse(draft.provider)
     : board.defaults.provider;
@@ -603,7 +605,7 @@ export function TaskDetail({
     }
   }
 
-  /** Stays open for review unless the merge also finishes the task. */
+  /** Merges without a button for it. The task stays open for review, unless nothing had changed. */
   async function merge(closeWhenDone = false) {
     setError(null);
     setFinishing(true);
@@ -628,10 +630,12 @@ export function TaskDetail({
       setResolvingCheck(false);
     }
   }
-  /** Finishes a task whose column has no button for it: merges its worktree, or marks it done. */
+  /** The next step for a task whose column has no button for it: merges it, or marks it done. */
   function finish() {
-    if (canFinish) void (mergeable ? merge(true) : changeStatus("done"));
+    if (canFinish) void (offersOwnMerge ? merge(true) : markDone());
   }
+  const markDone = () =>
+    task.conversation ? changeStatus("done") : moveToColumn(board.layout.landing.done, "finish");
 
   function canPress({ action }: TaskButton) {
     if (board.busy || merging || finishing) return false;
@@ -641,24 +645,25 @@ export function TaskDetail({
     return action !== "finish" || Boolean(workspace);
   }
 
-  /** Moves the task to the button's column, which merges it, runs its agent, and so on. */
+  /** Merges the task, runs its agent, and so on, and moves it to the button's column. */
   async function press(button: TaskButton) {
     if (!canPress(button)) return;
     setFinishing(true);
     try {
-      if (!editsDirty || (await save())) await moveToColumn(button.to);
+      if (!editsDirty || (await save())) await moveToColumn(button.to, button.action);
     } finally {
       setFinishing(false);
     }
   }
 
-  async function moveToColumn(columnId: string) {
+  /** Without an action, the task does what the column does when a card arrives. */
+  async function moveToColumn(columnId: string, action?: ButtonAction) {
     setError(null);
     try {
-      const moved = await board.moveTask(task, columnId);
+      const moved = await board.moveTask(task, columnId, false, action);
       if (!moved) return;
       if (moved.workspace) {
-        // A merge that finds nothing to land finishes the task, which closes this.
+        // Closes this if the merge also marks the task done.
         setFinishingWorktree(isMerging(moved.workspace));
         setWorkspace(moved.workspace);
       } else {
@@ -846,7 +851,7 @@ export function TaskDetail({
       aria-describedby={gaugeByRetry && button === runButton ? resumeDescription : undefined}
       onClick={() => void press(button)}
     >
-      {merging && button === finishButton ? "Merging…" : button.label}
+      {merging && button === mergeButton ? "Merging…" : button.label}
       {button.main && (
         <>
           {" "}
@@ -878,7 +883,7 @@ export function TaskDetail({
           {merging ? "Merging…" : "Merge"} {!hasMain && <kbd>⌘⇧↵</kbd>}
         </button>
       )}
-      {task.status === "done" && workspace?.unmerged && (
+      {task.status === "done" && workspace?.unmerged && !mergeButton && (
         <button
           type="button"
           className={styles.primary}

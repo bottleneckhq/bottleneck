@@ -123,17 +123,18 @@ to return to the board. Reopen **Edit board** to resume unsaved edits.
 - **Columns:** add, rename, recolor, remove, or stack them. Drag to reorder, or use
   **Move left** and **Move right**. Show a column always, only when it has cards, or
   never. A hidden column with cards becomes a narrow strip with a count.
-- **When a card arrives:** do nothing, run the agent, finish the task, or stop the agent.
+- **When a card arrives:** do nothing, run the agent, mark the task done, or stop the agent.
   An agent column can have instructions for tasks that have already run, such as
   "Review your changes." You still approve every merge.
 - **When the agent finishes here:** choose the next column.
 - **Task detail buttons:** up to three per column, shown at the bottom of Task Detail.
   Choose one as **Main** to highlight it and press it with Cmd/Ctrl+Shift+Enter; until you do,
-  it is the first. Pick what each does: **Merge or mark done**, **Run agent**,
-  **Only move**, or **Stop agent**. A button moves the card to a column and does what that
-  column does when a card arrives, so a merge button also offers to have the agent resolve
-  conflicts. Without a label, a button is named after what it does, such as **Merge** while
-  the task has unmerged changes and **Done** otherwise.
+  it is the first. Pick what each does (**Merge**, **Mark done**, **Run agent**,
+  **Only move**, or **Stop agent**) and the column it moves the task to. A button does its own
+  action, not what the column does when a card arrives. **Merge** moves the task only once its
+  changes land, or can leave it where it is, and is hidden while there is nothing to merge.
+  **Mark done** never merges, and asks before deleting unmerged changes; so does dragging a
+  card to **Done**. Without a label, a button is named after what it does.
 
 **Workflow map** shows the board’s routes and actions. Select a column to edit its rules. **Board check** blocks saving when
 cards could get stuck, agents could loop, or a task could finish without you. It only

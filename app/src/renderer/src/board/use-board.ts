@@ -2,6 +2,7 @@ import type { Operations, WorkspaceState } from "#api";
 import {
   GENERAL_PROJECT_ID,
   type BoardLayout,
+  type ButtonAction,
   type Epic,
   type Project,
   type Run,
@@ -11,7 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { z } from "zod";
 
 import { api } from "../api";
-import { findColumn, standardLayout } from "../../../shared/board-layout";
+import { resolveColumn, standardLayout } from "../../../shared/board-layout";
 import {
   initialVisibility,
   readVisibility,
@@ -21,7 +22,7 @@ import {
 } from "./agent-visibility";
 import { useActivityPreviews } from "./use-activity-previews";
 import { useWorkspaceCards } from "./use-workspaces";
-import { isMerging, mergesWhenDone, discardWarning, discardsWork } from "./workspace-display";
+import { discardWarning, isMerging, unmergedWorkError } from "./workspace-display";
 import {
   defaultsKey,
   defaultsValue,
@@ -37,7 +38,7 @@ import {
 } from "./project-groups";
 import { errorMessage, isExternalRun } from "./task-display";
 import { lastPermissionModesKey } from "../../../shared/permission-modes";
-import { mergeOutcome, taskToast, type TaskOutcome } from "../toasts/task-toasts";
+import { mergeOutcome, taskToast } from "../toasts/task-toasts";
 import type { PublishToast } from "../toasts/use-toasts";
 
 const warmCacheSetting = {
@@ -222,22 +223,17 @@ export function useBoard(publishToast: PublishToast) {
     );
   }
 
-  async function watchMerge(
-    task: Task,
-    state: WorkspaceState,
-    updatedAt: number,
-    reportInitial?: (outcome: TaskOutcome) => void,
-  ) {
-    const report = reportInitial ?? ((outcome: TaskOutcome) => publishToast(taskToast(outcome)));
+  /** `moves` says that the task goes to a column of its own once its changes land. */
+  async function watchMerge(task: Task, state: WorkspaceState, updatedAt: number, moves = false) {
     async function readOutcome(workspace: WorkspaceState) {
       const { task: saved } = await api.call("tasks.get", { id: task.id });
-      return mounted.current ? mergeOutcome(task, saved, workspace) : undefined;
+      if (!mounted.current) return;
+      const column = resolveColumn(columns.layout, saved);
+      const moved = moves && column.id !== resolveColumn(columns.layout, task).id;
+      return mergeOutcome(task, saved, workspace, moved ? column.name : undefined);
     }
     if (isMerging(state)) {
-      const started = { task, action: "merge started" };
-      let toastId: string | undefined;
-      if (reportInitial) reportInitial(started);
-      else toastId = publishToast(taskToast(started));
+      const toastId = publishToast(taskToast({ task, action: "merge started" }));
       watchWorkspace(task.id, state, updatedAt, (workspace) => {
         void readOutcome(workspace)
           .then((outcome) => {
@@ -249,37 +245,39 @@ export function useBoard(publishToast: PublishToast) {
       watchWorkspace(task.id, state, updatedAt);
       if (state.phase === "merged") {
         const outcome = await readOutcome(state).catch(() => undefined);
-        if (outcome) report(outcome);
+        if (outcome) publishToast(taskToast(outcome));
       }
     }
   }
 
   /**
-   * Moves a card to a column, asking first if finishing it would delete unmerged work. Returns
-   * null when the user declines.
+   * Moves a card to a column, and does what the column does when a card arrives or `action`
+   * instead. Asks first if marking the task done would delete unmerged work, and returns null when
+   * the user declines.
    */
   async function moveTask(
     task: Task,
     columnId: string,
     showTitle = false,
-    reportInitial?: (outcome: TaskOutcome) => void,
-  ) {
-    const column = findColumn(columns.layout, columnId);
-    if (column?.arrival.action !== "finish" || task.status === "done")
-      return mutate(() => api.call("tasks.move", { id: task.id, columnId }), acceptTask);
-    const state = await api.call("tasks.workspace", { id: task.id });
-    const discardUnmerged = !mergesWhenDone(task, state) && discardsWork(task, state);
-    if (
-      discardUnmerged &&
-      !window.confirm(showTitle ? `${task.title}\n\n${discardWarning}` : discardWarning)
-    )
+    action?: ButtonAction,
+  ): Promise<{ task: Task; workspace: WorkspaceState | null } | null> {
+    const input = { id: task.id, columnId, ...(action && { action }) };
+    if (action === "merge") {
+      // A merge waits for the user to approve it, so it doesn't hold up other changes.
+      const result = await api.call("tasks.move", input);
+      if (result.workspace) await watchMerge(task, result.workspace, result.task.updatedAt, true);
+      await refresh().catch(() => {});
+      return result;
+    }
+    try {
+      return await mutate(() => api.call("tasks.move", input), acceptTask);
+    } catch (reason) {
+      // Only the main process can tell whether the task's worktree holds work that would be lost.
+      if (!errorMessage(reason).includes(unmergedWorkError)) throw reason;
+    }
+    if (!window.confirm(showTitle ? `${task.title}\n\n${discardWarning}` : discardWarning))
       return null;
-    // A merge waits for the user to approve it, so it doesn't hold up other changes.
-    const result = await api.call("tasks.move", { id: task.id, columnId, discardUnmerged });
-    if (result.workspace)
-      await watchMerge(task, result.workspace, result.task.updatedAt, reportInitial);
-    await refresh().catch(() => {});
-    return result;
+    return mutate(() => api.call("tasks.move", { ...input, discardUnmerged: true }), acceptTask);
   }
 
   return {
@@ -312,9 +310,9 @@ export function useBoard(publishToast: PublishToast) {
      * Starts merging a task's worktree. Landed changes wait in review to be verified. With nothing
      * to merge, the task is done and its state is already `merged`.
      */
-    mergeTask: async (task: Task, reportInitial?: (outcome: TaskOutcome) => void) => {
+    mergeTask: async (task: Task) => {
       const state = await api.call("tasks.merge", { id: task.id });
-      await watchMerge(task, state, task.updatedAt, reportInitial);
+      await watchMerge(task, state, task.updatedAt);
       if (state.phase === "merged") await refresh().catch(() => {});
       return state;
     },

@@ -19,6 +19,7 @@ it("only reports Done when the merge changed the task to Done", () => {
   const done = { ...review, status: "done" } as const;
   expect(mergeOutcome(review, done, merged).action).toBe("moved to Done");
   expect(mergeOutcome(done, done, merged).action).toBe("merged");
+  expect(mergeOutcome(review, review, merged, "QA").action).toBe("merged · Moved to QA");
   expect(mergeOutcome(review, review, { ...merged, error: "Could not merge" })).toMatchObject({
     action: "merge needs attention",
     attention: true,

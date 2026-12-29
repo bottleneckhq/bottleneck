@@ -518,22 +518,16 @@ export function App() {
     const failures: string[] = [];
     const outcomes: TaskOutcome[] = [];
     try {
-      // The board writes one task at a time and can prompt before finishing worktree tasks.
+      // The board writes one task at a time and can ask before deleting unmerged work.
       for (const task of tasks) {
         const { id } = task;
         try {
           if (dirty && id === selectedId && runs)
             throw new Error("Save your changes before queuing this task.");
-          // A worktree task merges first and stays put to verify. Moving it again finishes it.
-          const moved =
-            tasks.length > 1 && column.arrival.action === "finish"
-              ? await board.moveTask(task, columnId, true, (outcome) => outcomes.push(outcome))
-              : await board.moveTask(task, columnId, tasks.length > 1);
+          const moved = await board.moveTask(task, columnId, tasks.length > 1);
           if (!moved) continue;
-          if (!moved.workspace) {
-            const outcome = columnMoveOutcome(board.layout, task, moved.task);
-            if (outcome) outcomes.push(outcome);
-          }
+          const outcome = columnMoveOutcome(board.layout, task, moved.task);
+          if (outcome) outcomes.push(outcome);
           if (moved.task.status === "done")
             setSelectedId((current) => (current === id ? null : current));
         } catch (reason) {

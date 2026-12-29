@@ -43,10 +43,17 @@ export function columnMoveOutcome(
   return { task: saved, action: `moved to ${column.name}` };
 }
 
-export function mergeOutcome(previous: Task, saved: Task, workspace: WorkspaceState): TaskOutcome {
+/** `movedTo` names the column a merge button sent the task to, when that isn't where it was. */
+export function mergeOutcome(
+  previous: Task,
+  saved: Task,
+  workspace: WorkspaceState,
+  movedTo?: string,
+): TaskOutcome {
   if (workspace.failedCheck || workspace.error)
     return { task: saved, action: "merge needs attention", attention: true };
   if (workspace.phase === "merged") {
+    if (movedTo !== undefined) return { task: saved, action: `merged · Moved to ${movedTo}` };
     if (previous.status !== "done" && saved.status === "done")
       return { task: saved, action: "moved to Done" };
     return {

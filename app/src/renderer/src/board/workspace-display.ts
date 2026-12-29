@@ -1,7 +1,7 @@
 import type { TaskChanges, WorkspaceState } from "#api";
 import type { Task } from "#schema";
 
-export { discardsWork, mergesWhenDone } from "../../../shared/worktrees";
+export { discardsWork, isMergeable, unmergedWorkError } from "../../../shared/worktrees";
 
 export const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? "";
 

@@ -477,32 +477,28 @@ it("asks before one move starts several agents", async () => {
   expect(mocks.board.moveTask).toHaveBeenCalledTimes(2);
 });
 
-it("reports confirmed merges and moves in a group dropped on Done", async () => {
-  const [review, canceled, done] = [
+it("reports only the tasks that moved in a group dropped on Done", async () => {
+  const [review, canceled, draft] = [
     card("review", "pending_approval"),
     card("canceled"),
-    card("done"),
+    card("draft"),
   ] as const;
   mocks.board.moveTask
-    .mockImplementationOnce((task, _to, _showTitle, report) => {
-      report({ task, action: "merge started" });
-      return Promise.resolve({ task, workspace: { phase: "ready" } });
-    })
+    .mockResolvedValueOnce({ task: { ...review, status: "done" }, workspace: null })
     .mockResolvedValueOnce(null)
-    .mockResolvedValueOnce({ task: { ...done, status: "done" }, workspace: null });
+    .mockResolvedValueOnce({ task: { ...draft, status: "done" }, workspace: null });
 
-  await moveCards()([review, canceled, done], BOARD_COLUMN_IDS.done);
+  await moveCards()([review, canceled, draft], BOARD_COLUMN_IDS.done);
 
-  for (const [index, task] of [review, canceled, done].entries())
+  for (const [index, task] of [review, canceled, draft].entries())
     expect(mocks.board.moveTask).toHaveBeenNthCalledWith(
       index + 1,
       task,
       BOARD_COLUMN_IDS.done,
       true,
-      expect.any(Function),
     );
   expect(publishedToasts()).toEqual([
-    expect.objectContaining({ message: "1 merge started · 1 task moved to Done" }),
+    expect.objectContaining({ message: "2 tasks moved to Done" }),
   ]);
 });
 
