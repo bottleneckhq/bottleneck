@@ -52,7 +52,7 @@ export function Board({
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [selection, setSelection] = useState(noCards);
   const selectedCards = selection.ids;
-  /** Hidden columns the user opened to see their cards. */
+  /** Collapsed columns the user opened. */
   const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set());
   const [dragSource, setDragSource] = useState<{
     id: string;
@@ -73,6 +73,14 @@ export function Board({
 
   // A refresh can remove the source button before it receives dragend.
   if (dragSource && columnIds.get(dragSource.id) !== dragSource.columnId) clearDrag();
+
+  // A column that collapses when empty does so again after its cards leave, even if it was opened.
+  const filled = layout.columns.filter(
+    ({ id, show }) =>
+      show === "collapsedWhenEmpty" && opened.has(id) && [...columnIds.values()].includes(id),
+  );
+  if (filled.length > 0)
+    setOpened(new Set([...opened].filter((id) => !filled.some((item) => item.id === id))));
 
   function setOpen(id: string, open: boolean) {
     setOpened((current) => {
@@ -104,6 +112,7 @@ export function Board({
   function column(item: BoardColumn) {
     const { items, visibility } = columnView(item);
     if (visibility === "absent") return null;
+    const collapsible = columnVisibility(item.show, items.length) === "collapsed";
     const isStart = item.id === layout.landing.draft;
     const dropHandlers = {
       onDragOver: (event: React.DragEvent) => {
@@ -189,7 +198,7 @@ export function Board({
             >
               <MoreIcon />
             </button>
-            {item.show === "hidden" && (
+            {collapsible && (
               <button
                 type="button"
                 className={styles.columnAdd}

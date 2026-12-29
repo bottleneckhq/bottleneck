@@ -904,7 +904,7 @@ button kbd {
   height: 13px;
 }
 
-/* A hidden column that still has cards. */
+/* A collapsed column, with or without cards. */
 .columnRail {
   flex: 0 0 38px;
   min-width: 0;

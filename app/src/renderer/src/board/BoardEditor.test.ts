@@ -235,6 +235,9 @@ test("the map moves a new column next to Drafts when the draft order changes", (
   const collapsed = renderEditor(updateColumn(reordered, id, { show: "hidden" }), id);
   expect(collapsed).toContain("0 cards · collapsed");
   expect(collapsed).not.toContain("Always show this column");
+  const whenEmpty = renderEditor(updateColumn(reordered, id, { show: "collapsedWhenEmpty" }), id);
+  expect(whenEmpty).toContain("0 cards · collapsed");
+  expect(whenEmpty).not.toContain("Always show this column");
 });
 
 test("the map follows finish overrides and keeps running cards in their own column", () => {

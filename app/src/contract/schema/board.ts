@@ -98,9 +98,10 @@ export const boardColumnSchema = z.looseObject({
   tone: taskStatusSchema,
   /**
    * A `hidden` column still shows a narrow strip with a count, even without cards, so cards can
-   * be dropped on it. A `never` column shows nothing, even with cards.
+   * be dropped on it. A `collapsedWhenEmpty` column is that strip only until it has cards. A
+   * `never` column shows nothing, even with cards.
    */
-  show: z.enum(["always", "withCards", "hidden", "never"]),
+  show: z.enum(["always", "withCards", "hidden", "collapsedWhenEmpty", "never"]),
   /** Shown below a neighboring column instead of beside it: the previous one, unless `stackUnder`. */
   stacked: z.boolean(),
   /** Stacks below the next column instead. It counts only while `stacked` is true. */

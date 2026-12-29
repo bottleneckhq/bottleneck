@@ -376,6 +376,7 @@ export function BoardEditor({
               >
                 <option value="always">Always</option>
                 <option value="withCards">Only with cards</option>
+                <option value="collapsedWhenEmpty">Collapsed when empty</option>
                 <option value="hidden">Collapsed, with a count</option>
                 <option value="never">Never</option>
               </select>

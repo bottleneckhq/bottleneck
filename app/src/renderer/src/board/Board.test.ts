@@ -254,6 +254,20 @@ test("a collapsed column shows its count, even without cards", () => {
   expect(html).not.toContain("Shipped");
 });
 
+test("a column that collapses when empty is a strip until it has cards", () => {
+  const layout = updateColumn(standardLayout, BOARD_COLUMN_IDS.queued, {
+    show: "collapsedWhenEmpty",
+  });
+  const empty = render([], { layout });
+  expect(columnNames(empty)).toContain("Queued");
+  expect(empty).toContain('aria-label="Show Queued, 0 cards"');
+  const html = render([task], { layout });
+  expect(columnNames(html)).toEqual(columnNames(empty));
+  expect(html).not.toContain('aria-label="Show Queued');
+  expect(html).not.toContain('aria-label="Hide Queued"');
+  expect(html).toContain(task.title);
+});
+
 test("a column that never shows leaves out its cards and their count", () => {
   const layout: BoardLayout = {
     ...standardLayout,
