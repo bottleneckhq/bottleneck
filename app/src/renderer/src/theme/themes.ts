@@ -424,6 +424,156 @@ export const builtinThemes: readonly ThemeRecord[] = [
     },
   ),
   theme(
+    "copper-dark",
+    "Copper Dark",
+    {
+      bg: "#25211e",
+      surface: "#2e2823",
+      surface2: "#383029",
+      border: "#534337",
+      text: "#f1dfcf",
+      textDim: "#d1bba6",
+      textFaint: "#c0a994",
+      accent: "#f09f78",
+      onAccent: "#251811",
+      terminal: "#1a1715",
+      terminalText: "#ebd3be",
+    },
+    {
+      draft: "#c6b09e",
+      queued: "#dbbea7",
+      working: "#9dc8bc",
+      needsInput: "#f4c880",
+      pendingApproval: "#e6adc9",
+      done: "#bacc88",
+    },
+  ),
+  theme(
+    "copper-light",
+    "Copper Light",
+    {
+      bg: "#f6edde",
+      surface: "#fff8ed",
+      surface2: "#efe0ce",
+      border: "#decab4",
+      text: "#382a22",
+      textDim: "#584137",
+      textFaint: "#6a5144",
+      accent: "#943f27",
+      onAccent: "#fff8ed",
+      terminal: "#f9f0e3",
+      terminalText: "#443025",
+    },
+    {
+      draft: "#675144",
+      queued: "#514037",
+      working: "#286361",
+      needsInput: "#794b13",
+      pendingApproval: "#8b3b62",
+      done: "#4b621e",
+    },
+  ),
+  theme(
+    "iris-dark",
+    "Iris Dark",
+    {
+      bg: "#201d2d",
+      surface: "#282438",
+      surface2: "#302a42",
+      border: "#4b4162",
+      text: "#e2d8f1",
+      textDim: "#c5b8da",
+      textFaint: "#b3a5ce",
+      accent: "#baa3f2",
+      onAccent: "#21172f",
+      terminal: "#191624",
+      terminalText: "#d9cff0",
+    },
+    {
+      draft: "#bcb0d7",
+      queued: "#d3c6e8",
+      working: "#a5bdf4",
+      needsInput: "#ecc482",
+      pendingApproval: "#eca9e0",
+      done: "#a1d1b2",
+    },
+  ),
+  theme(
+    "iris-light",
+    "Iris Light",
+    {
+      bg: "#eeeaf7",
+      surface: "#f8f5fc",
+      surface2: "#e4def1",
+      border: "#cec3e3",
+      text: "#342944",
+      textDim: "#504261",
+      textFaint: "#5e5072",
+      accent: "#6241a0",
+      onAccent: "#f8f5fc",
+      terminal: "#f3eef9",
+      terminalText: "#463365",
+    },
+    {
+      draft: "#5d4d73",
+      queued: "#493957",
+      working: "#3d5594",
+      needsInput: "#754c20",
+      pendingApproval: "#823575",
+      done: "#2b644a",
+    },
+  ),
+  theme(
+    "harbor-dark",
+    "Harbor Dark",
+    {
+      bg: "#222a2f",
+      surface: "#293339",
+      surface2: "#323e45",
+      border: "#485962",
+      text: "#d6e1e5",
+      textDim: "#b8c8d0",
+      textFaint: "#a9bbc4",
+      accent: "#7fc7dc",
+      onAccent: "#17292f",
+      terminal: "#1a2227",
+      terminalText: "#c9dce3",
+    },
+    {
+      draft: "#b6c7cf",
+      queued: "#d0dbe0",
+      working: "#91cbe6",
+      needsInput: "#eac98a",
+      pendingApproval: "#ddb6e3",
+      done: "#9cd4b2",
+    },
+  ),
+  theme(
+    "harbor-light",
+    "Harbor Light",
+    {
+      bg: "#f5f8f8",
+      surface: "#fcfcfd",
+      surface2: "#e8eef0",
+      border: "#d0dce0",
+      text: "#2d3d45",
+      textDim: "#455762",
+      textFaint: "#536772",
+      accent: "#215f7a",
+      onAccent: "#f7fbfd",
+      terminal: "#eff5f6",
+      terminalText: "#324750",
+    },
+    {
+      draft: "#536771",
+      queued: "#40515b",
+      working: "#215f7a",
+      needsInput: "#80551d",
+      pendingApproval: "#73477d",
+      done: "#27654f",
+    },
+  ),
+  theme(
     "mono",
     "Mono",
     {
@@ -590,8 +740,19 @@ export function resolveTheme(theme: ThemeRecord): ResolvedTheme {
   };
 }
 
+// Keep previously saved selections when an upstream palette is replaced.
+const previousThemeIds = new Map([
+  ["gruvbox-dark", "copper-dark"],
+  ["gruvbox-light", "copper-light"],
+  ["tokyonight-dark", "iris-dark"],
+  ["tokyonight-light", "iris-light"],
+  ["one-dark", "harbor-dark"],
+  ["one-light", "harbor-light"],
+]);
+
 export function findTheme(id: string | null): ThemeRecord {
-  return builtinThemes.find((item) => item.id === id) ?? (builtinThemes[0] as ThemeRecord);
+  const currentId = id === null ? null : (previousThemeIds.get(id) ?? id);
+  return builtinThemes.find((item) => item.id === currentId) ?? (builtinThemes[0] as ThemeRecord);
 }
 
 /** Settings values are JSON; fall back to the default for missing or unknown themes. */
@@ -600,9 +761,7 @@ export function readThemeId(value: unknown): string {
     typeof value === "object" && value !== null && !Array.isArray(value)
       ? (value as Record<string, unknown>)["id"]
       : null;
-  return typeof id === "string" && builtinThemes.some((item) => item.id === id)
-    ? id
-    : defaultThemeId;
+  return typeof id === "string" ? findTheme(id).id : defaultThemeId;
 }
 
 export function applyTheme(theme: ThemeRecord, root: HTMLElement = document.documentElement) {

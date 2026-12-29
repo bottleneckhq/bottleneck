@@ -16,6 +16,12 @@ describe("built-in themes", () => {
       "amber",
       "solarized",
       "solarized-dark",
+      "copper-dark",
+      "copper-light",
+      "iris-dark",
+      "iris-light",
+      "harbor-dark",
+      "harbor-light",
       "mono",
       "graphite-mono",
       "glass",
@@ -54,6 +60,14 @@ describe("resolveTheme", () => {
     expect(resolveTheme(findTheme("soft-dark")).flags["data-scheme"]).toBe("dark");
   });
 
+  test.each(["copper", "iris", "harbor"])("%s offers light and dark themes", (family) => {
+    for (const scheme of ["light", "dark"]) {
+      const id = `${family}-${scheme}`;
+      expect(readThemeId({ id })).toBe(id);
+      expect(resolveTheme(findTheme(id)).flags["data-scheme"]).toBe(scheme);
+    }
+  });
+
   test("keeps opaque panels and a flat background when effects are off", () => {
     const graphite = resolveTheme(findTheme("graphite"));
     expect(graphite.vars["--surface"]).toBe("#171a20");
@@ -63,6 +77,17 @@ describe("resolveTheme", () => {
 });
 
 describe("readThemeId", () => {
+  test.each([
+    ["gruvbox-dark", "copper-dark"],
+    ["gruvbox-light", "copper-light"],
+    ["tokyonight-dark", "iris-dark"],
+    ["tokyonight-light", "iris-light"],
+    ["one-dark", "harbor-dark"],
+    ["one-light", "harbor-light"],
+  ])("restores a saved %s selection as %s", (previousId, currentId) => {
+    expect(readThemeId({ id: previousId })).toBe(currentId);
+  });
+
   test("reads a known theme id from the setting value", () => {
     expect(readThemeId({ id: "ember" })).toBe("ember");
   });
