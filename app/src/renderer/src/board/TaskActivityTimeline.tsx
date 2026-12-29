@@ -1,5 +1,5 @@
 import type { Event, Run } from "#schema";
-import { useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import styles from "../App.module.css";
 import {
@@ -148,17 +148,7 @@ function eventMessage(event: Event): Message {
   return { event, text: event.message ?? "", createdAt: event.createdAt };
 }
 
-/** Your messages are trimmed to two lines, and expand on hover or focus. */
-function MessageRow({
-  message,
-  waiting = false,
-  pinned = false,
-}: {
-  message: Message;
-  waiting?: boolean;
-  /** Inside the pinned prompts, which take focus as a group. */
-  pinned?: boolean;
-}) {
+function MessageRow({ message, waiting = false }: { message: Message; waiting?: boolean }) {
   const sender = messageSender(message.event ?? undefined);
   const time = <Time at={message.createdAt} />;
   const title = fullTime(message.createdAt);
@@ -171,10 +161,7 @@ function MessageRow({
     );
   return (
     <div className={detail.messageRow}>
-      <div
-        className={detail.messageBubble}
-        {...(!pinned && { tabIndex: 0, role: "group", "aria-label": `Your message, ${title}` })}
-      >
+      <div className={detail.messageBubble}>
         <div className={detail.messageMeta}>
           <strong>{sender}</strong>
           <span className={detail.when} title={title}>
@@ -187,28 +174,58 @@ function MessageRow({
   );
 }
 
-/** Stays at the top while its turn is read. Long prompts expand on hover or focus. */
+/**
+ * Stays at the top while its turn is read. Long prompts show in full where they were sent, are
+ * trimmed once they stick over the turn, and then expand on hover or focus.
+ */
 function Prompts({ messages, latest }: { messages: Message[]; latest: boolean }) {
   const comments = messages.reduce(
     (total, { event }) => total + (event ? eventComments(event).length : 0),
     0,
   );
+  const slot = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const text = messages.map((message) => message.text).join("\n");
+  useLayoutEffect(() => {
+    const slotElement = slot.current;
+    const boxElement = box.current;
+    if (!slotElement || !boxElement) return;
+    const measure = () => {
+      if (boxElement.getClientRects().length === 0) return; // Hidden, so it has no size yet.
+      const heightWhen = (state: "full" | "trimmed") => {
+        slotElement.dataset["measure"] = state;
+        return boxElement.getBoundingClientRect().height;
+      };
+      const full = heightWhen("full");
+      // Set before trimming, so the feed never gets shorter and loses its scroll position.
+      slotElement.style.setProperty("--prompt-height", `${full}px`);
+      slotElement.style.setProperty("--prompt-hidden", `${full - heightWhen("trimmed")}px`);
+      delete slotElement.dataset["measure"];
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(boxElement);
+    return () => observer.disconnect();
+  }, [text, comments]);
   return (
-    <div
-      className={detail.prompts}
-      data-several={messages.length > 1 ? "" : undefined}
-      tabIndex={0}
-      role="group"
-      aria-label={`${latest ? "Latest prompt" : "Prompt"}, ${fullTime(messages.at(-1)!.createdAt)}`}
-    >
-      {messages.map((message) => (
-        <MessageRow key={message.event?.id ?? "original"} message={message} pinned />
-      ))}
-      {comments > 0 && (
-        <Entry>
-          <span className={styles.help}>{commentCount(comments)}</span>
-        </Entry>
-      )}
+    <div ref={slot} className={detail.promptSlot}>
+      <div
+        ref={box}
+        className={detail.prompts}
+        data-several={messages.length > 1 ? "" : undefined}
+        tabIndex={0}
+        role="group"
+        aria-label={`${latest ? "Latest prompt" : "Prompt"}, ${fullTime(messages.at(-1)!.createdAt)}`}
+      >
+        {messages.map((message) => (
+          <MessageRow key={message.event?.id ?? "original"} message={message} />
+        ))}
+        {comments > 0 && (
+          <Entry>
+            <span className={styles.help}>{commentCount(comments)}</span>
+          </Entry>
+        )}
+      </div>
     </div>
   );
 }

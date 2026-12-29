@@ -220,49 +220,63 @@
 .messageMeta strong {
   color: var(--accent);
 }
-/* Your messages stay short until they are pointed at or focused. */
 .messageBubble > p {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
   color: var(--text);
 }
-.messageBubble:is(:hover, :focus-within) > p {
-  display: block;
-}
-.messageBubble:focus-visible {
-  outline-offset: -2px;
-}
 
-/* The prompt stays while its answer is read. */
-.prompts {
+/*
+ * The prompt stays while its answer is read. It scrolls at full length until only its trimmed
+ * height is left in view, then sticks there. The slot keeps the full height, so trimming or
+ * expanding the prompt never moves what follows. Prompts in TaskActivityTimeline measures both.
+ */
+.promptSlot {
   position: sticky;
-  top: 0;
+  top: calc(-1 * var(--prompt-hidden, 0px));
   z-index: 1;
+  height: var(--prompt-height, auto);
+  container-type: scroll-state;
+}
+.prompts {
+  --trimmed-lines: 2;
+  --lines: none;
   padding-block: 5px 3px;
   background: var(--bg);
+}
+.prompts[data-several] {
+  --trimmed-lines: 1;
 }
 .prompts:focus-visible {
   outline-offset: -2px;
 }
 .prompts :is(.what, .messageBubble) > p {
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: var(--lines);
   -webkit-box-orient: vertical;
   overflow: hidden;
   font-weight: 600;
 }
-.prompts[data-several] :is(.what, .messageBubble) > p {
-  -webkit-line-clamp: 1;
+@container scroll-state(stuck: top) {
+  .prompts {
+    --lines: var(--trimmed-lines);
+    position: absolute;
+    inset: var(--prompt-hidden, 0px) 0 auto;
+  }
+  /* An expanded prompt scrolls instead of covering the whole turn. */
+  .prompts:is(:hover, :focus-within) {
+    --lines: none;
+    max-height: 60cqh;
+    overflow: auto;
+  }
 }
-.prompts:is(:hover, :focus-within) :is(.what, .messageBubble) > p {
-  display: block;
+.promptSlot[data-measure] > .prompts {
+  position: static;
+  max-height: none;
 }
-/* An expanded prompt scrolls instead of covering the whole turn. */
-.prompts:is(:hover, :focus-within) {
-  max-height: 60cqh;
-  overflow: auto;
+.promptSlot[data-measure="full"] > .prompts {
+  --lines: none;
+}
+.promptSlot[data-measure="trimmed"] > .prompts {
+  --lines: var(--trimmed-lines);
 }
 
 /* Images and comments line up with the text they came with. */
@@ -330,8 +344,8 @@
 }
 
 @container (max-height: 560px) {
-  .prompts :is(.what, .messageBubble) > p {
-    -webkit-line-clamp: 1;
+  .prompts {
+    --trimmed-lines: 1;
   }
 }
 
