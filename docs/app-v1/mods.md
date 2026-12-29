@@ -46,12 +46,18 @@ right edge for a side-by-side split, or near the top or bottom for a stacked
 split. Escape cancels the drag. Moving a pane keeps its live content, and the
 new arrangement is saved for the workspace tab or the task's workspace.
 
-Drag the border between panes to resize them. Each split keeps its proportions
-when the window resizes, and dragging leaves at least 100px on each side.
+Drag the border between panes to resize them. Only the panes touching the border
+change size, and dragging leaves each of them at least 100px. Each split keeps
+its proportions when the window resizes.
 
 ⌘D splits the focused pane, or the last one used, to the right, and ⌘⇧D splits
 it down. The new pane opens with its search field focused. A focused mod that
 uses these keys itself keeps them.
+
+A new pane takes an equal share of the row or column it joins: two even panes
+become three thirds, not a half and two quarters. The other panes shrink in
+proportion, so sizes you dragged stay relative to each other. Closing or moving
+a pane gives its space back the same way.
 
 ⌘[ and ⌘] focus the previous and next pane in reading order, wrapping. Focus lands in the mod, the task's prompt or reply, or an empty pane's
 search field. They always step Workspace panes, even when a mod is focused.

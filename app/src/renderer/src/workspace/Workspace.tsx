@@ -663,9 +663,9 @@ export function Workspace({
   );
 }
 
-/** The border between a split's two sides. Dragging resizes them as it moves, then saves. */
+/** The border between a split's two sides. Dragging resizes the panes touching it, then saves. */
 function Divider({
-  split: { split, ratio, x, y, width, height },
+  split: { split, ratio, before, after, x, y, width, height },
   onResize,
   onResized,
 }: {
@@ -673,7 +673,12 @@ function Divider({
   onResize: (ratio: number) => void;
   onResized: () => void;
 }) {
-  const drag = useRef<{ start: number; ratio: number; size: number; moved: boolean } | null>(null);
+  const drag = useRef<{
+    start: number;
+    from: Pick<PositionedSplit, "ratio" | "before" | "after">;
+    size: number;
+    moved: boolean;
+  } | null>(null);
   const row = split === "row";
   return (
     <div
@@ -695,7 +700,7 @@ function Divider({
         event.currentTarget.setPointerCapture(event.pointerId);
         drag.current = {
           start: row ? event.clientX : event.clientY,
-          ratio,
+          from: { ratio, before, after },
           size: (row ? layout.clientWidth * width : layout.clientHeight * height) / 100,
           moved: false,
         };
@@ -706,7 +711,7 @@ function Divider({
         const delta = (row ? event.clientX : event.clientY) - current.start;
         if (!delta && !current.moved) return;
         current.moved = true;
-        onResize(dragRatio(current.ratio, delta, current.size));
+        onResize(dragRatio(current.from, delta, current.size));
       }}
       onLostPointerCapture={() => {
         if (drag.current?.moved) onResized();

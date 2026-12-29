@@ -50,7 +50,7 @@ const paneSchema = z.object({
   paneData: z.exactOptional(paneDataSchema),
 });
 type Pane = z.infer<typeof paneSchema>;
-/** `ratio` is the first side's share of the split. Splits start even and omit it. */
+/** `ratio` is the first side's share of the split. An even split omits it. */
 type Split = { split: SplitDirection; ratio?: number; first: Layout; second: Layout };
 export type Layout = Pane | Split;
 /** The sides to follow from the root to reach a split. */
@@ -89,17 +89,88 @@ export function readLayout(value: unknown): Layout | null {
   return new Set(panes.map(({ paneId }) => paneId)).size === panes.length ? parsed.data : null;
 }
 
-function editPane(
-  layout: Layout,
-  paneId: string,
-  edit: (pane: Pane) => Layout | null,
-): Layout | null {
+function editPane(layout: Layout, paneId: string, edit: (pane: Pane) => Layout): Layout {
   if (!("split" in layout)) return layout.paneId === paneId ? edit(layout) : layout;
   const first = editPane(layout.first, paneId, edit);
   const second = editPane(layout.second, paneId, edit);
-  if (!first || !second) return first ?? second;
   if (first === layout.first && second === layout.second) return layout;
   return { ...layout, first, second };
+}
+
+/** How many panes or cross splits share a row or column made of nested same-direction splits. */
+function countRun(layout: Layout, direction: SplitDirection): number {
+  if (!("split" in layout) || layout.split !== direction) return 1;
+  return countRun(layout.first, direction) + countRun(layout.second, direction);
+}
+
+function splitAt(split: SplitDirection, ratio: number, first: Layout, second: Layout): Split {
+  const even = Math.abs(ratio - 0.5) < 1e-9;
+  return { split, ...(!even && { ratio }), first, second };
+}
+
+/** A pane's place in its row or column, whose sizes add up to 1 before an edit. */
+type Run = { direction: SplitDirection | null; count: number; size: number };
+type Sized = { layout: Layout; size: number };
+
+/**
+ * Add or remove a pane, then refit its row or column so the other panes keep their sizes relative
+ * to each other. Even panes stay even, and resized ones keep their proportions.
+ */
+function editRun(
+  layout: Layout,
+  paneId: string,
+  edit: (pane: Pane, run: Run) => Sized | null,
+): Layout | null {
+  function visit(node: Layout, run: Run): Sized | null {
+    if (!("split" in node))
+      return node.paneId === paneId ? edit(node, run) : { layout: node, size: run.size };
+    const { split, ratio = 0.5 } = node;
+    const sameRun = split === run.direction;
+    const { count, size } = sameRun ? run : { count: countRun(node, split), size: 1 };
+    const firstSize = size * ratio;
+    const secondSize = size - firstSize;
+    const first = visit(node.first, { direction: split, count, size: firstSize });
+    const second = visit(node.second, { direction: split, count, size: secondSize });
+    // A cross split keeps its own size in the run around it, whatever changes inside it.
+    const outerSize = (inner: number) => (sameRun ? inner : run.size);
+    if (!first || !second) {
+      const rest = first ?? second;
+      return rest && { layout: rest.layout, size: outerSize(rest.size) };
+    }
+    if (first.layout === node.first && second.layout === node.second)
+      return { layout: node, size: run.size };
+    const total = first.size + second.size;
+    const resized = first.size !== firstSize || second.size !== secondSize;
+    return {
+      layout: resized
+        ? splitAt(split, first.size / total, first.layout, second.layout)
+        : { ...node, first: first.layout, second: second.layout },
+      size: outerSize(total),
+    };
+  }
+  return visit(layout, { direction: null, count: 1, size: 1 })?.layout ?? null;
+}
+
+/** Put a pane beside another, with an equal share of the row or column it joins. */
+function insertPane(
+  layout: Layout,
+  targetId: string,
+  split: SplitDirection,
+  pane: Pane,
+  before = false,
+): Layout {
+  return editRun(layout, targetId, (target, run) => {
+    const joins = run.direction === split;
+    const size = joins ? run.size : 1;
+    const added = joins ? 1 / run.count : 1;
+    const total = size + added;
+    return {
+      layout: before
+        ? splitAt(split, added / total, pane, target)
+        : splitAt(split, size / total, target, pane),
+      size: joins ? total : run.size,
+    };
+  })!;
 }
 
 export function splitPane(
@@ -110,11 +181,7 @@ export function splitPane(
   content: PaneContent | null = null,
   launch?: { openedFrom: string; paneData: string },
 ): Layout {
-  return editPane(layout, paneId, (pane) => ({
-    split,
-    first: pane,
-    second: { paneId: newId, content, ...launch },
-  }))!;
+  return insertPane(layout, paneId, split, { paneId: newId, content, ...launch });
 }
 
 export function setPaneContent(
@@ -122,14 +189,14 @@ export function setPaneContent(
   paneId: string,
   content: PaneContent | null,
 ): Layout {
-  return editPane(layout, paneId, (pane) => ({ paneId: pane.paneId, content }))!;
+  return editPane(layout, paneId, (pane) => ({ paneId: pane.paneId, content }));
 }
 
 /** Replace the data a pane's mod keeps. Choosing other content for the pane discards it. */
 export function setPaneData(layout: Layout, paneId: string, paneData: string): Layout {
   return editPane(layout, paneId, (pane) =>
     pane.paneData === paneData ? pane : { ...pane, paneData },
-  )!;
+  );
 }
 
 /** Add a task's details to a layout without them: in its first blank pane, else on the left. */
@@ -140,14 +207,14 @@ export function showTask(layout: Layout, taskId: string, newId: string): Layout 
   const blank = panes.find(({ content }) => !content);
   return blank
     ? setPaneContent(layout, blank.paneId, task)
-    : { split: "row", first: { paneId: newId, content: task }, second: layout };
+    : splitAt("row", 1 / (countRun(layout, "row") + 1), { paneId: newId, content: task }, layout);
 }
 
 export function closePane(layout: Layout, paneId: string): Layout {
-  return editPane(layout, paneId, () => null) ?? blankPane(paneId);
+  return editRun(layout, paneId, () => null) ?? blankPane(paneId);
 }
 
-/** Move a pane as-is, collapsing its old split and dividing the destination in two. */
+/** Move a pane as-is, closing its old place and splitting the destination. */
 export function movePane(layout: Layout, paneId: string, targetId: string, edge: DropEdge): Layout {
   if (paneId === targetId) return layout;
   const panes = positionPanes(layout);
@@ -162,11 +229,7 @@ export function movePane(layout: Layout, paneId: string, targetId: string, edge:
   };
   const split = edge === "left" || edge === "right" ? "row" : "column";
   const before = edge === "left" || edge === "top";
-  return editPane(closePane(layout, paneId), targetId, (target) => ({
-    split,
-    first: before ? moving : target,
-    second: before ? target : moving,
-  }))!;
+  return insertPane(closePane(layout, paneId), targetId, split, moving, before);
 }
 
 /** Compare distances relative to the pane's width and height. */
@@ -177,26 +240,88 @@ export function dropEdge(x: number, y: number, width: number, height: number): D
   return dy < 0 ? "top" : "bottom";
 }
 
+/**
+ * Refit a side of a split to `scale` times its size by resizing only the panes at its `edge`, the
+ * one that moved. The rest keep their size.
+ */
+function resizeEdge(
+  node: Layout,
+  direction: SplitDirection,
+  edge: "first" | "second",
+  scale: number,
+): Layout {
+  if (!("split" in node)) return node;
+  if (node.split !== direction)
+    return {
+      ...node,
+      first: resizeEdge(node.first, direction, edge, scale),
+      second: resizeEdge(node.second, direction, edge, scale),
+    };
+  const { ratio = 0.5 } = node;
+  const share = edge === "first" ? ratio : 1 - ratio;
+  const resized = 1 - (1 - share) / scale;
+  // No room left at the edge, which a drag's limits prevent. Shrink the whole side instead.
+  if (resized <= 0) return node;
+  return {
+    ...node,
+    ratio: edge === "first" ? resized : 1 - resized,
+    [edge]: resizeEdge(node[edge], direction, edge, (resized * scale) / share),
+  };
+}
+
+/** The share of a side taken by the narrowest pane at its `edge`. */
+function edgeShare(node: Layout, direction: SplitDirection, edge: "first" | "second"): number {
+  if (!("split" in node)) return 1;
+  if (node.split !== direction)
+    return Math.min(
+      edgeShare(node.first, direction, edge),
+      edgeShare(node.second, direction, edge),
+    );
+  const { ratio = 0.5 } = node;
+  return (edge === "first" ? ratio : 1 - ratio) * edgeShare(node[edge], direction, edge);
+}
+
+/** Move a split's border. Only the panes touching it change size. */
 export function resizeSplit(layout: Layout, path: SplitPath, ratio: number): Layout {
   if (!("split" in layout)) return layout;
   const [side, ...rest] = path;
-  if (!side) return layout.ratio === ratio ? layout : { ...layout, ratio };
+  if (!side) {
+    const { split, ratio: old = 0.5 } = layout;
+    if (old === ratio) return layout;
+    return {
+      ...layout,
+      ratio,
+      first: resizeEdge(layout.first, split, "second", ratio / old),
+      second: resizeEdge(layout.second, split, "first", (1 - ratio) / (1 - old)),
+    };
+  }
   const child = resizeSplit(layout[side], rest, ratio);
   return child === layout[side] ? layout : { ...layout, [side]: child };
 }
 
 const minPaneSize = 100;
 
-/** Move a split's border by `delta` pixels, keeping room for a pane on both sides. */
-export function dragRatio(ratio: number, delta: number, size: number): number {
+/** Move a split's border by `delta` pixels, keeping room for the panes on both sides of it. */
+export function dragRatio(
+  { ratio, before, after }: Pick<PositionedSplit, "ratio" | "before" | "after">,
+  delta: number,
+  size: number,
+): number {
   if (size <= 0) return ratio;
-  const min = Math.min(minPaneSize / size, 0.5);
-  return Math.min(Math.max(ratio + delta / size, min), 1 - min);
+  const min = Math.min(minPaneSize / size, (before + after) / 2);
+  return ratio + Math.min(Math.max(delta / size, min - before), after - min);
 }
 
 type Bounds = { x: number; y: number; width: number; height: number };
 type PositionedPane = Pane & Bounds;
-export type PositionedSplit = Bounds & { path: SplitPath; split: SplitDirection; ratio: number };
+export type PositionedSplit = Bounds & {
+  path: SplitPath;
+  split: SplitDirection;
+  ratio: number;
+  /** The shares of the split taken by the narrowest panes touching each side of its border. */
+  before: number;
+  after: number;
+};
 
 function position(layout: Layout) {
   const panes: PositionedPane[] = [];
@@ -208,7 +333,14 @@ function position(layout: Layout) {
     }
     const { split, ratio = 0.5 } = node;
     const { x, y, width, height } = bounds;
-    splits.push({ ...bounds, path, split, ratio });
+    splits.push({
+      ...bounds,
+      path,
+      split,
+      ratio,
+      before: ratio * edgeShare(node.first, split, "second"),
+      after: (1 - ratio) * edgeShare(node.second, split, "first"),
+    });
     const first = split === "row" ? width * ratio : height * ratio;
     const [firstBounds, secondBounds] =
       split === "row"

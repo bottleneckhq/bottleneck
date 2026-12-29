@@ -6,6 +6,7 @@ import {
   closePane,
   dragRatio,
   dropEdge,
+  type Layout,
   modTaskId,
   movePane,
   openAdjacentMod,
@@ -139,8 +140,28 @@ test("resizes one split, saves it, and keeps it when other panes change", () => 
     { paneId: "lower-right", content: null, x: 25, y: 75, width: 75, height: 25 },
   ]);
   expect(positionSplits(layout)).toEqual([
-    { path: [], split: "row", ratio: 0.25, x: 0, y: 0, width: 100, height: 100 },
-    { path: ["second"], split: "column", ratio: 0.75, x: 25, y: 0, width: 75, height: 100 },
+    {
+      path: [],
+      split: "row",
+      ratio: 0.25,
+      before: 0.25,
+      after: 0.75,
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 100,
+    },
+    {
+      path: ["second"],
+      split: "column",
+      ratio: 0.75,
+      before: 0.75,
+      after: 0.25,
+      x: 25,
+      y: 0,
+      width: 75,
+      height: 100,
+    },
   ]);
 
   layout = closePane(setPaneContent(layout, "left", terminal), "lower-right");
@@ -148,6 +169,83 @@ test("resizes one split, saves it, and keeps it when other panes change", () => 
     { paneId: "left", content: terminal, x: 0, y: 0, width: 25, height: 100 },
     { paneId: "upper-right", content: null, x: 25, y: 0, width: 75, height: 100 },
   ]);
+});
+
+const widths = (layout: Layout) => positionPanes(layout).map(({ width }) => width);
+function expectWidths(layout: Layout, expected: number[]) {
+  const actual = widths(layout);
+  expect(actual).toHaveLength(expected.length);
+  expected.forEach((width, index) => expect(actual[index]).toBeCloseTo(width));
+}
+
+test.each(["a", "b"])("panes in a row stay even as %s is split and panes close", (target) => {
+  const two = splitPane(blankPane("a"), "a", "row", "b");
+  const three = splitPane(two, target, "row", "c");
+  expectWidths(three, [100 / 3, 100 / 3, 100 / 3]);
+  const four = splitPane(three, "c", "row", "d");
+  expectWidths(four, [25, 25, 25, 25]);
+  for (const id of ["a", "b", "c", "d"])
+    expectWidths(closePane(four, id), [100 / 3, 100 / 3, 100 / 3]);
+  expect(closePane(three, "c")).toEqual(two);
+});
+
+test("splitting across a row leaves the row alone, and a split inside it keeps its width", () => {
+  let layout = splitPane(blankPane("a"), "a", "row", "b");
+  layout = splitPane(layout, "b", "column", "c");
+  expectWidths(layout, [50, 50, 50]);
+  layout = splitPane(layout, "c", "row", "d");
+  expectWidths(layout, [50, 50, 25, 25]);
+  // The column counts as one member of the outer row.
+  layout = splitPane(layout, "a", "row", "e");
+  expectWidths(layout, [100 / 3, 100 / 3, 100 / 3, 100 / 6, 100 / 6]);
+});
+
+test("a new pane takes an even share and resized panes keep their proportions", () => {
+  const resized = resizeSplit(splitPane(blankPane("a"), "a", "row", "b"), [], 0.75);
+  const layout = splitPane(resized, "b", "row", "c");
+  expectWidths(layout, [50, 100 / 6, 100 / 3]);
+  expectWidths(closePane(layout, "c"), [75, 25]);
+});
+
+test("moving a pane within a row and restoring a task's details keep the row even", () => {
+  let layout = splitPane(blankPane("a"), "a", "row", "b", terminal);
+  layout = setPaneContent(splitPane(layout, "b", "row", "c", custom), "a", terminal);
+  const moved = movePane(layout, "a", "c", "right");
+  expect(positionPanes(moved).map(({ paneId }) => paneId)).toEqual(["b", "c", "a"]);
+  expectWidths(moved, [100 / 3, 100 / 3, 100 / 3]);
+  expectWidths(showTask(layout, task.id, "new"), [25, 25, 25, 25]);
+});
+
+test.each(["a", "b"])("dragging a border resizes only the panes beside it (split %s)", (target) => {
+  // Splitting "a" or "b" nests the row on the left or the right.
+  const three = splitPane(splitPane(blankPane("a"), "a", "row", "b"), target, "row", "c");
+  const four = splitPane(three, "c", "row", "d");
+  const row = positionPanes(four);
+  for (const [index, pane] of row.slice(0, -1).entries()) {
+    const border = pane.x + pane.width;
+    const split = positionSplits(four).find(
+      ({ x, width, ratio }) => Math.abs(x + width * ratio - border) < 0.001,
+    )!;
+    const drag = (delta: number) =>
+      resizeSplit(four, split.path, dragRatio(split, delta, split.width * 10));
+    const expected = (delta: number) =>
+      row.map((_, i) => 25 + (i === index ? delta : i === index + 1 ? -delta : 0));
+    expectWidths(drag(100), expected(10));
+    expectWidths(drag(-100), expected(-10));
+    // Stops at 100 of the row's 1000 pixels instead of pushing the panes beyond.
+    expectWidths(drag(900), expected(15));
+    expectWidths(drag(-900), expected(-15));
+  }
+});
+
+test("dragging a border beside a column resizes only the column's panes that touch it", () => {
+  let layout = splitPane(blankPane("a"), "a", "row", "b");
+  layout = splitPane(layout, "b", "column", "d");
+  layout = splitPane(layout, "b", "row", "c");
+  expectWidths(layout, [50, 25, 25, 50]);
+  expectWidths(resizeSplit(layout, [], 0.6), [60, 15, 25, 40]);
+  const [border] = positionSplits(layout);
+  expect(dragRatio(border!, 900, 1000)).toBeCloseTo(0.65);
 });
 
 test("ignores a resize that changes nothing or whose split is gone", () => {
@@ -162,11 +260,12 @@ test("rejects saved ratios that would hide a pane", () => {
 });
 
 test("a dragged border follows the pointer and leaves room on both sides", () => {
-  expect(dragRatio(0.5, 100, 1000)).toBeCloseTo(0.6);
-  expect(dragRatio(0.5, -900, 1000)).toBeCloseTo(0.1);
-  expect(dragRatio(0.5, 900, 1000)).toBeCloseTo(0.9);
+  const even = { ratio: 0.5, before: 0.5, after: 0.5 };
+  expect(dragRatio(even, 100, 1000)).toBeCloseTo(0.6);
+  expect(dragRatio(even, -900, 1000)).toBeCloseTo(0.1);
+  expect(dragRatio(even, 900, 1000)).toBeCloseTo(0.9);
   // Too small for two minimum panes, so it stays even.
-  expect(dragRatio(0.5, 40, 150)).toBe(0.5);
+  expect(dragRatio(even, 40, 150)).toBe(0.5);
 });
 
 test.each([
