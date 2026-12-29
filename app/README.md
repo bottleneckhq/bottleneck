@@ -27,7 +27,8 @@ platform executable. Installing the JavaScript dependency alone does not fetch
 that executable. Run the installer again after changing Electron versions; it
 does nothing when the matching executable is already installed.
 The app displays a board with [columns you can change](#customize-the-board), project filtering, search, a task composer,
-and a full-width task workspace with paginated activity. Project creation, saved
+and a full-width task workspace with paginated activity. On wide panes, Task Detail
+centers the activity column and draft prompt text. Project creation, saved
 agent defaults, task creation, edits, status movement, and soft deletion use the
 real preload → IPC → service → SQLite path.
 
