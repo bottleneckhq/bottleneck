@@ -119,7 +119,9 @@ the target branch.
 Under that line, task detail shows worktree setup, merge, and check progress
 as well as worktree errors. Idle worktrees leave that area empty. The activity
 timeline shows worktree creation with the branch and base, along with failures.
-It omits preparation and save confirmations.
+Several worktrees made together fold into one line, such as "Created 7 worktrees",
+that opens to list each one.
+The timeline omits preparation and save confirmations.
 
 Click the branch to pick another local branch. Bottleneck's own task
 branches are not listed.

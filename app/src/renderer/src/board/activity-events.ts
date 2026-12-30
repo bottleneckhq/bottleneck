@@ -45,7 +45,10 @@ type WorkRow = {
   steps: ActivityStep[];
 };
 export type ActivityStep =
-  { type: "event"; event: Event } | { type: "commands"; events: [Event, ...Event[]] };
+  | { type: "event"; event: Event }
+  | { type: "commands"; events: [Event, ...Event[]] }
+  /** Several made together, one per directory. A single one stays an event. */
+  | { type: "worktrees"; events: [Event, ...Event[]] };
 export type TaskActivityRow = ActivityStep | WorkRow;
 
 const workKinds = new Set([
@@ -55,6 +58,8 @@ const workKinds = new Set([
   "agent.command_started",
   "agent.files",
 ]);
+
+const worktreeKinds = new Set(["workspace.created", "workspace.restored"]);
 
 const hiddenTaskActivityKinds = new Set([
   "task.created",
@@ -73,11 +78,18 @@ function activitySteps(events: readonly Event[]): ActivityStep[] {
   const steps: ActivityStep[] = [];
   for (const event of visibleActivityEvents(events)) {
     if (hiddenTaskActivityKinds.has(event.kind)) continue;
+    const last = steps.at(-1);
+    if (worktreeKinds.has(event.kind)) {
+      if (last?.type === "worktrees" && last.events[0].kind === event.kind) last.events.push(event);
+      else if (last?.type === "event" && last.event.kind === event.kind)
+        steps[steps.length - 1] = { type: "worktrees", events: [last.event, event] };
+      else steps.push({ type: "event", event });
+      continue;
+    }
     if (event.kind !== "agent.command_started") {
       steps.push({ type: "event", event });
       continue;
     }
-    const last = steps.at(-1);
     if (last?.type === "commands" && last.events[0].runId === event.runId) last.events.push(event);
     else steps.push({ type: "commands", events: [event] });
   }

@@ -78,6 +78,23 @@ it("puts the time worked beside the folded commands and the finish time beside t
   expect(html).toContain(">All done.</div>");
 });
 
+it("folds worktrees made together into one line that lists each", () => {
+  const created = (id: string, message: string) =>
+    event(id, "workspace.created", { runId: null, message });
+  const html = render({
+    turns: [
+      turn(
+        "original",
+        [],
+        [created("one", "Created task from main"), created("two", "Created task in api from main")],
+      ),
+    ],
+  });
+  expect(html).toMatch(
+    /<summary>Created 2 worktrees<\/summary><ol>.*Created task in api from main/,
+  );
+});
+
 it("folds every turn but the latest when asked, and keeps the latest prompt in view", () => {
   const turns = [
     turn("original", [], [event("one", "agent.message", { message: "First answer" })]),

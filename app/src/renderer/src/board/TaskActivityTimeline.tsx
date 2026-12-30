@@ -341,6 +341,21 @@ function Row({ row, openFile }: { row: TaskActivityRow; openFile: OpenFileLink }
 function Step({ step, openFile }: { step: ActivityStep; openFile: OpenFileLink }) {
   if (step.type === "event") return <ActivityEvent event={step.event} openFile={openFile} />;
   const count = step.events.length;
+  if (step.type === "worktrees")
+    return (
+      <details className={detail.steps}>
+        <summary>
+          {step.events[0].kind === "workspace.restored" ? "Restored" : "Created"} {count} worktrees
+        </summary>
+        <ol>
+          {step.events.map((event) => (
+            <li key={event.id}>
+              <ActivityEvent event={event} openFile={openFile} />
+            </li>
+          ))}
+        </ol>
+      </details>
+    );
   return (
     <details className={detail.steps}>
       <summary>

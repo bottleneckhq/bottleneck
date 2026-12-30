@@ -174,6 +174,18 @@ describe("task detail work summaries", () => {
     ]);
   });
 
+  it("groups worktrees made together, apart from restored ones", () => {
+    const created = ["app", "api", "web"].map((name) =>
+      event("workspace.created", `Created bottleneck/task in ${name} from main`, null),
+    );
+    const restored = event("workspace.restored", "Restored the worktree", null);
+
+    expect(taskActivityRows([...created, restored])).toEqual([
+      { type: "worktrees", events: created },
+      { type: "event", event: restored },
+    ]);
+  });
+
   it("groups consecutive commands across hidden results and keeps separate runs apart", () => {
     const runId = uuidv7();
     const first = event("agent.command_started", "Running: git status", runId);
