@@ -393,6 +393,8 @@ The fork button under a completed response, in Task Detail or the Bot pane, asks
 project, then creates a draft with `tasks.create`. The draft's prompt is empty: it is the next
 message in the conversation. `forkedFrom` holds the original task's ID and the ID of the
 response's `run.exited` event, in `extra`. The main process accepts only completed responses.
+In either reply box, choose `/fork` from the shortcut menu or send it on its own to open
+the same dialog for the latest forkable response in the loaded conversation.
 
 The conversation is copied when the draft's first turn starts, not when it is created:
 

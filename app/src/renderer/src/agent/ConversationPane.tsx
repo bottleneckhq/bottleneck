@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { api } from "../api";
 import app from "../App.module.css";
 import type { ComposerDraft } from "../board/composer-draft";
+import { useForkCommand } from "../board/fork-task";
 import { CloseIcon } from "../board/icons";
 import { OpenLinkInPane } from "../board/LinkMenu";
 import type { TaskFilePreview } from "../board/links";
@@ -59,6 +60,11 @@ export function ConversationPane({
   const root = useRef<HTMLElement>(null);
   const execution = useTaskExecution(task?.id);
   const { answering } = execution;
+  const { command: forkCommand, setPoint: setForkPoint } = useForkCommand(
+    task?.id,
+    Boolean(answering),
+  );
+  const [forkError, setForkError] = useState<string | null>(null);
   // One draft for the pane, so it survives starting over and exists before the first message.
   const { draft, update } = useReplyDraft("conversation");
   const [choice, setChoice] = useState<AgentChoice | null>(null);
@@ -107,6 +113,16 @@ export function ConversationPane({
   async function send() {
     const { body, attachments } = draft;
     const message = body.trim();
+    setForkError(null);
+    if (message.toLowerCase() === "/fork" && !answering) {
+      if (forkCommand) {
+        clearSent(body, []);
+        forkCommand.open?.();
+      } else {
+        setForkError("No completed response is available to fork.");
+      }
+      return;
+    }
     if (task && message === "/compact" && !answering) {
       if (await conversation.compact(task.id)) clearSent(body, []);
       return;
@@ -213,6 +229,7 @@ export function ConversationPane({
               taskUpdatedAt={task.updatedAt}
               onOriginalImageCount={ignore}
               onContextUsage={setContextUsage}
+              onForkPoint={setForkPoint}
               fold={false}
             />
           </OpenLinkInPane>
@@ -222,13 +239,16 @@ export function ConversationPane({
             the board.
           </p>
         )}
-        {[conversation.error, draft.error && "Could not save or restore your unsent message."].map(
-          (message) =>
-            message ? (
-              <p key={String(message)} role="alert" className={app.error}>
-                {String(message)}
-              </p>
-            ) : null,
+        {[
+          conversation.error,
+          forkError,
+          draft.error && "Could not save or restore your unsent message.",
+        ].map((message) =>
+          message ? (
+            <p key={String(message)} role="alert" className={app.error}>
+              {String(message)}
+            </p>
+          ) : null,
         )}
       </div>
       {task && !running && !answering && (
@@ -257,7 +277,10 @@ export function ConversationPane({
         contextUsage={task ? contextUsage : null}
         labels={{ placeholder: "Message the agent…", stop: "Stop" }}
         value={draft.body}
-        onChange={(body) => update(() => ({ body }))}
+        onChange={(body) => {
+          setForkError(null);
+          update(() => ({ body }));
+        }}
         attachments={draft.attachments}
         onAttach={(upload) =>
           update((current) => ({ attachments: [...current.attachments, upload] }))
@@ -289,6 +312,7 @@ export function ConversationPane({
             agentLocked: task ? "Start over to use another agent." : undefined,
             modelLocked: turnLock,
             effortLocked: turnLock,
+            ...(forkCommand && { commands: [forkCommand] }),
           },
           onChange: ({ provider, model, effortLevel }) => {
             if (

@@ -1,7 +1,9 @@
 import type { Event, Run, Task } from "#schema";
-import { createContext } from "react";
+import { createContext, useContext, useState } from "react";
 
 import { switchTargets } from "../../../shared/agent-switch";
+import type { ActivityTurn } from "./activity-events";
+import type { PromptCommand } from "./prompt-shortcuts";
 import { selectDefaultProvider, type AgentDefaults } from "./preferences";
 
 /** A finished response to fork from, the run that gave it, and the message it answered. */
@@ -24,6 +26,42 @@ export function forkableRun(event: Event, runs: readonly Run[] = []): Run | unde
     ({ id, exitReason, provider }) =>
       id === event.runId && exitReason === "completed" && provider !== "antigravity",
   );
+}
+
+export function latestForkPoint(
+  taskId: string,
+  turns: readonly ActivityTurn[],
+  runs: readonly Run[] | undefined,
+  prompt: string | null,
+): ForkPoint | null {
+  for (const turn of [...turns].reverse()) {
+    for (const response of [...turn.events].reverse()) {
+      const run = forkableRun(response, runs);
+      if (run)
+        return {
+          taskId,
+          response,
+          run,
+          prompt: turn.prompts.at(-1)?.message ?? (turn.original ? (prompt ?? "") : ""),
+        };
+    }
+  }
+  return null;
+}
+
+export function useForkCommand(taskId: string | undefined, answering: boolean) {
+  const openFork = useContext(ForkNavigation);
+  const [point, setPoint] = useState<ForkPoint | null>(null);
+  const command: PromptCommand | undefined =
+    openFork && point && point.taskId === taskId && !answering
+      ? {
+          name: "fork",
+          detail: "Create a task from the latest forkable response",
+          apply: (draft) => draft,
+          open: () => openFork(point),
+        }
+      : undefined;
+  return { command, setPoint };
 }
 
 /** Agents whose session can be copied. The others start from recent messages. */

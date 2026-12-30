@@ -82,6 +82,7 @@ import { isMerging, isMergeable, discardWarning, discardsWork } from "./workspac
 import { editedEpic, type ComposerDraft, type ComposerEpic } from "./composer-draft";
 import { AttachmentList, useImageAttachments } from "./Attachments";
 import type { Upload } from "./image-attachments";
+import { useForkCommand } from "./fork-task";
 import { hasReplyContent } from "./reply-draft";
 import { useReplyDraft } from "./use-reply-draft";
 import {
@@ -328,11 +329,15 @@ export function TaskDetail({
           },
         ]
       : [];
+  const { command: forkCommand, setPoint: setForkPoint } = useForkCommand(
+    task.id,
+    Boolean(execution.answering),
+  );
   // /compact runs at once from the reply, the same as sending it on its own.
   const replyRules = {
     ...promptRules,
-    commands:
-      canCompact && !compactionPending
+    commands: [
+      ...(canCompact && !compactionPending
         ? [
             {
               ...compactCommand,
@@ -342,7 +347,9 @@ export function TaskDetail({
               },
             },
           ]
-        : [],
+        : []),
+      ...(forkCommand ? [forkCommand] : []),
+    ],
   };
   const valid = Boolean(title.trim() || titleFromPrompt(draft.body)) && Boolean(draft.body.trim());
   // While a turn runs or waits in the queue, only the title and epic can change.
@@ -763,6 +770,16 @@ export function TaskDetail({
   async function sendReply() {
     const answering = execution.answering;
     if (board.busy || sending.current || editableDraft) return;
+    if (reply.trim().toLowerCase() === "/fork" && !answering) {
+      if (forkCommand) {
+        setError(null);
+        clearSent(false);
+        forkCommand.open?.();
+      } else {
+        setError("No completed response is available to fork.");
+      }
+      return;
+    }
     if (reply.trim() === "/compact" && (!answering || answering.chosenAll)) {
       await compactContext(true);
       return;
@@ -1410,6 +1427,7 @@ export function TaskDetail({
         taskUpdatedAt={task.updatedAt}
         onOriginalImageCount={setOriginalImageCount}
         onContextUsage={setContextUsage}
+        onForkPoint={setForkPoint}
         active={active}
         compacting={compactionPending}
       />

@@ -13,7 +13,7 @@ import { api } from "../api";
 import styles from "../App.module.css";
 import { activityTurns } from "./activity-events";
 import { AttachmentList, type ImagePreview } from "./Attachments";
-import { forkableRun, ForkNavigation } from "./fork-task";
+import { forkableRun, ForkNavigation, latestForkPoint, type ForkPoint } from "./fork-task";
 import { openTaskFileLink, type OpenFileLink, type TaskFilePreview } from "./links";
 import { TaskActivityTimeline } from "./TaskActivityTimeline";
 import detail from "./TaskDetail.module.css";
@@ -39,6 +39,7 @@ export function TaskActivity({
   taskUpdatedAt,
   onOriginalImageCount,
   onContextUsage,
+  onForkPoint,
   fold = true,
   active = true,
   compacting = false,
@@ -51,6 +52,7 @@ export function TaskActivity({
   promptCreatedAt: number;
   taskUpdatedAt: number;
   onOriginalImageCount: (count: number) => void;
+  onForkPoint?: (point: ForkPoint | null) => void;
   onContextUsage?: (usage: ContextUsage | null) => void;
   /** Folds every turn but the latest to one line. */
   fold?: boolean;
@@ -94,6 +96,9 @@ export function TaskActivity({
     () => activityTurns(events, hasOlder, runs),
     [events, hasOlder, runs],
   );
+  useEffect(() => {
+    onForkPoint?.(latestForkPoint(taskId, turns, runs, prompt));
+  }, [onForkPoint, taskId, turns, runs, prompt]);
   // A long turn can start on an older page. Its prompt is needed to show what it is about.
   const missingPrompt = hasOlder && turns.at(-1)?.prompts.length === 0;
   const newestFirst = [...events].reverse();
