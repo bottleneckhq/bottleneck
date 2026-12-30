@@ -247,6 +247,7 @@ loads its newest page and clears the commit selection.
 Each commit gets a row with its parents drawn in the graph. The row includes
 the commit subject, author, date, abbreviated hash, and any ref labels.
 When a commit has more than two refs, hover or focus the **+N** label to list the rest.
+Hover a shortened ref label to see its full name.
 Click a row to open that commit's changes in Code Diff immediately to its
 right. Clicking another commit updates the same pane as long as it is still
 adjacent. A merge commit is compared with its first parent.

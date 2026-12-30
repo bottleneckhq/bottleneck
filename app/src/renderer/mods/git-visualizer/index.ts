@@ -237,7 +237,10 @@ function renderHistory() {
     author.title = metadata;
     for (const name of commit.refs.slice(0, 2)) {
       const ref = element("span", "ref", name);
-      ref.title = name;
+      ref.addEventListener("mouseenter", () => {
+        if (ref.scrollWidth > ref.clientWidth) showRefList(ref, [name]);
+      });
+      ref.addEventListener("mouseleave", hideRefListSoon);
       details.append(ref);
     }
     if (commit.refs.length > 2) {
