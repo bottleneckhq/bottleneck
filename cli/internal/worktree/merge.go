@@ -111,6 +111,7 @@ type merger struct {
 type part struct {
 	store.Worktree
 	target string // The target's commit it was merged with.
+	tip    string // The task commit prepared for checks and landing.
 }
 
 func (m *merger) merge() error {
@@ -163,10 +164,14 @@ func (m *merger) merge() error {
 				}
 				continue
 			}
-			if hasChanges(w, target) {
-				changed = append(changed, part{w, target})
+			p := part{w, target, commit(w.Path, ref(w.Branch))}
+			if p.tip == "" {
+				return fmt.Errorf("could not read the task branch %s", w.Branch)
+			}
+			if hasChanges(w.Path, p.tip, target) {
+				changed = append(changed, p)
 			} else {
-				same = append(same, part{w, target})
+				same = append(same, p)
 			}
 		}
 		if len(open) > 0 {
@@ -186,8 +191,9 @@ func (m *merger) merge() error {
 				return err
 			}
 		}
-		for _, w := range waiting {
-			if dirty(w.Path, w.Copied...) {
+		for _, w := range append(changed, same...) {
+			head, _ := line(w.Path, "symbolic-ref", "--quiet", "HEAD")
+			if head != ref(w.Branch) || commit(w.Path, head) != w.tip || dirty(w.Path, w.Copied...) {
 				return fmt.Errorf("the task's worktree changed during the merge%s. Check its files and merge again", w.In())
 			}
 		}
@@ -311,13 +317,13 @@ func (m *merger) save(w store.Worktree) ([]string, error) {
 	}
 	return nil, m.s.Tx(func(c *store.Conn) error {
 		return c.AddEvent(w.TaskID, "", "workspace.committed", "Saved changes to "+w.Branch+w.In(),
-			map[string]any{"artifactId": w.ID, "commit": head, "changes": hasChanges(w, base)})
+			map[string]any{"artifactId": w.ID, "commit": head, "changes": hasChanges(w.Path, head, base)})
 	})
 }
 
 // hasChanges ignores how the changes were committed.
-func hasChanges(w store.Worktree, base string) bool {
-	return !ok(w.Path, "diff", "--quiet", base+"..."+ref(w.Branch), "--")
+func hasChanges(path, tip, base string) bool {
+	return !ok(path, "diff", "--quiet", base+"..."+tip, "--")
 }
 
 func commitAll(w store.Worktree, message string) (unresolvedFiles []string, err error) {
@@ -485,7 +491,7 @@ func (m *merger) edits(changed []part) error {
 		if folder == "" {
 			continue
 		}
-		e, err := plan(folder, p.Base, p.target, commit(p.Path, "HEAD"))
+		e, err := plan(folder, p.Base, p.target, p.tip)
 		if err != nil {
 			return err
 		}
@@ -575,7 +581,7 @@ func (m *merger) land(p part) (string, error) {
 	if commit(p.Path, target) != p.target {
 		return "", nil
 	}
-	tree, err := line(p.Path, "rev-parse", "HEAD^{tree}")
+	tree, err := line(p.Path, "rev-parse", p.tip+"^{tree}")
 	if err != nil {
 		return "", err
 	}
@@ -605,7 +611,7 @@ func (m *merger) land(p part) (string, error) {
 	if head, _ := line(folder, "symbolic-ref", "--quiet", "HEAD"); head != target || commit(folder, "HEAD") != p.target {
 		return "", nil
 	}
-	edited, err := plan(folder, p.Base, p.target, commit(p.Path, "HEAD"))
+	edited, err := plan(folder, p.Base, p.target, p.tip)
 	if err == nil && edited != nil && !m.combines(p, edited) {
 		err = inTheWay([]found{{p, edited}})
 	}

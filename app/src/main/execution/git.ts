@@ -957,11 +957,10 @@ export async function editsInTheWay(
   worktree: string,
   target: string,
   targetCommit: string,
-  head = "HEAD",
+  head: string,
 ): Promise<{ edits: LocalEdits; commit: string } | null> {
   const folder = await checkedOutAt(worktree, target);
-  const commit = folder && (await commitOf(worktree, head));
-  const plan = commit && (await planLanding(folder, target, targetCommit, commit));
+  const plan = folder && (await planLanding(folder, target, targetCommit, head));
   return plan && plan.edits ? { edits: plan.edits, commit: plan.commit } : null;
 }
 
@@ -1000,12 +999,18 @@ export async function previewEdits(
  */
 export function landSquashed(
   worktree: string,
-  input: { target: string; targetCommit: string; message: string; combine: readonly string[] },
+  input: {
+    target: string;
+    targetCommit: string;
+    taskCommit: string;
+    message: string;
+    combine: readonly string[];
+  },
 ): Promise<string | null> {
-  const { target, targetCommit, message, combine } = input;
+  const { target, targetCommit, taskCommit, message, combine } = input;
   return locked(worktree, async () => {
     if ((await branchCommit(worktree, target)) !== targetCommit) return null;
-    const tree = await git(worktree, ["rev-parse", "HEAD^{tree}"]);
+    const tree = await git(worktree, ["rev-parse", `${taskCommit}^{tree}`]);
     if (tree === (await git(worktree, ["rev-parse", `${targetCommit}^{tree}`])))
       return targetCommit;
     const commit = await git(worktree, ["commit-tree", tree, "-p", targetCommit, "-m", message]);
@@ -1013,12 +1018,7 @@ export function landSquashed(
     if (folder) {
       let plan: LandingPlan | null;
       try {
-        plan = await planLanding(
-          folder,
-          target,
-          targetCommit,
-          await git(worktree, ["rev-parse", "HEAD"]),
-        );
+        plan = await planLanding(folder, target, targetCommit, taskCommit);
         if (plan?.edits) assertCombinable(plan.edits, combine);
       } catch (error) {
         if ((await branchCommit(worktree, target)) !== targetCommit) return null;
@@ -1052,9 +1052,15 @@ export function landSquashed(
 
 /** Whether a branch has changes its target does not, ignoring how they were committed. */
 export async function hasChanges(folder: string, branch: string, base: string): Promise<boolean> {
-  return (
-    (await tryGit(folder, ["diff", "--quiet", `${base}...${branchRef(branch)}`, "--"])).code !== 0
-  );
+  return hasCommitChanges(folder, branchRef(branch), base);
+}
+
+export async function hasCommitChanges(
+  folder: string,
+  tip: string,
+  base: string,
+): Promise<boolean> {
+  return (await tryGit(folder, ["diff", "--quiet", `${base}...${tip}`, "--"])).code !== 0;
 }
 
 export interface LineChanges {

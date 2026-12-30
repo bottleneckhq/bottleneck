@@ -58,6 +58,7 @@ import {
   ensureBranch,
   ensureLocalBranch,
   hasChanges,
+  hasCommitChanges,
   hasRepository,
   hasUncommitted,
   isAncestor,
@@ -1126,11 +1127,12 @@ export function createWorkspaces({
     };
     const combinedIn = ({ artifact }: Workspace) =>
       (edits !== "agent" && edits?.get(artifact.id)) || [];
-    async function localEdits(changed: { workspace: Workspace; targetCommit: string }[]) {
+    type Prepared = { workspace: Workspace; targetCommit: string; taskCommit: string };
+    async function localEdits(changed: Prepared[]) {
       const found: { workspace: Workspace; edits: LocalEdits; commit: string }[] = [];
-      for (const { workspace, targetCommit } of changed) {
+      for (const { workspace, targetCommit, taskCommit } of changed) {
         const { path, artifact } = workspace;
-        const inTheWay = await editsInTheWay(path, artifact.baseBranch, targetCommit);
+        const inTheWay = await editsInTheWay(path, artifact.baseBranch, targetCommit, taskCommit);
         if (inTheWay) found.push({ workspace, ...inTheWay });
       }
       return found;
@@ -1230,8 +1232,8 @@ export function createWorkspaces({
       attempts: for (let attempt = 0; attempt < maxMergeAttempts; attempt++) {
         operation.kind = "merging";
         const conflicts: WorkspaceFiles[] = [];
-        const changed: { workspace: Workspace; targetCommit: string }[] = [];
-        const unchanged: typeof changed = [];
+        const changed: Prepared[] = [];
+        const unchanged: Prepared[] = [];
         for (const workspace of waiting) {
           const { path, artifact } = workspace;
           const { targetCommit, conflicts: files } = await mergeTarget(path, artifact.baseBranch);
@@ -1240,8 +1242,10 @@ export function createWorkspaces({
             // The merge started from the task's saved commit, so aborting loses nothing.
             if (!resolveConflicts) await abortMerge(path);
           } else {
-            const pending = await hasChanges(path, artifact.branchName, targetCommit);
-            (pending ? changed : unchanged).push({ workspace, targetCommit });
+            const taskCommit = await branchCommit(path, artifact.branchName);
+            if (!taskCommit) throw new Error(`The branch ${artifact.branchName} no longer exists.`);
+            const pending = await hasCommitChanges(path, taskCommit, targetCommit);
+            (pending ? changed : unchanged).push({ workspace, targetCommit, taskCommit });
           }
         }
         if (conflicts.length > 0 && !resolveConflicts) return conflicted(conflicts);
@@ -1286,20 +1290,26 @@ export function createWorkspaces({
         }
         assertUnchanged();
         if (changed.length > 1) assertCombined(await localEdits(changed));
-        for (const workspace of waiting) {
-          if ((await hasUncommitted(workspace.path, workspace.copied)) !== false)
+        for (const { workspace, taskCommit } of [...changed, ...unchanged]) {
+          const { path, artifact, copied } = workspace;
+          if (
+            (await checkedOutBranch(path)) !== artifact.branchName ||
+            (await branchCommit(path, artifact.branchName)) !== taskCommit ||
+            (await hasUncommitted(path, copied)) !== false
+          )
             throw new Error(
               `The task's worktree changed during the merge${inDirectory(workspace)}. Check its files and merge again.`,
             );
         }
         const final = changed.at(-1);
-        for (const { workspace, targetCommit } of changed) {
+        for (const { workspace, targetCommit, taskCommit } of changed) {
           assertUnchanged();
           landing = workspace;
           const target = workspace.artifact.baseBranch;
           const commit = await landSquashed(workspace.path, {
             target,
             targetCommit,
+            taskCommit,
             message,
             combine: combinedIn(workspace),
           });

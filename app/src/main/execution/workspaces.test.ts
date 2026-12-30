@@ -1407,6 +1407,30 @@ test("a reply sent while the check runs cancels the merge", async () => {
   expect(f.messages(task.id, "workspace.merge_failed")[0]).toMatch(/nothing was merged/);
 });
 
+test("a commit made during the check must pass a fresh check before landing", async () => {
+  const f = setup({
+    config: {
+      checkCommand:
+        'if test -f late.txt; then git rev-parse HEAD > "$BOTTLENECK_PROJECT_PATH/../checked"; else echo late > late.txt && git add late.txt && git commit -m Late; fi',
+    },
+  });
+  const task = f.queue(f.projectId);
+  const { cwd } = (await f.session(1)).request;
+  writeFileSync(join(cwd, "a.txt"), "agent changes\n");
+  await f.finish(task);
+
+  f.workspaces.merge(task.id);
+  expect((await f.settled(task.id)).error).toMatch(/worktree changed during the merge/);
+  expect(log(f.repo)).toEqual(["Initial"]);
+  expect(log(cwd)[0]).toBe("Late");
+  const tip = git(cwd, "rev-parse", "HEAD");
+
+  f.workspaces.merge(task.id);
+  await f.landed(task.id);
+  expect(readFileSync(join(f.parent, "checked"), "utf8").trim()).toBe(tip);
+  expect(readFileSync(join(f.repo, "late.txt"), "utf8")).toBe("late\n");
+});
+
 test("uncommitted changes made during the check stop the merge", async () => {
   const f = setup({ config: { checkCommand: "echo late edit > late.txt" } });
   git(f.repo, "config", "status.showUntrackedFiles", "no");

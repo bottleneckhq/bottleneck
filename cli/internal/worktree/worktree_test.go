@@ -458,6 +458,34 @@ func TestFailedCheck(t *testing.T) {
 	}
 }
 
+func TestCommitDuringCheckNeedsFreshCheck(t *testing.T) {
+	identity(t)
+	w := newWorld(t)
+	w.config("if test -f late.txt; then git rev-parse HEAD > \"$BOTTLENECK_PROJECT_PATH/../checked\"; else echo late > late.txt && git add late.txt && git commit -m Late; fi")
+	w.write("a.txt")
+
+	_, err := Merge(w.s, w.task.ID, "Add a", Choice{})
+	if err == nil || !strings.Contains(err.Error(), "worktree changed during the merge") {
+		t.Fatalf("expected the merge to stop, got %v", err)
+	}
+	if log := run(t, w.repo, "log", "--format=%s", "main"); log != "first" {
+		t.Fatalf("target changed: %s", log)
+	}
+	if tip := run(t, w.path, "log", "-1", "--format=%s"); tip != "Late" {
+		t.Fatalf("lost the new commit: %s", tip)
+	}
+	tip := run(t, w.path, "rev-parse", "HEAD")
+	if _, err := Merge(w.s, w.task.ID, "Add a", Choice{}); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(filepath.Join(w.repo, "..", "checked")); err != nil || strings.TrimSpace(string(data)) != tip {
+		t.Fatalf("expected a fresh check of %s, got %q, %v", tip, data, err)
+	}
+	if got := run(t, w.repo, "show", "main:late.txt"); got != "late" {
+		t.Fatalf("missing checked change: %s", got)
+	}
+}
+
 func TestCheckLeavesUncommittedChanges(t *testing.T) {
 	identity(t)
 	w := newWorld(t)
