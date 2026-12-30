@@ -961,8 +961,10 @@ button kbd {
   flex-direction: column;
   gap: 8px;
   overflow-y: auto;
-  margin: 0 -4px;
-  padding: 2px 4px;
+  /* Runs to the column's edges so the 10px scrollbar sits inside its 12px padding. */
+  scrollbar-gutter: stable;
+  margin: 0 -12px;
+  padding: 2px 2px 2px 12px;
 }
 
 .emptyColumn {
