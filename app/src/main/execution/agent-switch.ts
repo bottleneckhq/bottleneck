@@ -5,7 +5,7 @@ import { sameModel } from "../../shared/agent-switch.js";
 import { claudeModelVersion } from "../../shared/claude-models.js";
 import type { Database } from "../db/connection.js";
 import { createRunsRepository } from "../repositories/runs.js";
-import { lastStart } from "./turn-events.js";
+import { lastOwnStart, separateRunIds } from "./turn-events.js";
 
 export const agentNames: Partial<Record<AgentProvider, string>> = {
   claude: "Claude",
@@ -95,16 +95,19 @@ function pickedContext(db: Database, taskId: string, since: string) {
 
 /** Whether the user changed the model or agent after the last turn started. */
 export const changedSinceStart = (db: Database, taskId: string): boolean =>
-  pickedContext(db, taskId, String(lastStart(db, taskId)?.["id"] ?? "")) !== undefined;
+  pickedContext(db, taskId, String(lastOwnStart(db, taskId)?.["id"] ?? "")) !== undefined;
 
 /**
  * What the next turn has to carry over, or null when it continues as usual. The agent conversation
  * decides about its own context, so it never has one.
  */
 export function pendingSwitch(db: Database, task: Task, deviceId: string): AgentSwitch | null {
-  const start = lastStart(db, task.id);
+  const start = lastOwnStart(db, task.id);
   if (!start || task.conversation) return null;
-  const runs = createRunsRepository(db).list({ taskId: task.id });
+  const separate = separateRunIds(db, task.id);
+  const runs = createRunsRepository(db)
+    .list({ taskId: task.id })
+    .filter((run) => !separate.has(run.id));
   const from = runs.find((run) => run.id === start["run_id"]);
   if (!from) return null;
   const provider = task.provider ?? from.provider;

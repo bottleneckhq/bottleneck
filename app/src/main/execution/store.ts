@@ -151,6 +151,14 @@ export function createExecutionStore(
     projectId,
     key,
   });
+  const isOneOff = (runId: string) =>
+    Boolean(
+      db
+        .prepare(
+          "SELECT 1 FROM events WHERE run_id = ? AND kind = 'run.started' AND json_type(data, '$.turn') IS NOT NULL",
+        )
+        .get(runId),
+    );
   const lastRun = (taskId: string) =>
     runs
       .list({ taskId })
@@ -313,14 +321,15 @@ export function createExecutionStore(
               "OpenCode needs permission to run without a sandbox. Choose its permission mode on this task.",
             );
         }
-        const model = current.model;
-        const effort = current.effortLevel;
         const accessIdentity = identity("project", project.id, executionKey(task.id));
         const access = settings.get(accessIdentity);
         const sandbox = readAccess(access?.value ?? null);
         if (!access) settings.update({ ...accessIdentity, value: { sandbox } });
         const timestamp = now();
         const turn = taskTurn(db, current, deviceId, provider, files);
+        const override = "override" in turn ? turn.override : undefined;
+        const model = override ? override.model : current.model;
+        const effort = override ? override.effort : current.effortLevel;
         if (turn.attachmentIds.length > 0 && !attachments)
           throw new Error("Image attachments are not available.");
         // A conversation from before the bot had its own folder may have to stay in General's.
@@ -352,6 +361,9 @@ export function createExecutionStore(
           continuation: turn.continuation,
           prompt: turn.prompt,
           ...(turn.fresh ? { fresh: true } : {}),
+          // Kept so a retry runs the same way, and so the task's own session is found later.
+          ...(override ? { turn: { ...override } } : {}),
+          ...(override?.newSession ? { separate: true } : {}),
           ...(bot ? { botFolder: true } : {}),
           ...(images.length > 0 ? { attachmentIds: turn.attachmentIds } : {}),
         });
@@ -431,8 +443,9 @@ export function createExecutionStore(
           saveCache(db, previous, event.cache, now());
           return;
         }
-        // A model picked while this turn was stopping is for the next one.
-        if (event.model && !changedSinceStart(db, previous.taskId))
+        // A model picked while this turn was stopping is for the next one, and a one-off turn's
+        // model was never the task's.
+        if (event.model && !isOneOff(runId) && !changedSinceStart(db, previous.taskId))
           tasks.recordModel(previous.taskId, event.model);
         if (event.sessionId || event.model || event.tokens || event.costUsd !== undefined)
           saveRun({

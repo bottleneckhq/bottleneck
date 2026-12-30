@@ -42,6 +42,7 @@ export function AgentFields({
   allowDefault = true,
   movableTo,
   modelLocked = false,
+  agentFixed = false,
 }: {
   value: AgentDraft;
   onChange: (next: AgentDraft) => void;
@@ -52,6 +53,8 @@ export function AgentFields({
   /** The agents a started task can use. Any agent can start one. */
   movableTo?: readonly AgentProvider[] | undefined;
   modelLocked?: boolean;
+  /** Offers only the model and effort of the agent in `value`. */
+  agentFixed?: boolean;
 }) {
   const visibility = useAgentVisibility();
   const field = (name: keyof AgentDraft, text: string) => onChange({ ...value, [name]: text });
@@ -90,33 +93,35 @@ export function AgentFields({
   ];
   return (
     <div className={styles.preferences}>
-      <label>
-        Agent
-        <select
-          name="provider"
-          disabled={modelLocked}
-          value={value.provider}
-          onChange={(event) =>
-            onChange({ provider: event.target.value, model: "", effortLevel: "" })
-          }
-        >
-          {allowDefault && (
-            <option value="">App default ({providerLabels[defaults.provider]})</option>
-          )}
-          {agentProviders
-            .filter((option) => providerVisible(visibility, option) || option === provider)
-            .map((option) => {
-              const movable = !movableTo || movableTo.includes(option);
-              const visible = providerVisible(visibility, option);
-              return (
-                <option key={option} value={option} disabled={!visible || !movable}>
-                  {providerLabels[option]}
-                  {!visible ? " (disabled)" : !movable ? " (new tasks only)" : ""}
-                </option>
-              );
-            })}
-        </select>
-      </label>
+      {!agentFixed && (
+        <label>
+          Agent
+          <select
+            name="provider"
+            disabled={modelLocked}
+            value={value.provider}
+            onChange={(event) =>
+              onChange({ provider: event.target.value, model: "", effortLevel: "" })
+            }
+          >
+            {allowDefault && (
+              <option value="">App default ({providerLabels[defaults.provider]})</option>
+            )}
+            {agentProviders
+              .filter((option) => providerVisible(visibility, option) || option === provider)
+              .map((option) => {
+                const movable = !movableTo || movableTo.includes(option);
+                const visible = providerVisible(visibility, option);
+                return (
+                  <option key={option} value={option} disabled={!visible || !movable}>
+                    {providerLabels[option]}
+                    {!visible ? " (disabled)" : !movable ? " (new tasks only)" : ""}
+                  </option>
+                );
+              })}
+          </select>
+        </label>
+      )}
       <label>
         Model
         <select

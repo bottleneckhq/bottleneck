@@ -102,3 +102,35 @@ test("names the project folder by its folder, like the other directories", () =>
   expect(html).toContain("web: /code/web");
   expect(html).not.toContain("Project folder");
 });
+
+test("resolving says which session and model the turn will use", () => {
+  const html = renderToStaticMarkup(
+    createElement(MergeDialog, {
+      request: {
+        ...request,
+        directories: [
+          {
+            directory: null,
+            target: "main",
+            projectPath: "/repo",
+            checkCommand: "",
+            conflicts: ["a.ts"],
+            localEdits: null,
+          },
+        ],
+        agent: {
+          provider: "claude",
+          model: "claude-opus-5-6",
+          effort: "high",
+          canResume: true,
+          suggestNewSession: true,
+          contextTokens: 180_000,
+        },
+      },
+      onAnswer: () => {},
+    }),
+  );
+  expect(html).toContain("New session · ");
+  expect(html).toContain("high");
+  expect(html).toContain('aria-label="Resolve options"');
+});

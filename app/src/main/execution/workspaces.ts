@@ -28,6 +28,7 @@ import type {
   DirectoryDefaultBranch,
   LocalEdits,
   MergeAnswer,
+  ResolveTurn,
   MergeDirectory,
 } from "../../shared/ipc.js";
 import { inside } from "../agents/boundary.js";
@@ -150,6 +151,8 @@ interface MergeOptions {
    * to have the agent reconcile them. Any others stop the merge.
    */
   edits?: ReadonlyMap<string, readonly string[]> | "agent";
+  /** How the turn that resolves conflicts or edits runs, when not as usual. */
+  resolve?: ResolveTurn;
   /**
    * Settles the task once its changes are on their targets, instead of leaving it in review. Runs
    * in the transaction that records the merge.
@@ -166,6 +169,7 @@ interface Operation {
 }
 
 export interface MergeApproval {
+  taskId: string;
   title: string;
   target: string;
   projectPath: string;
@@ -1009,11 +1013,14 @@ export function createWorkspaces({
   }
 
   /** Queues a reply so the task's own agent, which knows its changes, fixes the problem. */
-  function sendBack(taskId: string, summary: string, message: string) {
+  function sendBack(taskId: string, summary: string, message: string, turn?: ResolveTurn) {
     errors.set(taskId, summary);
     transaction(db, () => {
       record(taskId, "workspace.merge_failed", summary);
-      replies.submit({ id: taskId, message }, { fromBottleneck: true });
+      replies.submit(
+        { id: taskId, message },
+        { fromBottleneck: true, ...(turn && { turn: { ...turn } }) },
+      );
     });
   }
   const fileList = (files: readonly string[]) => files.map((file) => `- ${file}`).join("\n");
@@ -1080,6 +1087,7 @@ export function createWorkspaces({
       resolveConflicts,
       emptyTips,
       edits,
+      resolve,
       onLanded,
       onSettled,
     }: { parts: MergePart[]; message: string; resolveConflicts: boolean } & MergeOptions,
@@ -1123,6 +1131,7 @@ export function createWorkspaces({
         task.id,
         `${merging} caused conflicts in ${where}. The agent is resolving them.`,
         conflictReply(groups),
+        resolve,
       );
     };
     const combinedIn = ({ artifact }: Workspace) =>
@@ -1153,6 +1162,7 @@ export function createWorkspaces({
         task.id,
         `${count} had uncommitted edits in the target's folder. The agent is combining them with this task's changes.`,
         editsReply(groups),
+        resolve,
       );
     }
     function recordLanded(workspace: Workspace, commit: string) {
@@ -2658,6 +2668,7 @@ export function createWorkspaces({
         }
         const { target, projectPath, checkCommand, conflicts } = directories[0]!;
         const approved = await confirm({
+          taskId,
           title: before.task.title,
           message: before.message,
           target,
@@ -2675,6 +2686,7 @@ export function createWorkspaces({
         return startMerge(taskId, resolves, {
           message,
           onLanded,
+          ...(approved.resolve && { resolve: approved.resolve }),
           ...(approved.edits && { edits: approved.edits === "agent" ? "agent" : combine }),
         });
       } finally {

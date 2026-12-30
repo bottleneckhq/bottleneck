@@ -1,11 +1,27 @@
-import type { MergeAnswer, MergeRequest } from "../shared/ipc.js";
+import type { MergeAgent, MergeAnswer, MergeRequest, ResolveTurn } from "../shared/ipc.js";
 import type { MergeApproval } from "./execution/workspaces.js";
+
+const nameOrNull = (value: unknown): value is string | null =>
+  value === null || (typeof value === "string" && value !== "");
+
+function resolveFrom(value: unknown): ResolveTurn | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { newSession, model, effort } = value as Record<string, unknown>;
+  return typeof newSession === "boolean" && nameOrNull(model) && nameOrNull(effort)
+    ? { newSession, model, effort }
+    : null;
+}
 
 function answerFrom(value: unknown): MergeAnswer | null {
   if (typeof value !== "object" || value === null) return null;
-  const { message, edits } = value as Record<string, unknown>;
+  const { message, edits, resolve } = value as Record<string, unknown>;
   if (typeof message !== "string") return null;
-  return edits === "combine" || edits === "agent" ? { message, edits } : { message };
+  const turn = resolveFrom(resolve);
+  return {
+    message,
+    ...((edits === "combine" || edits === "agent") && { edits }),
+    ...(turn && { resolve: turn }),
+  };
 }
 
 /**
@@ -23,7 +39,18 @@ export function createMergeConfirmation() {
   return {
     /** Resolves with the approval, or null when the user cancels. */
     ask(
-      { title, target, projectPath, checkCommand, message, conflicts, directories }: MergeApproval,
+      {
+        title,
+        target,
+        projectPath,
+        checkCommand,
+        message,
+        conflicts,
+        directories,
+        agent,
+      }: MergeApproval & {
+        agent?: MergeAgent | null;
+      },
       send: (request: MergeRequest) => void,
     ): Promise<MergeAnswer | null> {
       settle(null);
@@ -39,6 +66,7 @@ export function createMergeConfirmation() {
           message,
           conflicts,
           directories,
+          agent: agent ?? null,
         });
       });
     },

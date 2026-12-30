@@ -4,6 +4,7 @@ import type { MergeAnswer, MergeRequest } from "../../../shared/ipc";
 import { commitMessageLimit } from "../../../shared/worktrees";
 import styles from "../App.module.css";
 import { Modal } from "./Modal";
+import { changedTurn, ResolveButton, suggestedTurn } from "./ResolveButton";
 import { directoryLabel, listNames } from "./workspace-display";
 
 /** Conflicted files listed by name; the rest are counted. */
@@ -38,9 +39,14 @@ export function MergeDialog({
   const editedFiles = edited.flatMap(({ files }) => files);
   /** The edits overlap this task's changes, so only its agent or the user can combine them. */
   const overlapping = edited.some(({ conflict }) => conflict);
+  const { agent } = request;
+  const [turn, setTurn] = useState(() => (agent ? suggestedTurn(agent) : null));
   const answer = (edits?: MergeAnswer["edits"]) => {
-    if (message.trim()) onAnswer({ message, ...(edits && { edits }) });
+    // Combining merges now, without a turn.
+    const resolve = edits !== "combine" && agent && turn ? changedTurn(agent, turn) : undefined;
+    if (message.trim()) onAnswer({ message, ...(edits && { edits }), ...(resolve && { resolve }) });
   };
+  const resolving = conflicts.length > 0 || edited.length > 0;
   const checks = directories.filter(({ checkCommand }) => checkCommand);
   /** Whether to say which directory something is about. */
   const named = directories.some(({ directory }) => directory !== null);
@@ -172,9 +178,18 @@ export function MergeDialog({
               Combine and merge
             </button>
           )}
-          <button className={styles.primary} disabled={!message.trim()}>
-            {conflicts.length > 0 || edited.length > 0 ? "Resolve with agent" : "Merge"}
-          </button>
+          {resolving && agent && turn ? (
+            <ResolveButton
+              agent={agent}
+              turn={turn}
+              onChange={setTurn}
+              disabled={!message.trim()}
+            />
+          ) : (
+            <button className={styles.primary} disabled={!message.trim()}>
+              {resolving ? "Resolve with agent" : "Merge"}
+            </button>
+          )}
         </footer>
       </form>
     </Modal>

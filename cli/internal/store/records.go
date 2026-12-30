@@ -173,7 +173,10 @@ const taskQuery = `SELECT t.id, t.project_id, p.name, t.title, t.body, t.status,
 		AND json_type(s.value, '$.mode') = 'text'), ''),
 	t.created_at, t.updated_at, COALESCE(json_extract(t.extra, '$.epicId'), ''), ` + runColumns + `
 	FROM tasks t JOIN projects p ON p.id = t.project_id
-	LEFT JOIN runs r ON r.id = (SELECT id FROM runs WHERE task_id = t.id AND deleted_at IS NULL ORDER BY created_at DESC, id DESC LIMIT 1)
+	LEFT JOIN runs r ON r.id = (SELECT id FROM runs WHERE task_id = t.id AND deleted_at IS NULL
+		AND NOT (runs.status = 'exited' AND EXISTS (SELECT 1 FROM events e WHERE e.task_id = t.id AND e.run_id = runs.id
+			AND e.kind = 'run.started' AND json_extract(e.data, '$.separate') = 1))
+		ORDER BY created_at DESC, id DESC LIMIT 1)
 	WHERE t.deleted_at IS NULL`
 
 func scanTask(row interface{ Scan(...any) error }) (Task, error) {

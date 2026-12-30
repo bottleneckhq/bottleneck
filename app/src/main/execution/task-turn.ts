@@ -1,12 +1,14 @@
 import type { AgentProvider, Task } from "#schema";
 
+import type { ResolveTurn } from "../../shared/ipc.js";
+
 import type { Database } from "../db/connection.js";
 import { createRunsRepository } from "../repositories/runs.js";
 import { isExternal } from "../services/external-runs.js";
 import { pendingSwitch, type AgentSwitch } from "./agent-switch.js";
 import { continuePrompt, handoffPrompt, returnPrompt, takeoverPrompt } from "./handoff.js";
 import { replyPrompt } from "./reply-prompt.js";
-import { lastStart, taskAttachments } from "./turn-events.js";
+import { lastOwnStart, lastStart, taskAttachments } from "./turn-events.js";
 
 /**
  * Messages sent since the last turn started. One with a run was typed in a terminal during that
@@ -22,6 +24,22 @@ function repliesAfter(db: Database, taskId: string, afterId: string): string[] {
     )
     .all(taskId, afterId)
     .map((row) => replyPrompt(row["message"], row["data"]));
+}
+
+/**
+ * How the waiting replies asked their turn to run, when every one of them did. A message the user
+ * added makes it an ordinary turn in the task's own session.
+ */
+function requestedTurn(db: Database, taskId: string): ResolveTurn | null {
+  const rows = db
+    .prepare(
+      "SELECT json_extract(data, '$.turn') AS turn FROM events WHERE task_id = ? AND kind = 'user.message' AND run_id IS NULL AND deleted_at IS NULL AND id > ? ORDER BY id",
+    )
+    .all(taskId, lastStart(db, taskId)?.["id"] ?? "");
+  const last = rows.at(-1)?.["turn"];
+  return last && rows.every((row) => row["turn"])
+    ? (JSON.parse(String(last)) as ResolveTurn)
+    : null;
 }
 
 /** Answers a question whose run was paused, so that run's prompt already reached the session. */
@@ -124,20 +142,46 @@ export function taskTurnState(
   provider: AgentProvider,
 ) {
   const runs = createRunsRepository(db);
-  const start = lastStart(db, taskId);
-  const previous = start ? runs.get(String(start["run_id"])) : null;
-  const data = start ? (JSON.parse(String(start["data"])) as Record<string, unknown>) : {};
+  const parse = (row: ReturnType<typeof lastStart>) =>
+    row ? (JSON.parse(String(row["data"])) as Record<string, unknown>) : {};
+  const latest = lastStart(db, taskId);
+  const latestRun = latest ? runs.get(String(latest["run_id"])) : null;
   const pending = pendingReplies(db, taskId);
+  const answered = answersPausedQuestion(db, taskId);
+  /** The last turn didn't finish, or asked something, so this one carries it on. */
+  const unfinished =
+    answered || (pending.length === 0 && latestRun?.exitReason !== "completed" && latest !== null);
+  // After a turn in a separate session, the task returns to its own, unless that turn goes on.
+  const own = parse(latest)["separate"] === true && !unfinished ? lastOwnStart(db, taskId) : null;
+  const start = own ?? latest;
+  const previous = own ? runs.get(String(own["run_id"])) : latestRun;
+  const data = parse(start);
   const retry =
+    !own &&
     data["continuation"] === true &&
     previous?.exitReason !== "completed" &&
     // A terminal's prompt already reached the session, so a reply doesn't need to repeat it.
     !(previous && isExternal(previous) && pending.length > 0) &&
-    !answersPausedQuestion(db, taskId);
+    !answered;
   const continuation = pending.length > 0 || retry;
   const sessionId =
     previous?.deviceId === deviceId && previous.provider === provider ? previous.sessionId : null;
-  return { data, pending, retry, continuation, sessionId, previous };
+  const requested = requestedTurn(db, taskId);
+  const override =
+    requested ?? (answered || retry ? ((data["turn"] as ResolveTurn | undefined) ?? null) : null);
+  return {
+    data,
+    pending,
+    retry,
+    continuation,
+    sessionId,
+    previous,
+    override,
+    /** This reply asks for a new session of its own. */
+    startsSeparate: requested?.newSession === true,
+    /** The separate run this turn returns from, to the task's own session. */
+    returningFrom: own ? latestRun : null,
+  };
 }
 
 /** The title only labels the card. Tasks started from the CLI with a short prompt keep it there. */
@@ -152,15 +196,17 @@ export function taskTurn(
   files: readonly string[] = [],
 ) {
   const state = taskTurnState(db, task.id, deviceId, provider);
-  const { data, pending, retry, continuation } = state;
-  const fresh = pending.length > 0 && wantsFreshContext(db, task.id);
+  const { data, pending, retry, continuation, override, startsSeparate, returningFrom } = state;
+  const fresh = pending.length > 0 && (startsSeparate || wantsFreshContext(db, task.id));
   const sessionId = continuation && !fresh ? state.sessionId : null;
   // A fresh turn that failed before its session was saved left a prompt that stands on its own.
   const resend = retry && data["fresh"] === true;
   const original = originalPrompt(task);
   const afterStart = String(lastStart(db, task.id)?.["id"] ?? "");
   const inBotFolder = data["botFolder"] === true;
-  const change = pendingSwitch(db, task, deviceId);
+  // A one-off turn leaves a change of model or agent for the task's next turn.
+  const change = override ? null : pendingSwitch(db, task, deviceId);
+  const oneOff = override ? { override } : {};
   if (change && !(change.context === "full" && change.session?.latest)) {
     const turn = switchedTurn(db, task, change, files);
     return {
@@ -182,15 +228,42 @@ export function taskTurn(
       inBotFolder,
       change,
     };
+  // The task's own session missed what a separate one did, so it is told.
+  if (returningFrom && state.previous && sessionId && !fresh) {
+    const session = { id: sessionId, run: state.previous, latest: false };
+    return {
+      ...switchedTurn(db, task, {
+        from: returningFrom,
+        provider,
+        model: task.model,
+        context: "full",
+        session,
+        summary: null,
+      }),
+      continuation: true,
+      fresh: false,
+      inBotFolder,
+      ...oneOff,
+      ...(change ? { change } : {}),
+    };
+  }
   let prompt = original;
   let attachmentIds = taskAttachments(db, task.id, { original: true, afterId: null });
   if (fresh) {
     attachmentIds = taskAttachments(db, task.id, { original: false, afterId: afterStart });
     // A slash command must come first, and these two providers shouldn't be sent replayed history.
-    prompt =
-      pending[0]?.trimStart().startsWith("/") ||
-      provider === "antigravity" ||
-      provider === "opencode"
+    prompt = startsSeparate
+      ? takeoverPrompt(db, task.id, original, {
+          from: state.previous?.provider ?? provider,
+          interrupted: false,
+          resentAfterId: afterStart,
+          messages: pending,
+          summary: null,
+          files,
+        })
+      : pending[0]?.trimStart().startsWith("/") ||
+          provider === "antigravity" ||
+          provider === "opencode"
         ? pending.filter(Boolean).join("\n\n")
         : handoffPrompt(db, task.id, original, {
             afterId: afterStart,
@@ -242,5 +315,6 @@ export function taskTurn(
     inBotFolder,
     /** The change of model or agent this turn makes. */
     ...(change ? { change } : {}),
+    ...oneOff,
   };
 }

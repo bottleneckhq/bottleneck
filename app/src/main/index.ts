@@ -36,6 +36,7 @@ import { searchTasksWithAgent } from "./agents/agent-search.js";
 import { discoverClaude, modelDiscovery } from "./agents/catalog.js";
 import { codexSessionAdapter } from "./agents/codex-session.js";
 import { claudeAdapter } from "./agents/claude.js";
+import { mergeAgent } from "./execution/merge-agent.js";
 import { freshStartAt, savedCache } from "./execution/resume-cache.js";
 import { readCodexCacheEstimate } from "./agents/codex-resume.js";
 import { readClaudeCacheEstimate, readClaudeModel } from "./agents/claude-resume.js";
@@ -240,7 +241,12 @@ async function start(): Promise<void> {
     async confirmMerge(details) {
       const window = BrowserWindow.getAllWindows()[0];
       if (!window || window.isDestroyed() || !window.isVisible()) return null;
-      return merges.ask(details, (request) =>
+      // Without it the merge can still be approved, only with the task's usual turn.
+      const agent = await readMergeAgent(details.taskId).catch((error: unknown) => {
+        console.error("Could not read the task's agent for a merge", error);
+        return null;
+      });
+      return merges.ask({ ...details, agent }, (request) =>
         window.webContents.send(MERGE_REQUEST_CHANNEL, request),
       );
     },
@@ -337,6 +343,9 @@ async function start(): Promise<void> {
         cache = fallback;
     }
     return cache ?? null;
+  }
+  function readMergeAgent(taskId: string) {
+    return mergeAgent(db, deviceId, tasks.get(taskId), readCache, Date.now());
   }
   revealWindow = async () => {
     // A packaged macOS app takes its Dock icon from the bundle; until then, set it here.

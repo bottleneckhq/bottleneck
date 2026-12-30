@@ -185,6 +185,8 @@ export function TaskDetail({
   const [runHistory, setRunHistory] = useState<{ taskId: string; runs: Run[] } | null>(null);
   const runs = runHistory?.taskId === task.id ? runHistory.runs : undefined;
   const hasStarted = runs?.some((run) => run.timing.startedAt !== null);
+  /** Runs with their own model or effort, such as to resolve a merge, which the task doesn't keep. */
+  const [oneOffRuns, setOneOffRuns] = useState<ReadonlySet<string | null>>(new Set());
   const workStarted = task.status === "working" || hasStarted !== false;
   const isDraft = task.status === "draft";
   // A stopped task returns to Draft with its conversation intact, so it continues by reply.
@@ -400,7 +402,9 @@ export function TaskDetail({
     !isExternalRun(lastRun) &&
     !task.conversation;
   const turnActive = canInterrupt || Boolean(execution.state?.runId);
-  const lastModel = lastRun && lastRun.model !== "cli-default" ? lastRun.model : null;
+  /** The last turn that ran as the task itself was set. */
+  const usualRun = runs?.filter((run) => !oneOffRuns.has(run.id)).at(-1);
+  const lastModel = usualRun && usualRun.model !== "cli-default" ? usualRun.model : null;
   /** Whether a started task would leave its last turn's model or agent, and so its prompt cache. */
   function leavesLastModel(next: AgentDraft): boolean {
     if (!hasStarted || !lastRun || task.conversation) return false;
@@ -472,7 +476,7 @@ export function TaskDetail({
       lastRun?.provider !== "claude" ||
       !lastModel ||
       !recachesOnEffortChange(lastModel) ||
-      effortOf(next.effortLevel) === effortOf(lastRun.effort.level)
+      effortOf(next.effortLevel) === effortOf(usualRun?.effort.level ?? null)
     )
       return null;
     return (
@@ -519,6 +523,22 @@ export function TaskDetail({
       (reason: unknown) => {
         if (!cancelled) setError(errorMessage(reason));
       },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [task.id, task.updatedAt, active]);
+
+  useEffect(() => {
+    if (!active) return;
+    let cancelled = false;
+    // Only the latest runs matter, so the latest events are enough.
+    void api.call("events.list", { taskId: task.id, order: "desc", limit: 500 }).then(
+      ({ events }) => {
+        const started = events.filter(({ kind, data }) => kind === "run.started" && data["turn"]);
+        if (!cancelled) setOneOffRuns(new Set(started.map(({ runId }) => runId)));
+      },
+      () => {}, // Without them, the last run is compared with.
     );
     return () => {
       cancelled = true;

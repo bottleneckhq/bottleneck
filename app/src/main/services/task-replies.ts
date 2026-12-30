@@ -30,7 +30,7 @@ export function createTaskRepliesService(
         attachments?: { id: string; filename: string }[];
         comments?: DiffComment[];
       },
-      data: Record<string, string | boolean> = {},
+      data: Record<string, string | boolean | Record<string, string | boolean | null>> = {},
     ) {
       const body = message.trim();
       if (!body && uploads.length === 0 && comments.length === 0)

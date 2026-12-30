@@ -588,3 +588,75 @@ test("Stop and switch hands an interrupted turn to the new agent", async () => {
   await f.finish();
   expect(f.app.tasks.get(task.id).status).toBe("pending_approval");
 });
+
+/** Queues the reply Bottleneck sends to have conflicts resolved with a one-off choice. */
+function resolve(
+  f: ReturnType<typeof setup>,
+  task: Task,
+  turn: { newSession: boolean; model: string | null; effort: string | null },
+) {
+  f.app.replies.submit(
+    { id: task.id, message: "Resolve the conflicts in search.ts" },
+    { fromBottleneck: true, turn },
+  );
+}
+
+test("a resolve turn in a new session leaves the task on its own model and session", async () => {
+  const f = setup();
+  const task = f.create();
+  await f.turn("claude-1", "Added the box");
+  resolve(f, task, { newSession: true, model: sonnet, effort: "low" });
+  const request = f.start("claude-2");
+  expect(request).toMatchObject({ model: sonnet, effort: "low" });
+  expect(request.resumeSessionId).toBeUndefined();
+  expect(request.prompt).toContain(`<original_request>\n${original}\n</original_request>`);
+  expect(request.prompt).toContain("Claude: Added the box");
+  expect(request.prompt).toContain("Resolve the conflicts in search.ts");
+  f.started.at(-1)!.event({ kind: "run.session", message: "Model", model: sonnet });
+  await f.finish("Kept both changes");
+  expect(f.app.tasks.get(task.id).model).toBe(opus);
+  f.reply(task, "Now add tests");
+  const next = f.start();
+  expect(next).toMatchObject({ model: opus, resumeSessionId: "claude-1" });
+  expect(next.prompt).toContain("Claude: Kept both changes");
+  expect(next.prompt.endsWith("Now add tests")).toBe(true);
+  await f.finish();
+  f.reply(task, "And docs");
+  expect(f.start()).toMatchObject({ prompt: "And docs", resumeSessionId: "claude-1" });
+  expect(f.events(task, "agent.switched")).toHaveLength(0);
+  expect(f.report).not.toHaveBeenCalled();
+});
+
+test("a resolve turn can use another model in the task's own session", async () => {
+  const f = setup();
+  const task = f.create();
+  await f.turn("claude-1");
+  resolve(f, task, { newSession: false, model: sonnet, effort: null });
+  expect(f.start()).toMatchObject({ model: sonnet, resumeSessionId: "claude-1" });
+  await f.finish();
+  f.reply(task, "Next");
+  expect(f.start()).toMatchObject({ prompt: "Next", model: opus, resumeSessionId: "claude-1" });
+});
+
+test("retrying an unfinished resolve turn keeps its model and session", async () => {
+  const f = setup();
+  const task = f.create();
+  await f.turn("claude-1");
+  resolve(f, task, { newSession: true, model: sonnet, effort: null });
+  f.start("claude-2");
+  await f.finish("It broke", failed);
+  f.app.tasks.update({ id: task.id, status: "queued" });
+  expect(f.start()).toMatchObject({ model: sonnet, resumeSessionId: "claude-2" });
+});
+
+test("a message added to a waiting resolve makes it the task's usual turn", async () => {
+  const f = setup();
+  const task = f.create();
+  await f.turn("claude-1");
+  resolve(f, task, { newSession: true, model: sonnet, effort: null });
+  f.reply(task, "Also rename it");
+  const request = f.start();
+  expect(request).toMatchObject({ model: opus, resumeSessionId: "claude-1" });
+  expect(request.prompt).toContain("Resolve the conflicts in search.ts");
+  expect(request.prompt).toContain("Also rename it");
+});

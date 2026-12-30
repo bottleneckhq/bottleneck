@@ -204,6 +204,27 @@ again. Unresolved conflicts, including unchanged binary or modify/delete
 results, send the task to Needs input. If the intended resolution is exactly
 what Git left on disk, explicitly stage the file to confirm it.
 
+**The resolving turn can run differently.** The button has a dropdown that sets the
+session, model, and effort for that one turn, and the dialog says what is picked. It applies
+to conflicts and to uncommitted edits, within the task's own agent:
+
+- **Current session** resumes the task's session with everything the agent knows. Once its
+  prompt cache expires, or on another model, the whole session is sent again uncached.
+- **New, clean context** starts a separate session with the original request, recent
+  messages, and the files to resolve. It is preselected when the current session is over
+  60,000 tokens and its cache has probably expired, or when there is no session to resume.
+
+The task keeps its own model and effort. The next reply after a separate session goes back to
+the task's own session, which is told what it missed. A retry, or the answer to a question,
+stays with the resolving turn. If you add a message while that turn is still waiting, it
+becomes an ordinary turn. The dropdown is left out for OpenCode and Antigravity tasks, which
+shouldn't be sent replayed history, while a change of model or agent is waiting, and in the
+CLI. Cache expiry is an estimate, known only for Claude and Codex.
+
+The choice travels with the approval over desktop-only IPC and is saved on the reply's
+`user.message` event as `turn`; its `run.started` event repeats it, with `separate` for a
+separate session. Both clients skip separate runs when resuming a task's session.
+
 **Merge** stays available in task detail for a task in Draft or Needs input with
 saved worktree changes, even if its column has no button that merges, for example after a conflict-resolution turn stops or
 fails. Merging from there returns the task to Review once its changes land. If conflicts

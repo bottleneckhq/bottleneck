@@ -2625,6 +2625,30 @@ button kbd {
   overflow-wrap: anywhere;
 }
 
+/* The main action with a caret that opens its options. */
+.splitButton {
+  display: flex;
+  gap: 1px;
+}
+.splitButton > button:first-child {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.splitButton > button:nth-child(2) {
+  padding-inline: 6px;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+/* Lines up with the caret's right edge, so it stays over the dialog. */
+.agentMenu.resolveMenu {
+  position-area: top span-left;
+  text-align: left;
+}
+.resolveSummary {
+  order: -1;
+  margin-right: auto;
+}
+
 .mergeChoice {
   margin-top: 8px;
 }

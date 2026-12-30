@@ -16,7 +16,7 @@ import type { ModelPrices, PriceLookup } from "../usage/prices.js";
 import { canSummarize, pendingSwitch, resumableSession, type AgentSwitch } from "./agent-switch.js";
 import { sessionState, switchChoices, type SessionState } from "./switch-context.js";
 import { switchedTurn } from "./task-turn.js";
-import { lastStart } from "./turn-events.js";
+import { lastOwnStart, separateRunIds } from "./turn-events.js";
 
 /** Each provider's ID on models.dev. OpenCode's models come from many. */
 const vendors: Partial<Record<AgentProvider, string>> = {
@@ -62,8 +62,9 @@ export function createSwitchOptions(
     defaultModel,
   }: SwitchOptionsRequest): Promise<SwitchOptions | null> => {
     const task = tasks.get(taskId);
-    const history = runs.list({ taskId });
-    const start = lastStart(db, taskId);
+    const separate = separateRunIds(db, taskId);
+    const history = runs.list({ taskId }).filter((run) => !separate.has(run.id));
+    const start = lastOwnStart(db, taskId);
     const from = history.find((run) => run.id === start?.["run_id"]);
     if (!from || task.conversation) return null;
     const session = resumableSession(history, from, deviceId, provider, model);

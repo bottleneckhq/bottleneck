@@ -1,3 +1,4 @@
+import type { AgentProvider } from "#schema";
 import type {
   FileDocument,
   FileEntry,
@@ -153,6 +154,31 @@ export interface MergeDirectory {
   localEdits: LocalEdits | null;
 }
 
+/**
+ * How the one turn that resolves a merge runs, when not as usual. It applies to that turn alone:
+ * the task keeps its own model, effort, and session.
+ */
+export interface ResolveTurn {
+  /** Starts a separate session with a short summary of the task, instead of resuming its own. */
+  newSession: boolean;
+  /** Null for the agent's own default. */
+  model: string | null;
+  effort: string | null;
+}
+
+/** The task's agent, offered when a merge can spend a turn resolving. */
+export interface MergeAgent {
+  provider: AgentProvider;
+  model: string | null;
+  effort: string | null;
+  /** Whether the task has a session on this device to resume. */
+  canResume: boolean;
+  /** Preselected when that session is large and its prompt cache has probably expired. */
+  suggestNewSession: boolean;
+  /** The size of that session, or null when unknown. */
+  contextTokens: number | null;
+}
+
 /** The user's approval of a merge. */
 export interface MergeAnswer {
   /** The commit message. */
@@ -163,6 +189,8 @@ export interface MergeAnswer {
    * is approved again. Without a choice, such edits stop the merge.
    */
   edits?: "combine" | "agent";
+  /** For the turn that resolves conflicts or edits; without it, the task's usual turn. */
+  resolve?: ResolveTurn;
 }
 
 /** A merge waiting for the user's approval. */
@@ -183,6 +211,8 @@ export interface MergeRequest {
   conflicts: string[] | null;
   /** Every directory that would change, the project folder first. The fields above are the first one's. */
   directories: MergeDirectory[];
+  /** Null when the turn can't be changed, such as for an agent that can't start over. */
+  agent?: MergeAgent | null;
 }
 
 /** The journal as edited in a pane. */
