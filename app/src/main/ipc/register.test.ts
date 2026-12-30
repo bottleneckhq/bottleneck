@@ -85,6 +85,7 @@ beforeEach(() => {
     { get: (id) => ({ projectId: id === taskId ? "project" : "other" }) as Task },
     {
       folder: (id) => (id === taskId ? worktree : null),
+      removedFolders: () => [],
       worktreeDirectories: async () => [],
       defaultBranches: async () => [],
       createBranch,

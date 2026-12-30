@@ -34,10 +34,10 @@ disabled there.
   leaves it out and always uses the browser. An epic open in a workspace tab has them.
 - File links open in a split pane when Bottleneck can preview them, or always in their default
   app if you choose that in **Settings → General**. The menu lists your choice first.
-- Right-click a file link for **Open**, **Open in default app**, **Show in Finder** (**Show in
-  file manager** on other systems), and **Copy path**. For `.html` and `.htm` files, **Open in
-  split pane** shows the rendered page and **Open source in Files** shows its text. Files that
-  would run something are shown in their folder instead of opened.
+- Right-click a file link for **Open in split pane**, **Open in default app**, **Show in Finder**
+  (**Show in file manager** on other systems), and **Copy path**. For `.html` and `.htm` files,
+  **Open in split pane** shows the rendered page, and **Open source in Files** shows its text.
+  Files that would run something are shown in their folder instead of opened.
 - Only http, https, and local file pages open. Links that would open a new window open in the
   same pane. Popups that need their opener, as some sign-in flows do, don't work.
 - The address bar follows redirects even when focused. Typing takes precedence

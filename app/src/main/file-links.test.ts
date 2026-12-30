@@ -83,3 +83,14 @@ test("returns null for missing files, and for relative links without a project f
     await expect(resolveFileLink(href, project)).resolves.toBeNull();
   await expect(resolveFileLink("README.md", null)).resolves.toBeNull();
 });
+
+test("looks up a path in a removed folder where its files are now", async () => {
+  const gone = join(temp, "gone");
+  const moved = [{ from: gone, to: project }];
+  const find = (href: string) => resolveFileLink(href, null, process.platform, moved);
+  await expect(find(`${join(gone, "main.go")}:38`)).resolves.toEqual(
+    open(join(project, "main.go")),
+  );
+  await expect(find(join(gone, "missing.go"))).resolves.toBeNull();
+  await expect(find(`${gone}-other/main.go`)).resolves.toBeNull();
+});

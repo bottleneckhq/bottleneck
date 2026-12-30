@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { resolveFileLink } from "../file-links.js";
 import {
   existsSync,
   mkdirSync,
@@ -10,7 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 import type { DiffComparison } from "#api";
 import { BOARD_COLUMN_IDS, uuidv7, type BoardLayout, type Epic, type Task } from "#schema";
@@ -1183,6 +1184,23 @@ test("merged work is marked done separately, and merging a done task keeps it do
   expect(await f.settled(late.id)).toMatchObject({ phase: "merged", error: null });
   expect(f.tasks.get(late.id).status).toBe("done");
   expect(log(f.repo)).toEqual(["Late", "Verified", "Initial"]);
+});
+
+test("links into a removed worktree lead to the folder it was made from", async () => {
+  const f = setup({ subfolder: "packages/app" });
+  const task = f.queue(f.projectId);
+  const { cwd } = (await f.session(1)).request;
+  writeFileSync(join(cwd, "new.txt"), "new\n");
+  await f.finish(task);
+  expect(f.workspaces.removedFolders(task.id)).toEqual([]);
+
+  f.workspaces.merge(task.id);
+  await f.landed(task.id);
+  const moved = f.workspaces.removedFolders(task.id);
+  expect(moved).toEqual([{ from: resolve(cwd, "../.."), to: f.repo }]);
+  await expect(
+    resolveFileLink(`${join(cwd, "new.txt")}:1`, null, process.platform, moved),
+  ).resolves.toMatchObject({ path: realpathSync(join(f.repo, "packages/app/new.txt")) });
 });
 
 test("the per-task choice overrides the project until the first run", async () => {

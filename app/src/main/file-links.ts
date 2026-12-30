@@ -1,10 +1,16 @@
 import { realpath, stat } from "node:fs/promises";
-import { extname, isAbsolute, resolve } from "node:path";
+import { extname, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export interface FileLinkTarget {
   path: string;
   action: "open" | "reveal";
+}
+
+/** A folder that no longer exists, and the one that has its files now. */
+export interface MovedFolder {
+  from: string;
+  to: string;
 }
 
 // Opening these would run code or launch an app, so they are shown in the file manager instead.
@@ -58,14 +64,17 @@ const windowsLaunchableExtensions = new Set([
  * `file:///abs/main.go`, to an existing path, or null. Relative links resolve against the project
  * folder the agent runs in, so they need one. A trailing `:line[:column]` or `#fragment` is
  * ignored when the path with it doesn't exist. Symlinks are resolved first, so a link can't
- * disguise something launchable.
+ * disguise something launchable. A path inside a `moved` folder that no longer exists is looked
+ * up where that folder's files are now.
  */
 export async function resolveFileLink(
   href: string,
   base: string | null,
   platform: NodeJS.Platform = process.platform,
+  moved: readonly MovedFolder[] = [],
 ): Promise<FileLinkTarget | null> {
-  for (const candidate of candidates(href)) {
+  const linked = candidates(href);
+  for (const candidate of [...linked, ...linked.flatMap((path) => relocated(path, moved))]) {
     if (base === null && !isAbsolute(candidate)) continue;
     const target = await realpath(base === null ? candidate : resolve(base, candidate)).catch(
       () => null,
@@ -91,6 +100,15 @@ function candidates(href: string): string[] {
   const withoutFragment = path.replace(/#.*$/, "");
   const withoutLine = withoutFragment.replace(/:\d+(?::\d+)?$/, "");
   return [...new Set([path, withoutFragment, withoutLine])].filter((variant) => variant !== "");
+}
+
+function relocated(path: string, moved: readonly MovedFolder[]): string[] {
+  if (!isAbsolute(path)) return [];
+  return moved.flatMap(({ from, to }) => {
+    const inside = relative(from, path);
+    const outside = inside === ".." || inside.startsWith(`..${sep}`) || isAbsolute(inside);
+    return outside ? [] : [resolve(to, inside)];
+  });
 }
 
 function decode(href: string): string {

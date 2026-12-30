@@ -64,11 +64,8 @@ export function linkActions(
   };
   const preferDefaultApp = preferences.file === "defaultApp";
   const inApp: LinkAction[] = [
-    // Other files can open in Files or, without a preview, in their default app.
-    {
-      label: html ? "Open in split pane" : preferDefaultApp ? "Open in Files" : "Open",
-      run: () => openFile(href),
-    },
+    // Opens beside the link. Main sends files without a preview to their default app.
+    { label: "Open in split pane", run: () => openFile(href) },
     ...(html ? [{ label: "Open source in Files", run: () => openFile(href, "source") }] : []),
   ];
   return [

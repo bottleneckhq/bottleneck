@@ -257,6 +257,10 @@ to ask itself. The CLI has its own copy of the merge and removal rules (`interna
 Tasks finished this way before 2026-12-22 keep their worktrees, and can still be
 merged from task detail.
 
+A file link in a task's activity that points into one of its removed worktrees opens
+the same file in the folder the worktree was made from. That copy shows what the
+folder has checked out now, so line numbers can differ.
+
 **Archiving** a task removes it from the board and keeps its worktree folders,
 task branches, and any uncommitted or unmerged work. This also applies to the
 existing `tasks.delete` operation.

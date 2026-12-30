@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { rmdir } from "node:fs/promises";
-import { basename, dirname, join, normalize, relative, sep } from "node:path";
+import { basename, dirname, join, normalize, relative, resolve, sep } from "node:path";
 
 import type { TaskBranchConflicts, TaskBranches, TaskChanges, WorkspaceState } from "#api";
 import {
@@ -33,6 +33,7 @@ import type {
 } from "../../shared/ipc.js";
 import { inside } from "../agents/boundary.js";
 import { transaction, type Database } from "../db/connection.js";
+import type { MovedFolder } from "../file-links.js";
 import { ApiError } from "../ipc/router.js";
 import { projectDirectories, projectDirectoryPath } from "../project-directories.js";
 import { createEpicsRepository } from "../repositories/epics.js";
@@ -364,9 +365,11 @@ export function createWorkspaces({
       .get(artifact.taskId, ...kinds, artifact.id);
     return row ? (JSON.parse(String(row["data"])) as Record<string, unknown>) : {};
   }
-  const worktreeRows = `SELECT a.*, l.worktree_path, l.source_path FROM artifacts a
+  /** Includes discarded worktrees, whose paths old links still name. */
+  const worktreeRecords = `SELECT a.*, l.worktree_path, l.source_path FROM artifacts a
     JOIN artifact_device_local l ON l.artifact_id = a.id AND l.device_id = ?
-    WHERE a.kind = 'worktree' AND a.deleted_at IS NULL`;
+    WHERE a.kind = 'worktree'`;
+  const worktreeRows = `${worktreeRecords} AND a.deleted_at IS NULL`;
   /**
    * The task's newest worktree on this device for one original folder, including one already
    * merged. Leave `source` out for the project folder's, where the agent starts.
@@ -2502,6 +2505,21 @@ export function createWorkspaces({
     directories: (taskId: string): string[] =>
       worktrees(taskId).flatMap(({ artifact: { directory } }) => directory ?? []),
     /** Where the task's agent starts, or null for the project folder. */
+    /** The task's worktrees that are gone, and the folders that have their files now. */
+    removedFolders(taskId: string): MovedFolder[] {
+      return db
+        .prepare(`${worktreeRecords} AND a.task_id = ? ORDER BY a.id DESC`)
+        .all(deviceId, taskId)
+        .map(workspaceFrom)
+        .filter(({ path }) => !existsSync(path))
+        .flatMap((workspace) => {
+          const source = workspace.source ?? localFolder(workspace.projectId);
+          if (!source) return [];
+          // A project folder below its repository's root is as far below the worktree's.
+          const root = resolve(source, relative(folderIn(workspace), workspace.path));
+          return [{ from: workspace.path, to: root }];
+        });
+    },
     folder(taskId: string): string | null {
       const workspace = latest(taskId);
       // One that landed is still the agent's folder while other directories wait to land.

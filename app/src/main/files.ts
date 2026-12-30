@@ -9,7 +9,7 @@ import {
   type FileEntry,
   type FileSelection,
 } from "../shared/files.js";
-import { resolveFileLink } from "./file-links.js";
+import { resolveFileLink, type MovedFolder } from "./file-links.js";
 
 export function isMarkdown(path: string): boolean {
   return [".md", ".markdown"].includes(extname(path).toLowerCase());
@@ -109,13 +109,17 @@ export async function canPreviewFile(path: string): Promise<boolean> {
   }
 }
 
-async function locate(base: string | null, selection: FileSelection) {
+async function locate(
+  base: string | null,
+  selection: FileSelection,
+  moved: readonly MovedFolder[],
+) {
   const root = base && (await realpath(base).catch(() => null));
   if (selection.kind === "entry") {
     if (!root) throw new Error("This workspace has no local folder.");
     return { path: await workspacePath(root, selection.path), editable: true };
   }
-  const target = await resolveFileLink(selection.href, base);
+  const target = await resolveFileLink(selection.href, base, process.platform, moved);
   if (!target) throw new Error("The file doesn't exist.");
   if (target.action === "reveal") throw new Error("This link points to a launchable file.");
   return { path: target.path, editable: root !== null && inWorkspace(root, target.path) };
@@ -124,8 +128,9 @@ async function locate(base: string | null, selection: FileSelection) {
 export async function readDocument(
   base: string | null,
   selection: FileSelection,
+  moved: readonly MovedFolder[] = [],
 ): Promise<FileDocument> {
-  const { path, editable } = await locate(base, selection);
+  const { path, editable } = await locate(base, selection, moved);
   const { text } = await readText(path);
   return { path, name: basename(path), text, markdown: isMarkdown(path), editable };
 }
@@ -138,11 +143,12 @@ export function saveDocument(
   expectedPath: string,
   previous: string,
   text: string,
+  moved: readonly MovedFolder[] = [],
 ): Promise<void> {
   const result = saves.then(async () => {
     if (Buffer.byteLength(text) > maxFileBytes || text.includes("\0"))
       throw new Error("Save UTF-8 text up to 1 MiB.");
-    const { path, editable } = await locate(getBase(), selection);
+    const { path, editable } = await locate(getBase(), selection, moved);
     if (!editable || path !== expectedPath)
       throw new Error("The file location changed or is read-only. Reopen it before saving.");
     const current = await readText(path);
@@ -157,7 +163,7 @@ export function saveDocument(
       } finally {
         await handle.close();
       }
-      const target = await locate(getBase(), selection);
+      const target = await locate(getBase(), selection, moved);
       const latest = await readText(path);
       if (
         !target.editable ||

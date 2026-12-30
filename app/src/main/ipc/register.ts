@@ -95,7 +95,12 @@ export function registerIpc(
   tasks: Pick<TasksService, "get">,
   workspaces: Pick<
     Workspaces,
-    "folder" | "worktreeDirectories" | "defaultBranches" | "createBranch" | "setEpicBranch"
+    | "folder"
+    | "removedFolders"
+    | "worktreeDirectories"
+    | "defaultBranches"
+    | "createBranch"
+    | "setEpicBranch"
   >,
   merges: Pick<MergeConfirmation, "answer" | "cancel">,
   resumeEstimate: (taskId: string, provider: ResumeProvider) => Promise<ResumeEstimate | null>,
@@ -195,6 +200,9 @@ export function registerIpc(
     const { projectId } = tasks.get(scope.taskId);
     return workspaces.folder(scope.taskId) ?? projects.localPaths(projectId)?.repoPath ?? null;
   }
+  /** Where a task's links into its removed worktrees lead now. */
+  const movedFolders = (scope: FilesScope) =>
+    "taskId" in scope ? workspaces.removedFolders(scope.taskId) : [];
   ipcMain.handle(FILES_LIST_CHANNEL, (event, input: unknown) => {
     if (!trusted(event)) throw new Error("Files is only available in Bottleneck's window");
     const { scope, directory } = listFilesSchema.parse(input);
@@ -203,12 +211,13 @@ export function registerIpc(
   ipcMain.handle(FILES_READ_CHANNEL, (event, input: unknown) => {
     if (!trusted(event)) throw new Error("Files is only available in Bottleneck's window");
     const { scope, selection } = readFilesSchema.parse(input);
-    return readDocument(filesBase(scope), selection);
+    return readDocument(filesBase(scope), selection, movedFolders(scope));
   });
   ipcMain.handle(FILES_SAVE_CHANNEL, (event, input: unknown) => {
     if (!trusted(event)) throw new Error("Files is only available in Bottleneck's window");
     const { scope, selection, path, previous, text } = saveFilesSchema.parse(input);
-    return saveDocument(() => filesBase(scope), selection, path, previous, text);
+    const moved = movedFolders(scope);
+    return saveDocument(() => filesBase(scope), selection, path, previous, text, moved);
   });
   // Agents link files by path. Anything that would run code or launch an app is shown in
   // the file manager instead of opened.
@@ -221,7 +230,12 @@ export function registerIpc(
         throw new Error("Task ID and link must be strings");
       if (where !== undefined && where !== "defaultApp" && where !== "folder")
         throw new Error("Files can only open in their default app or folder");
-      const target = await resolveFileLink(href, filesBase({ taskId }));
+      const target = await resolveFileLink(
+        href,
+        filesBase({ taskId }),
+        process.platform,
+        movedFolders({ taskId }),
+      );
       if (
         !where &&
         target?.action === "open" &&

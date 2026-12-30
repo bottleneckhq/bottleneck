@@ -93,7 +93,7 @@ test("a file link offers its source only when a click would render it", () => {
   const openFile = vi.fn();
   const openInPane = vi.fn();
   expect(linkActions("src/main.ts:3", { openFile, openInPane }).map(({ label }) => label)).toEqual([
-    "Open",
+    "Open in split pane",
     "Open in default app",
     "Show in Finder",
     "Copy path",
@@ -128,7 +128,7 @@ test("the preferred way to open a link comes first", () => {
   ]);
   expect(labels("src/main.ts:3", { openFile })).toEqual([
     "Open in default app",
-    "Open in Files",
+    "Open in split pane",
     "Show in Finder",
     "Copy path",
   ]);
