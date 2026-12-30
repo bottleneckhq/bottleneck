@@ -5,12 +5,8 @@ import styles from "../App.module.css";
 import { MenuLink } from "./LinkMenu";
 import { linkKind, type OpenFileLink } from "./links";
 import { markdownToHtml, taskCheckbox } from "./task-list";
-import {
-  linkReferences,
-  ReferenceLink,
-  ReferenceNavigation,
-  type OpenReference,
-} from "./TaskReferences";
+import { linkReferences, ReferenceLink } from "./TaskReferences";
+import { ReferenceNavigation, type OpenReference } from "./open-reference";
 
 // Parsed bodies keyed by source text, so polling re-renders don't re-parse the feed.
 const cacheLimit = 500;

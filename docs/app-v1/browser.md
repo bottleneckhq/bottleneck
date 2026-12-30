@@ -30,8 +30,8 @@ disabled there.
   open in a split pane, or in your default browser if you choose that in **Settings → General**.
   Cmd/Ctrl+click always uses your browser. Right-click one, or press Shift+F10 on it, for **Open
   in split pane**, **Open in your browser**, and **Copy link**. The split opens beside the pane with
-  the link, or focuses a pane already on that page. Epic pages have no panes, so they leave
-  it out and always use the browser.
+  the link, or focuses a pane already on that page. The board's epic page has no panes, so it
+  leaves it out and always uses the browser. An epic open in a workspace tab has them.
 - File links open in a split pane when Bottleneck can preview them, or always in their default
   app if you choose that in **Settings → General**. The menu lists your choice first.
 - Right-click a file link for **Open**, **Open in default app**, **Show in Finder** (**Show in

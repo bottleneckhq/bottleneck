@@ -8,7 +8,7 @@ import { JournalPane } from "./board/JournalPane";
 import { SearchDialog } from "./board/SearchDialog";
 import { ProjectDetail } from "./board/ProjectDetail";
 import { StatusCounter } from "./board/StatusCounter";
-import type { ReferenceNavigation } from "./board/TaskReferences";
+import type { ReferenceNavigation } from "./board/open-reference";
 import type { AgentCatalog } from "./board/agent-catalog";
 import type * as CatalogModule from "./board/agent-catalog";
 import { standardLayout } from "../../shared/board-layout";

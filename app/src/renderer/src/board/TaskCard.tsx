@@ -3,6 +3,7 @@ import { type ButtonHTMLAttributes, useEffect, useState } from "react";
 
 import { claudeAliasName, isClaudeAlias } from "../../../shared/claude-models";
 import styles from "../App.module.css";
+import { useOpenInTab } from "./open-reference";
 import type { TaskActivityPreview } from "./activity-preview";
 import { catalogModelLabel, selectedModel } from "./agent-catalog";
 import { BranchIcon, FireIcon, hasProviderMark, ProviderMark, TerminalIcon } from "./icons";
@@ -60,6 +61,7 @@ export function TaskCard({
 } & ButtonHTMLAttributes<HTMLButtonElement>) {
   const taskIdMenuProps = useTaskIdMenuProps();
   const openEpicMenu = useNestedIdMenu();
+  const openInTab = useOpenInTab();
   // A queued task with no model runs on the CLI's default; show it from the
   // catalog, as the task detail does. Drafts still resolve project and app
   // defaults when queued, so they show only an explicit choice.
@@ -149,11 +151,13 @@ export function TaskCard({
                 if (task.epicId) openEpicMenu(event, { kind: "epic", id: task.epicId });
               }}
               onClick={(event) => {
-                // Clicks with a modifier select cards.
-                if (!onOpenEpic || !task.epicId || event.shiftKey || event.metaKey || event.ctrlKey)
-                  return;
+                // Shift+click selects cards, even on the tag.
+                if (!onOpenEpic || !task.epicId || event.shiftKey) return;
+                if (!openInTab(event, { kind: "epic", id: task.epicId })) {
+                  if (event.metaKey || event.ctrlKey) return;
+                  onOpenEpic(task.epicId);
+                }
                 event.stopPropagation();
-                onOpenEpic(task.epicId);
               }}
             >
               <span className={styles.tagText}>{epicTitle}</span>

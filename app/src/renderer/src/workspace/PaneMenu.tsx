@@ -15,6 +15,7 @@ import styles from "./Workspace.module.css";
 export function PaneMenu({
   content,
   taskTitle,
+  epicTitle,
   assignedTask = false,
   onlyPane = false,
   pages,
@@ -25,6 +26,7 @@ export function PaneMenu({
 }: {
   content: PaneContent | null;
   taskTitle?: string | undefined;
+  epicTitle?: string | undefined;
   assignedTask?: boolean;
   /** Closing the workspace's only pane closes the workspace. */
   onlyPane?: boolean;
@@ -46,7 +48,9 @@ export function PaneMenu({
   const name =
     content?.kind === "task"
       ? taskTitle || "Task Detail"
-      : (selected?.title ?? modId ?? "Empty pane");
+      : content?.kind === "epic"
+        ? epicTitle || "Epic"
+        : (selected?.title ?? modId ?? "Empty pane");
 
   function hide() {
     if (menu.current?.matches(":popover-open")) menu.current.hidePopover();

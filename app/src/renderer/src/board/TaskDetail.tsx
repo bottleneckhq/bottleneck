@@ -21,6 +21,7 @@ import {
 } from "react";
 
 import styles from "../App.module.css";
+import { useOpenInTab } from "./open-reference";
 import { switchTargets } from "../../../shared/agent-switch";
 import { claudeModelVersion, recachesOnEffortChange } from "../../../shared/claude-models";
 import { resolveColumn } from "../../../shared/board-layout";
@@ -158,6 +159,7 @@ export function TaskDetail({
   const [error, setError] = useState<string | null>(null);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [editing, setEditing] = useState(false);
+  const openInTab = useOpenInTab();
   // The epic picked in the edit dialog, or null for none. Undefined keeps the task's own epic.
   const [epicChoice, setEpicChoice] = useState<ComposerEpic | null>();
   const epicButton = useRef<HTMLButtonElement>(null);
@@ -1296,7 +1298,10 @@ export function TaskDetail({
               <button
                 type="button"
                 {...epicMenuProps(shownEpic.id)}
-                onClick={() => onOpenEpic(shownEpic.id)}
+                onClick={(event) => {
+                  if (!openInTab(event, { kind: "epic", id: shownEpic.id }))
+                    onOpenEpic(shownEpic.id);
+                }}
                 title={`Open epic: ${shownEpic.title}`}
               >
                 <span>{shownEpic.title}</span>
@@ -1394,7 +1399,12 @@ export function TaskDetail({
                   View project
                 </button>
                 {epic && (
-                  <button role="menuitem" onClick={() => onOpenEpic(epic.id)}>
+                  <button
+                    role="menuitem"
+                    onClick={(event) => {
+                      if (!openInTab(event, { kind: "epic", id: epic.id })) onOpenEpic(epic.id);
+                    }}
+                  >
                     View epic
                   </button>
                 )}

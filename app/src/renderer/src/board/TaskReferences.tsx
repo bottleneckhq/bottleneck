@@ -1,4 +1,4 @@
-import { createContext, useContext, type ReactNode } from "react";
+import { useContext, type ReactNode } from "react";
 
 import {
   findReferences,
@@ -9,9 +9,7 @@ import {
 import styles from "../App.module.css";
 import { useTaskIdMenuProps } from "./TaskIdMenu";
 import { customLabelAttribute, referenceAttribute } from "./copy-references";
-
-export type OpenReference = (reference: Reference) => void;
-export const ReferenceNavigation = createContext<OpenReference | undefined>(undefined);
+import { ReferenceNavigation, useOpenInTab, type OpenReference } from "./open-reference";
 
 const kindNames: Record<ReferenceKind, string> = { task: "Task", epic: "Epic" };
 
@@ -53,6 +51,7 @@ export function ReferenceLink({
   children?: ReactNode;
 }) {
   const menuProps = useTaskIdMenuProps(reference.kind);
+  const openInTab = useOpenInTab();
   const source = formatReference(reference);
   const attributes = {
     [referenceAttribute]: source,
@@ -65,7 +64,9 @@ export function ReferenceLink({
       {...menuProps(reference.id)}
       className={styles.taskReferenceLink}
       title={`Open ${reference.kind} ${source}`}
-      onClick={() => open(reference)}
+      onClick={(event) => {
+        if (!openInTab(event, reference)) open(reference);
+      }}
     >
       {children ?? referenceLabel(reference)}
     </button>

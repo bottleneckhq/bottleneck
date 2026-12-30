@@ -21,6 +21,7 @@ export function browserContent(url?: string): { kind: "browser"; url?: string } 
 
 const contentSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("task"), id: uuidV7Schema }),
+  z.object({ kind: z.literal("epic"), id: uuidV7Schema }),
   z.object({ kind: z.literal("task-list") }),
   z.object({
     kind: z.literal("files"),

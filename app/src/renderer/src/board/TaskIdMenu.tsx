@@ -7,35 +7,57 @@ import {
   type MouseEvent,
   type ReactNode,
 } from "react";
+import { flushSync } from "react-dom";
 
 import { formatReference, type Reference } from "../../../shared/task-references";
 import styles from "../App.module.css";
-import { CopyIcon } from "./icons";
+import { CopyIcon, OpenIcon, OpenInNewIcon, SplitIcon } from "./icons";
 import { handleMenuKeys } from "./menu-focus";
+import { OpenReferenceInPane, ReferenceTab, type OpenReference } from "./open-reference";
 import { errorMessage } from "./task-display";
 
 type Point = { x: number; y: number };
 type TriggerHandlers = Pick<ButtonHTMLAttributes<HTMLButtonElement>, "onContextMenu" | "onKeyDown">;
 
-const TaskIdMenuContext = createContext<
-  ((source: HTMLButtonElement, target: Reference, point?: Point) => void) | null
->(null);
+type Trigger = {
+  button: HTMLButtonElement;
+  /** What a click opens the task or epic from: the button, or a part of it. */
+  link: HTMLElement;
+  target: Reference;
+  openInPane: OpenReference | undefined;
+  openInTab: OpenReference | undefined;
+};
+
+const TaskIdMenuContext = createContext<((trigger: Trigger, point?: Point) => void) | null>(null);
+
+function useOpeners() {
+  return { openInPane: useContext(OpenReferenceInPane), openInTab: useContext(ReferenceTab) };
+}
 
 /** Opens the menu from a part of a button that stands for something else, such as a card's epic. */
 export function useNestedIdMenu() {
   const open = useContext(TaskIdMenuContext);
+  const openers = useOpeners();
   return (event: MouseEvent<HTMLElement>, target: Reference) => {
+    const link = event.currentTarget;
     const button = event.currentTarget.closest("button");
     if (!open || !button) return;
     // The button's own menu stays closed for events already handled here.
     event.preventDefault();
-    open(button, target, { x: event.clientX, y: event.clientY });
+    open({ button, link, target, ...openers }, { x: event.clientX, y: event.clientY });
   };
 }
 
-/** Adds the context menu that copies a link or ID to a button that stands for a task or an epic. */
+/** Adds the context menu that opens or copies to a button that stands for a task or an epic. */
 export function useTaskIdMenuProps(kind: Reference["kind"] = "task") {
   const open = useContext(TaskIdMenuContext);
+  const openers = useOpeners();
+  const trigger = (button: HTMLButtonElement, id: string): Trigger => ({
+    button,
+    link: button,
+    target: { kind, id },
+    ...openers,
+  });
   return (
     id: string,
     handlers?: TriggerHandlers,
@@ -46,14 +68,14 @@ export function useTaskIdMenuProps(kind: Reference["kind"] = "task") {
       if (!open || event.defaultPrevented) return;
       event.preventDefault();
       const point = event.button === 0 ? undefined : { x: event.clientX, y: event.clientY };
-      open(event.currentTarget, { kind, id }, point);
+      open(trigger(event.currentTarget, id), point);
     },
     onKeyDown(event) {
       handlers?.onKeyDown?.(event);
       if (!open || event.defaultPrevented || event.nativeEvent.isComposing) return;
       if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
       event.preventDefault();
-      open(event.currentTarget, { kind, id });
+      open(trigger(event.currentTarget, id));
     },
   });
 }
@@ -66,16 +88,17 @@ export function TaskIdMenu({
   onError: (message: string) => void;
 }) {
   const menu = useRef<HTMLDivElement>(null);
-  const trigger = useRef<{ button: HTMLButtonElement; target: Reference } | null>(null);
-  const [kind, setKind] = useState<Reference["kind"]>("task");
+  const [trigger, setTrigger] = useState<Trigger | null>(null);
+  const kind = trigger?.target.kind ?? "task";
 
-  function open(source: HTMLButtonElement, target: Reference, point?: Point) {
+  function open(next: Trigger, point?: Point) {
     const panel = menu.current;
     if (!panel) return;
+    const source = next.button;
     panel.hidePopover();
     source.focus({ preventScroll: true });
-    trigger.current = { button: source, target };
-    setKind(target.kind);
+    // Rendered now, so the menu is measured and focused with its own items.
+    flushSync(() => setTrigger(next));
     // The source associates the context menu with its parent status popover.
     panel.showPopover({ source });
 
@@ -90,11 +113,19 @@ export function TaskIdMenu({
   function close() {
     menu.current?.hidePopover();
     // A hint nested in the status dropdown needs its focus restored explicitly.
-    trigger.current?.button.focus({ preventScroll: true });
+    trigger?.button.focus({ preventScroll: true });
+  }
+
+  function openElsewhere(openIn: OpenReference) {
+    if (!trigger) return;
+    close();
+    // A status dropdown would otherwise stay open over where this opens.
+    trigger.button.closest<HTMLElement>('[popover="auto"]')?.hidePopover();
+    openIn(trigger.target);
   }
 
   async function copy(format: (target: Reference) => string) {
-    const target = trigger.current?.target;
+    const target = trigger?.target;
     if (!target) return;
     close();
     try {
@@ -118,6 +149,28 @@ export function TaskIdMenu({
           if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.hidePopover();
         }}
       >
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            close();
+            // The link's own click, so it does what it does where it is.
+            trigger?.link.click();
+          }}
+        >
+          <OpenIcon /> Open
+        </button>
+        {trigger?.openInPane && (
+          <button type="button" role="menuitem" onClick={() => openElsewhere(trigger.openInPane!)}>
+            <SplitIcon /> Open in split pane
+          </button>
+        )}
+        {trigger?.openInTab && (
+          <button type="button" role="menuitem" onClick={() => openElsewhere(trigger.openInTab!)}>
+            <OpenInNewIcon /> Open in new tab
+          </button>
+        )}
+        <hr />
         <button type="button" role="menuitem" onClick={() => void copy(formatReference)}>
           <CopyIcon /> Copy {kind} link
         </button>

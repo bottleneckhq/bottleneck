@@ -198,6 +198,23 @@ export function OpenInNewIcon() {
   );
 }
 
+export function OpenIcon() {
+  return (
+    <Icon>
+      <path d="M5 12h14m-6-6 6 6-6 6" />
+    </Icon>
+  );
+}
+
+export function SplitIcon() {
+  return (
+    <Icon>
+      <rect x="4" y="4" width="16" height="16" rx="1" />
+      <path d="M12 4v16" />
+    </Icon>
+  );
+}
+
 export function CopyIcon() {
   return (
     <Icon>

@@ -2,6 +2,7 @@ import type { Epic } from "#schema";
 import { useEffect, useMemo, useState } from "react";
 
 import styles from "../App.module.css";
+import { useOpenInTab } from "./open-reference";
 import { CopyReferenceButton } from "./CopyReferenceButton";
 import { emptyEpicFields, EpicFields } from "./EpicFields";
 import { EpicTaskPicker } from "./EpicTaskPicker";
@@ -44,6 +45,7 @@ export function EpicDetail({
   const suggestedBranch = epicBranchName(pattern, epic.title);
   const [draft, setDraft] = useState(emptyEpicFields);
   const [error, setError] = useState("");
+  const openInTab = useOpenInTab();
   const members = useMemo(
     () => board.tasks.filter((task) => task.epicId === epic.id).sort(compareBoardTasks),
     [board.tasks, epic.id],
@@ -203,7 +205,9 @@ export function EpicDetail({
                       activityPreview={board.activityPreviews.get(task.id)}
                       workspace={board.cardWorkspaces.get(task.id)}
                       showTerminalIndicator={terminalTaskIds?.has(task.id) ?? false}
-                      onClick={() => onSelectTask(task.id)}
+                      onClick={(event) => {
+                        if (!openInTab(event, { kind: "task", id: task.id })) onSelectTask(task.id);
+                      }}
                     />
                     <button
                       type="button"

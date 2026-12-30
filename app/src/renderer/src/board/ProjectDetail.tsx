@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { ProjectPaths } from "../../../shared/ipc";
 
 import styles from "../App.module.css";
+import { useOpenInTab } from "./open-reference";
 import type { TaskActivityPreview } from "./activity-preview";
 import { CloseIcon, GearIcon } from "./icons";
 import { ProjectEpics } from "./ProjectEpics";
@@ -58,6 +59,7 @@ export function ProjectDetail({
   const recent = useMemo(() => [...tasks].sort(compareBoardTasks), [tasks]);
   const lastActivity = recent[0]?.updatedAt;
   const [paths, setPaths] = useState<ProjectPaths | null>(null);
+  const openInTab = useOpenInTab();
   // Edits bump updatedAt, so this also picks up changed paths.
   useEffect(() => {
     let current = true;
@@ -189,7 +191,9 @@ export function ProjectDetail({
                 activityPreview={activityPreviews.get(task.id)}
                 workspace={cardWorkspaces.get(task.id)}
                 showTerminalIndicator={terminalTaskIds?.has(task.id) ?? false}
-                onClick={() => onSelectTask(task.id)}
+                onClick={(event) => {
+                  if (!openInTab(event, { kind: "task", id: task.id })) onSelectTask(task.id);
+                }}
               />
             ))}
             {recent.length === 0 && <p className={styles.emptyColumn}>No tasks yet</p>}

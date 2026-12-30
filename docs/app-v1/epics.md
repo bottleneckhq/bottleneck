@@ -3,6 +3,9 @@
 An epic is a collection of tasks with a title and notes about the plan and goal.
 It shows how many of its tasks are done. Task cards show their epic's title as an
 accent-colored tag, ahead of the task's own tags. Clicking the tag opens the epic's page.
+Cmd/Ctrl+click any link to a task or epic to open it in a new workspace tab instead. On the
+board, Cmd/Ctrl+clicking a card still selects it. Right-clicking one offers **Open** and
+**Open in new tab**, and inside a workspace pane, **Open in split pane**.
 
 In **New task**, use the epic button beside the project, or type `/epic` in the prompt,
 to search the project's epics by title. Text that matches no title exactly offers to
@@ -35,7 +38,7 @@ its tasks from the terminal. `bottleneck epics` alone lists them. Bot and other 
 an epic with `--epic` on `bottleneck add` or `bottleneck edit`. The CLI can't move existing work to
 an epic's branch, so it refuses a running task, or one with an open worktree, if the epic has one.
 You can also right-click an epic in a project's list, its tag on a task card, its name in a task's
-header, or a link to it, and copy the link or the ID alone.
+header, or a link to it, to open it or copy the link or the ID alone.
 
 ## Splitting a plan into tasks
 

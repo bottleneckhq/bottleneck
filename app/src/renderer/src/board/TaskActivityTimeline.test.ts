@@ -5,7 +5,7 @@ import { expect, it, vi } from "vitest";
 
 import { fullTime } from "./activity-events";
 import { TaskActivityTimeline } from "./TaskActivityTimeline";
-import { ReferenceNavigation } from "./TaskReferences";
+import { ReferenceNavigation } from "./open-reference";
 
 // Rendering Markdown needs a DOM.
 vi.mock("./Markdown", () => ({ Markdown: ({ text }: { text: string }) => text }));

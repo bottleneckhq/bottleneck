@@ -20,10 +20,10 @@ import { JournalDialog } from "./board/JournalDialog";
 import { JournalPane } from "./board/JournalPane";
 import { LinkMenu, OpenLinkInPane } from "./board/LinkMenu";
 import type { TaskFilePreview } from "./board/links";
+import { ReferenceNavigation, ReferenceTab } from "./board/open-reference";
 import { MergeDialog } from "./board/MergeDialog";
 import { ProjectDetail } from "./board/ProjectDetail";
 import { TaskIdMenu } from "./board/TaskIdMenu";
-import { ReferenceNavigation } from "./board/TaskReferences";
 import { BrowserPane } from "./browser/BrowserPane";
 import { fileSelectionKey, FilesPane } from "./files/FilesPane";
 import { useMods } from "./mods/use-mods";
@@ -421,24 +421,28 @@ export function App() {
     showView(id);
     setModal(null);
   }
-  /** Opens a task's details in a new workspace tab named after it. */
-  async function openTaskTab(taskId: string): Promise<boolean> {
-    const task = board.tasks.find((item) => item.id === taskId);
-    if (!workspaceTabs.tabs || !task || (dirty && !window.confirm("Discard unsaved changes?")))
+  /** Opens a task or epic in a new workspace tab named after it. */
+  async function openReferenceTab({ kind, id }: Reference): Promise<boolean> {
+    const item = (kind === "task" ? board.tasks : board.epics).find((item) => item.id === id);
+    if (!item) {
+      board.setError(`This ${kind} is unavailable on this device.`);
       return false;
+    }
+    if (!workspaceTabs.tabs || (dirty && !window.confirm("Discard unsaved changes?"))) return false;
     try {
-      const id = await workspaceTabs.addWithLayout(task.title, {
+      const tabId = await workspaceTabs.addWithLayout(item.title, {
         paneId: window.crypto.randomUUID(),
-        content: { kind: "task", id: taskId },
+        content: { kind, id },
       });
-      if (!id) return false;
-      showView(id);
+      if (!tabId) return false;
+      showView(tabId);
       return true;
     } catch (reason) {
       board.setError(errorMessage(reason));
       return false;
     }
   }
+  const openTaskTab = (id: string) => openReferenceTab({ kind: "task", id });
   const onOpenTaskInTab = workspaceTabs.tabs
     ? (taskId: string) => void openTaskTab(taskId)
     : undefined;
@@ -1046,15 +1050,19 @@ export function App() {
   );
   return (
     <ReferenceNavigation value={openReference}>
-      <ToastPublisher value={publish}>
-        <ToastDismiss value={dismiss}>
-          <TaskIdMenu onError={board.setError}>
-            <LinkMenu preferences={board.linkPreferences} onError={board.setError}>
-              {shell}
-            </LinkMenu>
-          </TaskIdMenu>
-        </ToastDismiss>
-      </ToastPublisher>
+      <ReferenceTab
+        value={workspaceTabs.tabs ? (reference) => void openReferenceTab(reference) : undefined}
+      >
+        <ToastPublisher value={publish}>
+          <ToastDismiss value={dismiss}>
+            <TaskIdMenu onError={board.setError}>
+              <LinkMenu preferences={board.linkPreferences} onError={board.setError}>
+                {shell}
+              </LinkMenu>
+            </TaskIdMenu>
+          </ToastDismiss>
+        </ToastPublisher>
+      </ReferenceTab>
     </ReferenceNavigation>
   );
 }

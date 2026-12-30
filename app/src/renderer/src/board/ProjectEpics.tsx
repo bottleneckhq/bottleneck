@@ -2,6 +2,7 @@ import { GENERAL_PROJECT_ID, type Epic, type Project, type Task } from "#schema"
 import { useState } from "react";
 
 import styles from "../App.module.css";
+import { useOpenInTab } from "./open-reference";
 import { emptyEpicFields, EpicFields } from "./EpicFields";
 import { epicProgress, errorMessage } from "./task-display";
 import { useTaskIdMenuProps } from "./TaskIdMenu";
@@ -26,6 +27,7 @@ export function ProjectEpics({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const epicIdMenuProps = useTaskIdMenuProps("epic");
+  const openInTab = useOpenInTab();
 
   if (project.id === GENERAL_PROJECT_ID) return null;
 
@@ -76,7 +78,9 @@ export function ProjectEpics({
                 type="button"
                 className={styles.epicLink}
                 {...epicIdMenuProps(epic.id)}
-                onClick={() => onOpen(epic.id)}
+                onClick={(event) => {
+                  if (!openInTab(event, { kind: "epic", id: epic.id })) onOpen(epic.id);
+                }}
               >
                 <span>{epic.title}</span>
                 <span className={styles.count}>

@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 
+import { useOpenInTab } from "../board/open-reference";
 import { TaskCard } from "../board/TaskCard";
 import { compareBoardTasks, epicTitlesById } from "../board/task-display";
 import type { BoardState } from "../board/use-board";
@@ -27,6 +28,7 @@ export function TaskListPane({
 }) {
   const recent = useMemo(() => [...tasks].sort(compareBoardTasks), [tasks]);
   const epicTitles = useMemo(() => epicTitlesById(epics), [epics]);
+  const openInTab = useOpenInTab();
   const projectNames = useMemo(
     () => new Map(projects.map(({ id, name }) => [id, name])),
     [projects],
@@ -50,7 +52,9 @@ export function TaskListPane({
                 activityPreview={activityPreviews.get(task.id)}
                 workspace={cardWorkspaces.get(task.id)}
                 showTerminalIndicator={terminalTaskIds?.has(task.id) ?? false}
-                onClick={() => onOpenTask(task.id)}
+                onClick={(event) => {
+                  if (!openInTab(event, { kind: "task", id: task.id })) onOpenTask(task.id);
+                }}
               />
             </li>
           ))}

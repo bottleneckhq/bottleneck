@@ -412,6 +412,12 @@
   white-space: nowrap;
 }
 
+.contextMenu hr {
+  margin: 4px 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
 .contextMenu svg {
   width: 14px;
   height: 14px;
