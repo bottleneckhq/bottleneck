@@ -1,5 +1,5 @@
 import type { DiffComment } from "#api";
-import { uuidv7 } from "#schema";
+import { uuidv7, type Event } from "#schema";
 
 import { transaction, type Database } from "../db/connection.js";
 import { ApiError } from "../ipc/router.js";
@@ -30,7 +30,7 @@ export function createTaskRepliesService(
         attachments?: { id: string; filename: string }[];
         comments?: DiffComment[];
       },
-      data: Record<string, string | boolean | Record<string, string | boolean | null>> = {},
+      data: Event["data"] = {},
     ) {
       const body = message.trim();
       if (!body && uploads.length === 0 && comments.length === 0)

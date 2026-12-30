@@ -9,6 +9,7 @@ import type {
 import type { ApiRequest, TaskChanges } from "#api";
 import type { Epic } from "#schema";
 import type { SearchAgent } from "./agent-search.js";
+import type { DelegateRequest } from "./delegation.js";
 import type { SwitchOptions, SwitchOptionsRequest } from "./agent-switch.js";
 import type { BrowserEvent, BrowserRequest } from "./browser.js";
 import type { ModCatalog, ModSettingsRequest } from "../contract/mod/index.js";
@@ -28,6 +29,8 @@ export const RESUME_CHANNEL = "bottleneck:resume-estimate";
 export const SWITCH_OPTIONS_CHANNEL = "bottleneck:switch-options";
 /** Desktop-only native compaction of a task's recorded local session. */
 export const COMPACT_CONTEXT_CHANNEL = "bottleneck:compact-context";
+/** Desktop-only request for a task's agent to split its work into draft tasks. */
+export const DELEGATE_CHANNEL = "bottleneck:delegate";
 /** Desktop-only creation of a local merge target for a worktree task. */
 export const CREATE_BRANCH_CHANNEL = "bottleneck:create-branch";
 /** Desktop-only choice of the branch an epic's tasks share, which can create or rename it. */
@@ -266,6 +269,8 @@ export interface BottleneckBridge {
   /** Null when the task has no turn to continue from. */
   switchOptions(request: SwitchOptionsRequest): Promise<SwitchOptions | null>;
   compactContext(taskId: string): Promise<void>;
+  /** Sends the request as a reply. The drafts appear once the agent has answered it. */
+  delegate(request: DelegateRequest): Promise<void>;
   createBranch(request: CreateBranchRequest): Promise<TaskChanges>;
   /** Renames the epic's branch if it has one. Otherwise uses the named branch, or creates it. */
   setEpicBranch(request: SetEpicBranchRequest): Promise<Epic>;

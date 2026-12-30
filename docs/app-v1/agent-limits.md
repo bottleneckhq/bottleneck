@@ -90,6 +90,11 @@ feedback. Approval saves the chosen mode, adds a "Plan approved" reply (instead 
 tells Claude to end the read-only turn; the reply then resumes the same session
 in the chosen mode. Claude cannot enter Plan mode itself; the user switches it.
 
+[`/delegate`](epics.md#splitting-a-plan-into-tasks) can take the place of approving a plan. Bottleneck
+declines the plan, tells Claude to end its turn, and sends the request as the next reply in the same
+mode. It doesn't add a "Plan approved" reply. During the turn that splits the work, `ExitPlanMode` is
+refused, so Claude lists the tasks instead of asking for another approval.
+
 A started task that [moves to another agent](data-architecture.md#switching-model-or-agent)
 uses the new agent's default mode, or the one picked in the reply footer before sending. A
 saved mode belongs to one provider, so Full Access never carries over. The optional summary
@@ -194,7 +199,8 @@ payloads. Existing agent activity can still contain paths, commands, or secrets.
   plugin/MCP, and adversarial containment verification remains release work.
   Projects need not be Git repositories; no automatic edit rollback is implied.
 - Stream records are bounded; user-visible messages are clipped at 16,000
-  characters. Budgets and live user steering remain separate work.
+  characters. Replies in a `/delegate` turn are read up to 200,000 characters, so
+  the task list isn't cut off. Budgets and live user steering remain separate work.
 - In a [task worktree](worktrees.md), a sandboxed agent may be unable to commit,
   because the Git data is in the main repository. Bottleneck commits each turn.
 

@@ -398,7 +398,7 @@ function eventStyle(kind: string): string | undefined {
   return kind === "agent.files" ? detail.tool : detail.system;
 }
 
-// Agent responses are Markdown. Other entries stay plain so commands and errors aren't reformatted.
+// Agent responses and lists of created tasks are Markdown. Other entries stay plain so commands and errors aren't reformatted.
 function isResponse(kind: string): boolean {
-  return kind === "agent.message" || kind === "run.exited";
+  return kind === "agent.message" || kind === "run.exited" || kind === "task.delegated";
 }

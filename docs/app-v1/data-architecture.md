@@ -383,6 +383,17 @@ attachments in place. Any reply queued in the meantime waits for the provider
 to close. Activity shows a temporary "Context compacting…" row while it runs.
 Success appears in activity after the provider confirms compaction.
 
+`/delegate` [splits a task's plan into drafts](epics.md#splitting-a-plan-into-tasks) through another
+desktop-only IPC call. Main reads the available models and saves a `user.message` whose data has
+`delegate`: `{ epic, models }`, where `epic` is `"new"`, an epic's ID, or null. The turn's
+`run.started` data repeats it, so a retry or an answered question asks again. Only these turns get
+the instructions and model list, so other turns use no extra tokens. The agent ends its reply with JSON in a
+`<bottleneck-tasks>` block, because a sandboxed agent can't write to the database itself. Activity
+hides the block. The transaction that finishes the run creates the epic, the drafts, and a
+`task.delegated` event with `taskIds` and `epicId`. If any of them can't be created, none are, and
+the run fails. `execution/delegation.ts` has the instructions and parsing, and
+`services/delegation.ts` creates the records.
+
 Task search ranks titles and prompts in the renderer (`task-search.ts`), and the CLI
 has the same ranking in `match.go`; change both together. Neither searches replies or
 agent messages. Agent search uses desktop IPC, which mods can't call. The shell sends the

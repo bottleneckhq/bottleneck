@@ -24,6 +24,7 @@ import styles from "../App.module.css";
 import { switchTargets } from "../../../shared/agent-switch";
 import { claudeModelVersion, recachesOnEffortChange } from "../../../shared/claude-models";
 import { resolveColumn } from "../../../shared/board-layout";
+import type { DelegateEpic } from "../../../shared/delegation";
 import type { BoardState } from "./use-board";
 import { dialogOpen, hasCommand, isFocusInput } from "./shortcuts";
 import { taskButtons, type TaskButton } from "./task-buttons";
@@ -59,6 +60,7 @@ import { api } from "../api";
 import { PromptInput } from "./PromptInput";
 import {
   compactCommand,
+  delegateCommand,
   epicCommand,
   toggleWorktreeCommand,
   type PromptCommand,
@@ -79,6 +81,7 @@ import {
 } from "./Worktree";
 import { isMerging, isMergeable, discardWarning, discardsWork } from "./workspace-display";
 import { editedEpic, type ComposerDraft, type ComposerEpic } from "./composer-draft";
+import { DelegateDialog, delegateDirections } from "./DelegateDialog";
 import { AttachmentList, useImageAttachments } from "./Attachments";
 import type { Upload } from "./image-attachments";
 import { hasReplyContent } from "./reply-draft";
@@ -150,6 +153,8 @@ export function TaskDetail({
   // worktree, and clear it before the task is done.
   const [finishingWorktree, setFinishingWorktree] = useState(false);
   const [compactionPending, setCompactionPending] = useState(false);
+  // The directions the /delegate dialog opens with, or null while it is closed.
+  const [delegating, setDelegating] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -245,6 +250,7 @@ export function TaskDetail({
     (lastRun?.provider === "claude" || lastRun?.provider === "codex");
   const canCompact =
     hasCompactSession && canEdit && !execution.state?.runId && !execution.state?.requests.length;
+  const canDelegate = !editableDraft && !task.conversation;
   const resumeEstimate = useResumeEstimate(
     task.id,
     task.updatedAt,
@@ -334,8 +340,8 @@ export function TaskDetail({
   // /compact runs at once from the reply, the same as sending it on its own.
   const replyRules = {
     ...promptRules,
-    commands:
-      canCompact && !compactionPending
+    commands: [
+      ...(canCompact && !compactionPending
         ? [
             {
               ...compactCommand,
@@ -345,7 +351,19 @@ export function TaskDetail({
               },
             },
           ]
-        : [],
+        : []),
+      ...(canDelegate
+        ? [
+            {
+              ...delegateCommand,
+              apply: (next: ComposerDraft) => {
+                setDelegating(next.body.trim());
+                return next;
+              },
+            },
+          ]
+        : []),
+    ],
   };
   const valid = Boolean(title.trim() || titleFromPrompt(draft.body)) && Boolean(draft.body.trim());
   // While a turn runs or waits in the queue, only the title and epic can change.
@@ -781,11 +799,44 @@ export function TaskDetail({
     }
   }
 
+  /** Saves an agent or mode picked for the next turn, before it is requested. */
+  async function saveAgentChanges(): Promise<boolean> {
+    if (preferencesDirty) {
+      if (!canChangePreferences)
+        throw new Error("Wait for the current turn to finish before saving agent changes.");
+      const saved = await board.updateTask({
+        id: task.id,
+        projectId: draft.projectId,
+        ...agentInput(exactAgent(draft)),
+        ...(contextDirty && { context: switchContext }),
+      });
+      setDraft(promptDraftFor(saved));
+    }
+    if (pendingMode) {
+      if (!(await execution.change("mode", pendingMode))) return false;
+      setDraftMode(null);
+    }
+    return true;
+  }
+
+  async function delegate(epic: DelegateEpic, message: string) {
+    if (!(await saveAgentChanges())) throw new Error("Could not change the permission mode.");
+    await window.bottleneck.delegate({ taskId: task.id, epic, message });
+    // Images and comments were not part of the request, so they stay for the next reply.
+    clearSent(false);
+    await board.refresh().catch(() => {});
+  }
+
   async function sendReply() {
     const answering = execution.answering;
     if (board.busy || sending.current || editableDraft) return;
     if (reply.trim() === "/compact" && (!answering || answering.chosenAll)) {
       await compactContext(true);
+      return;
+    }
+    const directions = canDelegate ? delegateDirections(reply) : null;
+    if (directions !== null) {
+      setDelegating(directions);
       return;
     }
     if (answering) {
@@ -812,21 +863,7 @@ export function TaskDetail({
     sending.current = true;
     setError(null);
     try {
-      if (preferencesDirty) {
-        if (!canChangePreferences)
-          throw new Error("Wait for the current turn to finish before saving agent changes.");
-        const saved = await board.updateTask({
-          id: task.id,
-          projectId: draft.projectId,
-          ...agentInput(exactAgent(draft)),
-          ...(contextDirty && { context: switchContext }),
-        });
-        setDraft(promptDraftFor(saved));
-      }
-      if (pendingMode) {
-        if (!(await execution.change("mode", pendingMode))) return;
-        setDraftMode(null);
-      }
+      if (!(await saveAgentChanges())) return;
       await board.respondTask({ id: task.id, message: reply.trim(), ...replyExtras() });
       clearSent(true);
     } catch (reason) {
@@ -1657,6 +1694,15 @@ export function TaskDetail({
             void save(undefined, agentDraft);
           }}
           onClose={() => setAgentDraft(null)}
+        />
+      )}
+      {delegating !== null && (
+        <DelegateDialog
+          directions={delegating}
+          epicTitle={epic?.title}
+          allowsEpics={task.projectId !== GENERAL_PROJECT_ID}
+          onSend={delegate}
+          onClose={() => setDelegating(null)}
         />
       )}
       {confirmArchive && (

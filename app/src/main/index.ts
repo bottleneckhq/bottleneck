@@ -33,7 +33,7 @@ import { isBackgroundLaunch } from "./background-launch.js";
 import { createMainWindow } from "./window.js";
 import { registerAppMenu } from "./app-menu.js";
 import { searchTasksWithAgent } from "./agents/agent-search.js";
-import { discoverClaude, modelDiscovery } from "./agents/catalog.js";
+import { discoverClaude, modelDiscovery, type DiscoverableProvider } from "./agents/catalog.js";
 import { codexSessionAdapter } from "./agents/codex-session.js";
 import { claudeAdapter } from "./agents/claude.js";
 import { mergeAgent } from "./execution/merge-agent.js";
@@ -50,6 +50,7 @@ import { createSwitchOptions } from "./execution/switch-options.js";
 import { taskTurnState } from "./execution/task-turn.js";
 import { createExecutionPermissions } from "./execution/permissions.js";
 import { createConversationsService } from "./services/conversations.js";
+import { createDelegationRequests } from "./services/delegation.js";
 import { createEpicsService } from "./services/epics.js";
 import { createWorkspaces } from "./execution/workspaces.js";
 import {
@@ -222,9 +223,18 @@ async function start(): Promise<void> {
       ),
     createUsageHistory(db, deviceId),
   );
+  const discoverModels = (provider: DiscoverableProvider) =>
+    modelDiscovery[provider](executablePath(provider));
+  const requestDelegation = createDelegationRequests(
+    tasks,
+    settings,
+    permissions,
+    replies,
+    discoverModels,
+  );
   const handlers = createHandlers({
     appVersion: app.getVersion(),
-    discoverModels: (provider) => modelDiscovery[provider](executablePath(provider)),
+    discoverModels,
     projects,
     tasks,
     settings,
@@ -438,6 +448,10 @@ async function start(): Promise<void> {
       },
       createSwitchOptions(db, deviceId, tasks, settings, modelPrices, readCache),
       taskDispatcher.compact,
+      async (request) => {
+        await requestDelegation(request);
+        dispatchQueued();
+      },
       instructionPaths.journal,
       ({ agent, query, taskIds }) => {
         // Only the newest search has anyone waiting for it.

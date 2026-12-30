@@ -3,7 +3,7 @@ import { StringDecoder } from "node:string_decoder";
 
 import type { ExecutionQuestion } from "#api";
 
-import type { SessionResult } from "./types.js";
+import type { SessionRequest, SessionResult } from "./types.js";
 
 export const record = (value: unknown): Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value)
@@ -11,6 +11,10 @@ export const record = (value: unknown): Record<string, unknown> =>
     : {};
 export const string = (value: unknown): string => (typeof value === "string" ? value : "");
 export const clipped = (value: string): string => value.slice(0, 16_000);
+/** Several tasks' prompts don't fit the usual limit, and a cut list of them can't be read. */
+const proposalLimit = 200_000;
+export const replyLimit = ({ proposal }: Pick<SessionRequest, "proposal">): number =>
+  proposal ? proposalLimit : 16_000;
 
 /**
  * Normalizes native clarifying questions into the host shape. Returns an empty list

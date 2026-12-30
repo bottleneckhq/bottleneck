@@ -191,6 +191,7 @@ export const shortcutSections: ShortcutSection[] = [
       },
       { keys: ["⌘", "S"], description: "Save changes and leave the task workspace" },
       { keys: ["/compact"], description: "Compact the agent's context from the reply" },
+      { keys: ["/delegate"], description: "Split the work into draft tasks from the reply" },
       { keys: ["⌘", "⇧", "↵"], description: "Press the task's main button, such as Merge or Done" },
       { keys: ["Esc"], description: "Leave the task workspace" },
     ],

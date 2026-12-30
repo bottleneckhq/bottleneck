@@ -5,7 +5,7 @@ import { delimiter, join, resolve } from "node:path";
 import type { AgentAdapter, SessionRequest, SessionResult } from "./types.js";
 import { acpInitialize, acpPrompt } from "./acp.js";
 import { credentialPaths, inside, modeEnvironment } from "./boundary.js";
-import { clipped, protocolProcess, record, string } from "./protocol.js";
+import { clipped, protocolProcess, record, replyLimit, string } from "./protocol.js";
 import { fullAccessMode, modeSandboxed, permissionModes } from "../../shared/permission-modes.js";
 
 export function antigravityEnvironment(): NodeJS.ProcessEnv {
@@ -206,7 +206,10 @@ export const antigravityAdapter: AgentAdapter = {
       const kind = string(value["sessionUpdate"]);
       const title = string(value["title"]) || "Antigravity tool";
       if (kind === "agent_message_chunk") {
-        finalMessage = clipped(finalMessage + string(record(value["content"])["text"]));
+        finalMessage = (finalMessage + string(record(value["content"])["text"])).slice(
+          0,
+          replyLimit(request),
+        );
         denied = "none";
       }
       if (kind === "tool_call") onEvent({ kind: "agent.command_started", message: clipped(title) });
@@ -287,18 +290,16 @@ export const antigravityAdapter: AgentAdapter = {
           message: "Antigravity usage updated",
           tokens: { input, output, total: input + output },
         });
-      if (finalMessage) onEvent({ kind: "agent.message", message: clipped(finalMessage) });
+      if (finalMessage) onEvent({ kind: "agent.message", message: finalMessage });
       const ended = turn["stopReason"] === "end_turn";
       // A note is queued as the next reply, so only a bare denial needs the user.
       const stopped = ended && denied === "silent";
       await close({
         ok: ended && !stopped,
         cancelled: false,
-        message: clipped(
-          stopped
-            ? "Antigravity stopped after a request was denied. Reply to continue."
-            : finalMessage || `Antigravity turn ended: ${string(turn["stopReason"])}`,
-        ),
+        message: stopped
+          ? "Antigravity stopped after a request was denied. Reply to continue."
+          : finalMessage || `Antigravity turn ended: ${string(turn["stopReason"])}`,
       });
     }
     void run().catch((error: unknown) => {

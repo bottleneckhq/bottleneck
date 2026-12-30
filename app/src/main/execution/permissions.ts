@@ -1,5 +1,5 @@
 import type { ExecutionQuestion, ExecutionState, QuestionAnswers } from "#api";
-import { uuidv7, type Run } from "#schema";
+import { uuidv7, type Event, type Run } from "#schema";
 import { z } from "zod";
 
 import { executionStateSchema } from "../../contract/api/execution.js";
@@ -506,6 +506,41 @@ export function createExecutionPermissions(
       settle(current, requestId, request, { decision, ...(note ? { note } : {}) });
       return get(id);
     },
+    /**
+     * Saves a reply that takes the place of approving a plan, if one is waiting. The task stays in
+     * its mode, and a run that is waiting for the approval ends so the reply can start the next.
+     */
+    setAsidePlan(id: string, reply: (data: Event["data"]) => void) {
+      const isPlan = ({ planModes }: { planModes: Record<string, string> }) =>
+        Object.keys(planModes).length > 0;
+      const unanswered = "Answer the agent's request first, or stop the task.";
+      const paused = pausedQuestion(id);
+      if (paused) {
+        if (!isPlan(paused)) throw new ApiError("invalid_input", unanswered);
+        transaction(db, () => {
+          reply(pausedAnswer);
+          saveQuestion(id, null);
+          // The paused process may still be exiting; the dispatcher waits for it before starting.
+          tasks.update({ id, status: "queued" });
+        });
+        return;
+      }
+      const current = [...live.values()].find((value) => value.run.taskId === id);
+      const [waiting, ...others] = current ? [...current.requests] : [];
+      if (!current || !waiting) {
+        reply({});
+        return;
+      }
+      const [requestId, request] = waiting;
+      if (others.length > 0 || current.pendingMode || !isPlan(request))
+        throw new ApiError("invalid_input", unanswered);
+      transaction(db, () => {
+        audit(current, "permission.denied", `Permission request ${requestId}: plan set aside`);
+        reply({});
+        store.waiting(current.run.id, false);
+      });
+      settle(current, requestId, request, { decision: "deny", note: planSetAside });
+    },
     /** Answers every question in one native request; the agent receives only valid choices. */
     answer(id: string, requestId: string, answers: QuestionAnswers) {
       const paused = pausedQuestion(id);
@@ -560,6 +595,8 @@ export function createExecutionPermissions(
 export type ExecutionPermissions = ReturnType<typeof createExecutionPermissions>;
 
 const planApproved = "Plan approved. Implement it.";
+const planSetAside =
+  "The user kept this plan but doesn't want it implemented in this turn. What to do with it is in their next message. End your turn now without calling more tools or repeating the plan.";
 
 function checkAnswers(questions: ExecutionQuestion[], answers: QuestionAnswers) {
   const ids = new Set(questions.map((question) => question.id));

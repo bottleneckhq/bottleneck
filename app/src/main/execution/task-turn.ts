@@ -6,6 +6,7 @@ import type { Database } from "../db/connection.js";
 import { createRunsRepository } from "../repositories/runs.js";
 import { isExternal } from "../services/external-runs.js";
 import { pendingSwitch, type AgentSwitch } from "./agent-switch.js";
+import { readDelegate, type Delegate } from "./delegation.js";
 import { continuePrompt, handoffPrompt, returnPrompt, takeoverPrompt } from "./handoff.js";
 import { replyPrompt } from "./reply-prompt.js";
 import { lastOwnStart, lastStart, taskAttachments } from "./turn-events.js";
@@ -53,6 +54,35 @@ function answersPausedQuestion(db: Database, taskId: string): boolean {
       )
       .get(taskId, lastStart(db, taskId)?.["id"] ?? ""),
   );
+}
+
+/**
+ * The split into draft tasks that the next turn was asked for. One whose turn didn't finish still
+ * applies, unless `followUp`: the user has replied since, and may want something else.
+ */
+export function requestedDelegation(
+  db: Database,
+  taskId: string,
+): { delegate: Delegate; followUp: boolean } | null {
+  const start = lastStart(db, taskId);
+  const waiting = db
+    .prepare(
+      "SELECT json_extract(data, '$.delegate') AS delegate FROM events WHERE task_id = ? AND kind = 'user.message' AND run_id IS NULL AND deleted_at IS NULL AND id > ? ORDER BY id DESC",
+    )
+    .all(taskId, String(start?.["id"] ?? ""));
+  const asked = waiting.findIndex((row) => row["delegate"] !== null);
+  if (asked !== -1) {
+    const delegate = readDelegate(JSON.parse(String(waiting[asked]!["delegate"])));
+    return delegate && { delegate, followUp: asked > 0 };
+  }
+  if (!start) return null;
+  const data = JSON.parse(String(start["data"])) as Record<string, unknown>;
+  const delegate = readDelegate(data["delegate"]);
+  if (!delegate) return null;
+  const run = createRunsRepository(db).get(String(start["run_id"]));
+  if (run?.exitReason === "completed" && !answersPausedQuestion(db, taskId)) return null;
+  // The answer to a question the agent asked about the split goes on with it.
+  return { delegate, followUp: waiting.length > 0 && !answersPausedQuestion(db, taskId) };
 }
 
 /** Whether a waiting reply asked for a new provider session. */

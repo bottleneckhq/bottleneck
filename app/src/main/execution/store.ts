@@ -28,6 +28,7 @@ import type {
   SessionRequest,
   SessionResult,
 } from "../agents/types.js";
+import { clipped } from "../agents/protocol.js";
 import {
   agentName,
   agentNames,
@@ -37,6 +38,13 @@ import {
   summaryKind,
   switchMessage,
 } from "./agent-switch.js";
+import {
+  delegatedKind,
+  delegateInstruction,
+  proposesTasks,
+  splitProposal,
+  type Delegate,
+} from "./delegation.js";
 import { summaryPrompt } from "./handoff.js";
 import { saveCache } from "./resume-cache.js";
 import { transaction, type Database } from "../db/connection.js";
@@ -46,6 +54,7 @@ import { createRunsRepository } from "../repositories/runs.js";
 import { createTasksRepository } from "../repositories/tasks.js";
 import { botInstructions } from "../bot.js";
 import type { AttachmentsService } from "../services/attachments.js";
+import { createDrafts } from "../services/delegation.js";
 import { isExternal, repliesAfterTerminal } from "../services/external-runs.js";
 import { readWorktreeConfig, worktreeConfigKey } from "../../shared/worktrees.js";
 import type { SettingsService } from "../services/settings.js";
@@ -57,7 +66,7 @@ import {
   splitCommitMessage,
   type FolderCopy,
 } from "./commit-message.js";
-import { pendingReplies, taskTurn, taskTurnState } from "./task-turn.js";
+import { pendingReplies, requestedDelegation, taskTurn, taskTurnState } from "./task-turn.js";
 
 /** These resume a session only in the folder it started in. */
 const folderBoundProviders: AgentProvider[] = ["grok", "opencode"];
@@ -130,6 +139,8 @@ export function createExecutionStore(
   }
   /** Runs asked to name their changes. A run never outlives this process, so neither does this. */
   const askedForCommit = new Set<string>();
+  /** Runs asked to propose draft tasks. `required` unless the user has said something else since. */
+  const delegating = new Map<string, { delegate: Delegate; required: boolean }>();
   const processKey = (runId: string) => `execution.process.${runId}`;
   const hasRememberedProcess = (runId: string) =>
     db.prepare("SELECT 1 FROM meta WHERE key = ?").get(processKey(runId)) !== undefined;
@@ -164,6 +175,37 @@ export function createExecutionStore(
       .list({ taskId })
       .filter((run) => run.timing.startedAt !== null)
       .at(-1);
+  /** Creates the drafts a finished turn proposed. Without a proposal it could use, the turn failed. */
+  function delegated(
+    run: Run,
+    { delegate, required }: { delegate: Delegate; required: boolean },
+    reply: string,
+  ): { result: SessionResult; list?: ReturnType<typeof createDrafts> } {
+    const failed = (message: string) => ({ result: { ok: false, cancelled: false, message } });
+    const task = taskRecords.get(run.taskId);
+    const { text, proposal } = splitProposal(reply);
+    if (!task || (!proposal && !required && !proposesTasks(reply)))
+      return { result: { ok: true, cancelled: false, message: clipped(text) } };
+    if (!proposal)
+      return failed(
+        "No draft tasks were created, because the reply didn't list them in a form Bottleneck can read. Retry, or reply to the agent.",
+      );
+    try {
+      const list = createDrafts(db, deviceId, tasks, { task, delegate, proposal }, now);
+      return {
+        result: {
+          ok: true,
+          cancelled: false,
+          message: clipped(text) || "Split the work into draft tasks.",
+        },
+        list,
+      };
+    } catch (error) {
+      return failed(
+        `No draft tasks were created. ${error instanceof Error ? error.message : "They could not be saved."}`,
+      );
+    }
+  }
   /** Resumes a run's session as it was, to do something between turns that can't change files. */
   function idleRequest(task: Task, run: Run, folder: string | null | undefined): SessionRequest {
     const local = db
@@ -326,6 +368,7 @@ export function createExecutionStore(
         const sandbox = readAccess(access?.value ?? null);
         if (!access) settings.update({ ...accessIdentity, value: { sandbox } });
         const timestamp = now();
+        const delegation = requestedDelegation(db, current.id);
         const turn = taskTurn(db, current, deviceId, provider, files);
         const override = "override" in turn ? turn.override : undefined;
         const model = override ? override.model : current.model;
@@ -364,6 +407,7 @@ export function createExecutionStore(
           // Kept so a retry runs the same way, and so the task's own session is found later.
           ...(override ? { turn: { ...override } } : {}),
           ...(override?.newSession ? { separate: true } : {}),
+          ...(delegation ? { delegate: delegation.delegate } : {}),
           ...(bot ? { botFolder: true } : {}),
           ...(images.length > 0 ? { attachmentIds: turn.attachmentIds } : {}),
         });
@@ -375,7 +419,11 @@ export function createExecutionStore(
           });
         // A slash command would read appended instructions as arguments.
         const isCommand = turn.prompt.trimStart().startsWith("/");
-        const asksForCommit = Boolean(folder) && !isCommand;
+        const splits = isCommand ? null : delegation;
+        if (splits)
+          delegating.set(run.id, { delegate: splits.delegate, required: !splits.followUp });
+        // A turn that only splits the work changes no files.
+        const asksForCommit = Boolean(folder) && !isCommand && (!splits || splits.followUp);
         if (asksForCommit) askedForCommit.add(run.id);
         const prompt = [turn.prompt];
         const referenced = isCommand
@@ -389,8 +437,10 @@ export function createExecutionStore(
           prompt.push(
             `A \`${formatEpicReference("<uuid>")}\` token refers to a Bottleneck epic, a collection of tasks with a shared goal. To read its notes and tasks when needed, pass the reference to \`bottleneck epics\`. Preserve that format when citing the epic so it opens in Bottleneck.`,
           );
+        if (folder && !isCommand && extra?.copies.length)
+          prompt.push(folderCopiesInstruction(extra.copies));
+        if (splits) prompt.push(delegateInstruction(splits.delegate, splits.followUp));
         if (asksForCommit) {
-          if (extra?.copies.length) prompt.push(folderCopiesInstruction(extra.copies));
           const config = readWorktreeConfig(
             settings.get(identity("project", project.id, worktreeConfigKey))?.value,
           );
@@ -428,6 +478,7 @@ export function createExecutionStore(
             effort,
             sandbox,
             prompt: prompt.join("\n\n"),
+            ...(splits ? { proposal: splits.followUp ? "optional" : "required" } : {}),
             images,
             ...(turn.resumeSessionId ? { resumeSessionId: turn.resumeSessionId } : {}),
           },
@@ -457,10 +508,14 @@ export function createExecutionStore(
             updatedAt: Math.max(now(), previous.updatedAt + 1),
           });
         // Must match how finish() saves the same reply, so activity can hide the repeat.
-        const message =
+        let message =
           event.kind === "agent.message" && askedForCommit.has(runId)
             ? splitCommitMessage(event.message).text
             : event.message;
+        if (event.kind === "agent.message" && delegating.has(runId)) {
+          message = clipped(splitProposal(message).text);
+          if (!message) return;
+        }
         activity(
           previous.taskId,
           runId,
@@ -498,7 +553,7 @@ export function createExecutionStore(
     /** Ends a run and moves its task on. `outcome` is what the turn left, for the board's rules. */
     finish(
       runId: string,
-      result: SessionResult,
+      ended: SessionResult,
       crashed = false,
       outcome?: TurnOutcome,
       continueMode?: (run: Run, task: Task) => boolean,
@@ -506,6 +561,13 @@ export function createExecutionStore(
       return transaction(db, () => {
         const previous = runs.get(runId);
         if (!previous || previous.status === "exited") return;
+        const split = delegating.get(previous.id);
+        delegating.delete(previous.id);
+        const reply = askedForCommit.delete(previous.id)
+          ? splitCommitMessage(ended.message)
+          : { text: ended.message, commitMessage: null };
+        const proposed = split && ended.ok ? delegated(previous, split, reply.text) : null;
+        const result = proposed?.result ?? { ...ended, message: reply.text };
         const timestamp = Math.max(now(), previous.updatedAt + 1);
         saveRun({
           ...previous,
@@ -547,16 +609,21 @@ export function createExecutionStore(
           // The user already moved the task on, such as by stopping it at a permission request.
           tasks.recordActivity(previous.taskId);
         }
-        const { text, commitMessage } = askedForCommit.delete(previous.id)
-          ? splitCommitMessage(result.message)
-          : { text: result.message, commitMessage: null };
         activity(
           previous.taskId,
           previous.id,
           "run.exited",
-          text,
-          commitMessage ? { commitMessage } : {},
+          result.message,
+          reply.commitMessage ? { commitMessage: reply.commitMessage } : {},
         );
+        if (proposed?.list)
+          activity(
+            previous.taskId,
+            previous.id,
+            delegatedKind,
+            proposed.list.message,
+            proposed.list.data,
+          );
         db.prepare("DELETE FROM meta WHERE key = ?").run(processKey(runId));
         // After the exit event, so instructions the column sends follow this run's reply.
         if (task && finished) onFinished?.(task, finished);

@@ -4,7 +4,7 @@ import { delimiter, join } from "node:path";
 
 import type { AgentAdapter, SessionRequest } from "./types.js";
 import { acpInitialize, acpPrompt } from "./acp.js";
-import { protocolProcess, record, string, clipped } from "./protocol.js";
+import { protocolProcess, record, replyLimit, string, clipped } from "./protocol.js";
 import { modeEnvironment } from "./boundary.js";
 import { fullAccessMode, modeSandboxed, permissionModes } from "../../shared/permission-modes.js";
 
@@ -153,7 +153,10 @@ export const grokAdapter: AgentAdapter = {
           const update = record(params["update"]);
           const kind = string(update["sessionUpdate"]);
           if (kind === "agent_message_chunk")
-            finalMessage = clipped(finalMessage + string(record(update["content"])["text"]));
+            finalMessage = (finalMessage + string(record(update["content"])["text"])).slice(
+              0,
+              replyLimit(request),
+            );
           if (kind === "tool_call")
             onEvent({
               kind: "agent.command_started",
@@ -240,11 +243,11 @@ export const grokAdapter: AgentAdapter = {
       const resultPrompt = record(
         await connection.request("session/prompt", { sessionId, prompt: acpPrompt(request) }, 0),
       );
-      if (finalMessage) onEvent({ kind: "agent.message", message: clipped(finalMessage) });
+      if (finalMessage) onEvent({ kind: "agent.message", message: finalMessage });
       connection.finish({
         ok: resultPrompt["stopReason"] === "end_turn",
         cancelled: false,
-        message: clipped(finalMessage || `Grok turn ended: ${string(resultPrompt["stopReason"])}`),
+        message: finalMessage || `Grok turn ended: ${string(resultPrompt["stopReason"])}`,
       });
     })().catch(connection.fail);
     return {

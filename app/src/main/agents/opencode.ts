@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 import type { AgentModel } from "./catalog.js";
 import { openCodeMode } from "../../shared/permission-modes.js";
 import { acpInitialize, acpPrompt } from "./acp.js";
-import { clipped, protocolProcess, record, string } from "./protocol.js";
+import { clipped, protocolProcess, record, replyLimit, string } from "./protocol.js";
 import type { AgentAdapter } from "./types.js";
 
 function openCodeEnvironment() {
@@ -58,13 +58,13 @@ function modelOption(response: unknown) {
     .find((option) => option["id"] === "model");
 }
 
-const replyChunkLimit = 16_000;
 const replyTailLength = 1_000;
 
 export const openCodeAdapter: AgentAdapter = {
   start(request, onEvent) {
     if (request.permissionMode !== openCodeMode)
       throw new Error("Choose OpenCode's unsandboxed mode before starting.");
+    const replyChunkLimit = replyLimit(request);
     let sessionId = "";
     let cancelling = false;
     let text = "";

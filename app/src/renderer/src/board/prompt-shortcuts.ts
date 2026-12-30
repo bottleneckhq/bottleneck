@@ -61,6 +61,13 @@ export const compactCommand: PromptCommand = {
   apply: (draft) => draft,
 };
 
+/** Splits the task's work into draft tasks; the caller supplies the action. */
+export const delegateCommand: PromptCommand = {
+  name: "delegate",
+  detail: "Split the work into draft tasks",
+  apply: (draft) => draft,
+};
+
 export type PromptOption =
   SettingOption | (PromptChoice & { kind: "command"; command: PromptCommand });
 

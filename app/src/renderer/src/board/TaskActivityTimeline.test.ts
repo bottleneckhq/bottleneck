@@ -110,6 +110,25 @@ it("shows a live row at the end of the activity only while compacting", () => {
   expect(render({})).not.toContain("Context compacting…");
 });
 
+it("shows the draft tasks a turn created as Markdown, for its links", () => {
+  const id = "01946e85-0c00-7b12-9abc-0123456789ab";
+  const html = render({
+    turns: [
+      turn(
+        "original",
+        [],
+        [
+          event("list", "task.delegated", {
+            message: `Created 1 draft task.\n\n1. [Add the index](bottleneck-task#${id}) · Claude`,
+          }),
+        ],
+      ),
+    ],
+  });
+  // The browser renders the Markdown; plain entries have no container for it.
+  expect(html).toMatch(/class="[^"]*markdown[^"]*">Created 1 draft task\./);
+});
+
 it("shows short task and epic labels on links in the original prompt and later user replies", () => {
   const id = "01946e85-0c00-7b12-9abc-0123456789ab";
   const reference = `bottleneck-task#${id}`;

@@ -13,6 +13,7 @@ import {
   record,
   string,
   clipped,
+  replyLimit,
   nativeOptions,
   nativeQuestions,
 } from "./protocol.js";
@@ -324,6 +325,14 @@ export const claudeAdapter: AgentAdapter = {
           }
           const args = record(input["input"]);
           const tool = string(input["tool_name"]);
+          if (tool === "ExitPlanMode" && mode === "plan" && request.proposal === "required") {
+            respond({
+              behavior: "deny",
+              message:
+                "The user asked for a list of tasks, not a plan to approve. End your reply with the list instead.",
+            });
+            return;
+          }
           if (tool === "ExitPlanMode" && mode === "plan") {
             respond(await reviewPlan(id, args));
             return;
@@ -462,7 +471,7 @@ export const claudeAdapter: AgentAdapter = {
             : []) {
             const block = record(value);
             if (block["type"] === "text") {
-              finalMessage = clipped(string(block["text"]));
+              finalMessage = string(block["text"]).slice(0, replyLimit(request));
               onEvent({ kind: "agent.message", message: finalMessage });
             }
             if (block["type"] === "tool_use") {
@@ -502,9 +511,11 @@ export const claudeAdapter: AgentAdapter = {
           const queued =
             typeof event["queued_turn_count"] === "number" ? event["queued_turn_count"] : 0;
           const waiting = !failed && (agents.size > 0 || queued > 0);
-          const message = clipped(
-            string(event["result"]) || finalMessage || (waiting ? "" : "Claude completed"),
-          );
+          const message = (
+            string(event["result"]) ||
+            finalMessage ||
+            (waiting ? "" : "Claude completed")
+          ).slice(0, replyLimit(request));
           if (message && message !== finalMessage) onEvent({ kind: "agent.message", message });
           const usage = record(event["usage"]);
           const count = (key: string) =>

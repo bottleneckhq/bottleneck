@@ -42,7 +42,9 @@ prompt or reply to link to the task, or pass it to `bottleneck tasks` to read it
 from the terminal.
 An [epic](docs/app-v1/epics.md) groups a project's tasks under a shared goal. Its page shows
 its notes, progress, and every task, and copies a `bottleneck-epic#<uuid>` reference that
-links the same way. Read one from the terminal with `bottleneck epics`.
+links the same way. Read one from the terminal with `bottleneck epics`. Reply `/delegate` to a task
+to have its agent [split a plan into draft tasks](docs/app-v1/epics.md#splitting-a-plan-into-tasks),
+each with a suggested model you can change before starting it.
 The bundled Notes mod is a pane for Markdown notes with a preview. In a task's workspace
 it opens that task's notes and saves them as you type. In a workspace tab, closing the
 pane discards the note.

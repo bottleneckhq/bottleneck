@@ -50,6 +50,11 @@ export interface SessionRequest {
   resumeSessionId?: string;
   /** Invoke native compaction on the recorded session instead of starting a prompt turn. */
   compact?: boolean;
+  /**
+   * This turn's reply lists draft tasks for Bottleneck to create, so it is kept at any reasonable
+   * length. `optional` when the user may have asked for something else since.
+   */
+  proposal?: "required" | "optional";
   /** Refuses every tool, for a turn that only writes text. Only Claude enforces it. */
   noTools?: boolean;
 }

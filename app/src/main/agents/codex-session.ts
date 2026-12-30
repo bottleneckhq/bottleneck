@@ -7,6 +7,7 @@ import {
   record,
   string,
   clipped,
+  replyLimit,
   nativeOptions,
   nativeQuestions,
 } from "./protocol.js";
@@ -231,7 +232,7 @@ export const codexSessionAdapter: AgentAdapter = {
           }
           // Plan mode returns its final answer as a separate plan item.
           if (item["type"] === "agentMessage" || item["type"] === "plan") {
-            finalMessage = clipped(string(item["text"]));
+            finalMessage = string(item["text"]).slice(0, replyLimit(request));
             onEvent({ kind: "agent.message", message: finalMessage });
           }
           if (item["type"] === "commandExecution")
@@ -292,15 +293,15 @@ export const codexSessionAdapter: AgentAdapter = {
           connection.finish({
             ok: completed && (!request.compact || compacted),
             cancelled: false,
-            message: clipped(
+            message: (
               string(record(turn["error"])["message"]) ||
-                finalMessage ||
-                (request.compact
-                  ? providerError ||
-                    (completed && !compacted ? "Codex did not compact the context." : "")
-                  : "") ||
-                `Codex turn ${string(turn["status"])}`,
-            ),
+              finalMessage ||
+              (request.compact
+                ? providerError ||
+                  (completed && !compacted ? "Codex did not compact the context." : "")
+                : "") ||
+              `Codex turn ${string(turn["status"])}`
+            ).slice(0, replyLimit(request)),
           });
         }
       },

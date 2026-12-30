@@ -10,6 +10,7 @@ import {
   RESUME_CHANNEL,
   SWITCH_OPTIONS_CHANNEL,
   COMPACT_CONTEXT_CHANNEL,
+  DELEGATE_CHANNEL,
   CREATE_BRANCH_CHANNEL,
   SET_EPIC_BRANCH_CHANNEL,
   ADD_NOTE_CHANNEL,
@@ -41,6 +42,7 @@ import {
 import { canPreviewFile, isMarkdown, listFiles, readDocument, saveDocument } from "../files.js";
 import { searchAgentSchema } from "../../shared/agent-search.js";
 import type { SwitchOptions, SwitchOptionsRequest } from "../../shared/agent-switch.js";
+import { delegateEpics, type DelegateRequest } from "../../shared/delegation.js";
 import type { MergeConfirmation } from "../merge-confirmation.js";
 import { submitFeedback } from "../feedback.js";
 import { resolveFileLink } from "../file-links.js";
@@ -64,6 +66,12 @@ const createBranchRequest = z.object({
 const setEpicBranchRequest = z.object({
   id: uuidV7Schema,
   branch: z.string().trim().min(1).max(200).nullable(),
+});
+
+const delegateRequest = z.object({
+  taskId: uuidV7Schema,
+  epic: z.enum(delegateEpics),
+  message: z.string().max(100_000),
 });
 
 const searchTasksRequest = z.object({
@@ -93,6 +101,7 @@ export function registerIpc(
   resumeEstimate: (taskId: string, provider: ResumeProvider) => Promise<ResumeEstimate | null>,
   switchOptions: (request: SwitchOptionsRequest) => Promise<SwitchOptions | null>,
   compactContext: (taskId: string) => Promise<void>,
+  delegate: (request: DelegateRequest) => Promise<void>,
   journalPath: string,
   searchTasks: (request: SearchTasksRequest) => Promise<string[]>,
 ): void {
@@ -163,6 +172,11 @@ export function registerIpc(
     if (!trusted(event))
       throw new Error("Context compaction is only available in Bottleneck's window");
     await compactContext(uuidV7Schema.parse(taskId));
+  });
+  ipcMain.handle(DELEGATE_CHANNEL, async (event, request: unknown) => {
+    if (!trusted(event))
+      throw new Error("Delegating a task is only available in Bottleneck's window");
+    await delegate(delegateRequest.parse(request));
   });
   ipcMain.handle(CREATE_BRANCH_CHANNEL, async (event, request: unknown) => {
     if (!trusted(event))

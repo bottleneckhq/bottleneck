@@ -9,6 +9,7 @@ import {
   RESUME_CHANNEL,
   SWITCH_OPTIONS_CHANNEL,
   COMPACT_CONTEXT_CHANNEL,
+  DELEGATE_CHANNEL,
   CREATE_BRANCH_CHANNEL,
   ADD_NOTE_CHANNEL,
   FEEDBACK_CHANNEL,
@@ -29,6 +30,7 @@ import {
 } from "../../shared/ipc.js";
 import { uuidv7, type Task } from "#schema";
 
+import type { DelegateRequest } from "../../shared/delegation.js";
 import { registerIpc } from "./register.js";
 
 const electron = vi.hoisted(() => ({
@@ -52,6 +54,7 @@ const merges = { answer: vi.fn(), cancel: vi.fn() };
 const estimateResume = vi.fn(async (_taskId: string) => null);
 const switchOptions = vi.fn(async () => null);
 const compactContext = vi.fn(async (_taskId: string) => {});
+const delegate = vi.fn(async (_request: DelegateRequest) => {});
 const createBranch = vi.fn();
 const setEpicBranch = vi.fn();
 const searchTasks = vi.fn(async (_request: SearchTasksRequest) => [taskId]);
@@ -91,6 +94,7 @@ beforeEach(() => {
     estimateResume,
     switchOptions,
     compactContext,
+    delegate,
     join(root, "journal.md"),
     searchTasks,
   );
@@ -126,6 +130,7 @@ test("opens a native folder dialog attached to the app window and returns the se
     RESUME_CHANNEL,
     SWITCH_OPTIONS_CHANNEL,
     COMPACT_CONTEXT_CHANNEL,
+    DELEGATE_CHANNEL,
     CREATE_BRANCH_CHANNEL,
     SET_EPIC_BRANCH_CHANNEL,
     FILES_LIST_CHANNEL,
@@ -225,6 +230,17 @@ test("compacts only a valid task ID requested by Bottleneck's top-level page", a
   expect(compactContext).toHaveBeenCalledWith(id);
   compactContext.mockRejectedValueOnce(new Error("Wait until the task is idle"));
   await expect(compact(event, id)).rejects.toThrow("Wait until the task is idle");
+});
+
+test("delegates only a valid request from Bottleneck's top-level page", async () => {
+  const request: DelegateRequest = { taskId: uuidv7(), epic: "new", message: "" };
+  const send = handler<void>(DELEGATE_CHANNEL);
+  await expect(send(event, { ...request, taskId: "bad-id" })).rejects.toThrow();
+  await expect(send(event, { ...request, epic: "other" })).rejects.toThrow();
+  await expect(send({ ...event, senderFrame: null }, request)).rejects.toThrow("only available");
+  expect(delegate).not.toHaveBeenCalled();
+  await send(event, request);
+  expect(delegate).toHaveBeenCalledWith(request);
 });
 
 test.each([

@@ -37,6 +37,32 @@ an epic's branch, so it refuses a running task, or one with an open worktree, if
 You can also right-click an epic in a project's list, its tag on a task card, its name in a task's
 header, or a link to it, and copy the link or the ID alone.
 
+## Splitting a plan into tasks
+
+When a plan has several phases, each phase can run as its own task, on its own model, while the
+task that planned them keeps the plan. Choose `/delegate` in a started task's reply menu, or type
+it at the start of a reply. Text after it becomes directions, such as "keep the migration separate".
+A dialog lets you edit the directions and choose where the tasks go: a new epic, this task's
+epic if it has one, or no epic. General offers only no epic.
+
+The task's agent then spends one turn dividing the work. Bottleneck creates a draft for each part,
+with a prompt that stands alone and a suggested agent, model, and effort. The task's activity
+lists the drafts. Nothing starts until you start it, and you can edit or delete any draft first.
+
+- If a plan is waiting for approval, `/delegate` sets it aside without approving it, and the task
+  keeps its mode. Answer any other request from the agent first.
+- Suggestions come from the visible models of Claude, Codex, Grok, and Antigravity. OpenCode
+  is left out, because each of its tasks needs you to choose running without a sandbox. A suggested
+  model that isn't available becomes the default, and the list says so.
+- A new epic's notes hold the goal, shared decisions, and order. They link to the task that
+  planned it. Each prompt links to the epic, or to that task if there is no epic.
+- If the agent doesn't return a list Bottleneck can read, no tasks or epic are created and the task
+  moves to Needs input. Retry asks again.
+
+Bottleneck doesn't start, order, or merge the parts for you. If one builds on another, merge the
+earlier one first. [Set a branch](#a-branch-for-the-epic) to keep them all off your main branch
+until the epic is done. The command isn't available in Bot's conversation or the CLI's board.
+
 ## A branch for the epic
 
 **Set branch** on the epic's page gives its tasks one branch to start from and merge into,
