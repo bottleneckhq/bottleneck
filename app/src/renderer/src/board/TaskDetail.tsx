@@ -45,6 +45,7 @@ import { TaskActivity, type ContextUsage } from "./TaskActivity";
 import type { TaskFilePreview } from "./links";
 import { CopyReferenceButton } from "./CopyReferenceButton";
 import { StatusBadge } from "./StatusBadge";
+import { ReferenceText } from "./TaskReferences";
 import { StatusMenu } from "./StatusMenu";
 import { MoreIcon, OpenInNewIcon } from "./icons";
 import { AgentFields, RefreshModelsButton } from "./TaskFields";
@@ -55,6 +56,7 @@ import { AgentSummary, StopButton, TaskReply } from "./TaskReply";
 import { EffortChangeNotice, ResumeGauge, useResumeEstimate } from "./ResumeGauge";
 import { SwitchContextFields, SwitchContextLine, useSwitchOptions } from "./SwitchContext";
 import { api } from "../api";
+import { formatTaskReference } from "../../../shared/task-references";
 import { PromptInput } from "./PromptInput";
 import {
   compactCommand,
@@ -1353,11 +1355,26 @@ export function TaskDetail({
           {...images.handlers}
           className={`${detail.editor} ${images.dragging ? styles.dropTarget : ""}`}
         >
+          {task.forkedFrom && (
+            <p className={`${styles.help} ${detail.forkedFrom}`}>
+              Forked from{" "}
+              {board.tasks.some(({ id }) => id === task.forkedFrom?.taskId) ? (
+                <ReferenceText text={formatTaskReference(task.forkedFrom.taskId)} />
+              ) : (
+                "an earlier conversation"
+              )}
+              . The agent starts with that conversation, so write only what to do next.
+            </p>
+          )}
           <PromptInput
             inputClassName={detail.prompt}
             ariaLabel="Task prompt"
             label={false}
-            placeholder="Describe the work to do. Paste or drop images to attach them."
+            placeholder={
+              task.forkedFrom
+                ? "Write your next message. Paste or drop images to attach them."
+                : "Describe the work to do. Paste or drop images to attach them."
+            }
             rows={8}
             value={draft}
             disabled={board.busy}

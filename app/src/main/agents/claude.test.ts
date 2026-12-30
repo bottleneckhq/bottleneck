@@ -47,3 +47,12 @@ test("launch instructions extend Claude's system prompt on new and resumed sessi
     expect(args[args.indexOf("--append-system-prompt") + 1]).toBe("You are Bot");
   }
 });
+
+test("a fork copies the session up to a message", () => {
+  const session = { ...input, resumeSessionId: "session" };
+  expect(claudeArgs(session)).not.toContain("--fork-session");
+  const args = claudeArgs({ ...session, forkAt: "message" });
+  expect(args[args.indexOf("--resume") + 1]).toBe("session");
+  expect(args).toContain("--fork-session");
+  expect(args[args.indexOf("--resume-session-at") + 1]).toBe("message");
+});

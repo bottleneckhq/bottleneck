@@ -327,3 +327,15 @@ export function TaskIcon() {
     </Icon>
   );
 }
+
+/** Lucide's git-fork (ISC, https://lucide.dev). */
+export function ForkIcon() {
+  return (
+    <Icon>
+      <circle cx="12" cy="18" r="3" />
+      <circle cx="6" cy="6" r="3" />
+      <circle cx="18" cy="6" r="3" />
+      <path d="M18 9v2a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V9M12 12v3" />
+    </Icon>
+  );
+}

@@ -10,6 +10,7 @@ import {
   runSchema,
   settingSchema,
   settingScopeSchema,
+  taskForkSchema,
   taskNeedsInputReasonSchema,
   taskSchema,
   taskStatusSchema,
@@ -429,6 +430,11 @@ export const operations = {
       ...runPreferenceInput,
       tags: tagsInput,
       attachments: attachmentsInput,
+      /**
+       * Continues another task's conversation from a completed response, in a copy of its session
+       * when the agent allows. `body` is the next message, and may be empty.
+       */
+      forkedFrom: z.exactOptional(taskForkSchema),
     }),
     z.object({
       task: taskSchema,

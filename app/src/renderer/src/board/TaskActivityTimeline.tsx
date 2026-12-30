@@ -14,6 +14,7 @@ import {
   type TaskActivityRow,
 } from "./activity-events";
 import { CommentCards, commentCount, eventComments } from "./DiffComments";
+import { ForkIcon } from "./icons";
 import type { OpenFileLink } from "./links";
 import { Markdown } from "./Markdown";
 import detail from "./TaskDetail.module.css";
@@ -24,6 +25,8 @@ type RunTiming = Pick<Run, "id" | "timing">;
 interface TimelineContext {
   imagesFor: (eventId: string | null) => ReactNode;
   openFile: OpenFileLink;
+  /** Forks from a response to a message. Returns nothing for one that can't be forked. */
+  forkFrom?: ((response: Event, prompt: string) => (() => void) | undefined) | undefined;
 }
 
 /** A message that starts a turn: the task's original prompt, which has no event, or a reply. */
@@ -76,7 +79,16 @@ export function TaskActivityTimeline({
               <Extras key={event.id} event={event} {...context} />
             ))}
             {rows.map((row) => (
-              <Row key={rowKey(row)} row={row} openFile={context.openFile} />
+              <Row
+                key={rowKey(row)}
+                row={row}
+                openFile={context.openFile}
+                onFork={
+                  row.type === "event"
+                    ? context.forkFrom?.(row.event, messages.at(-1)?.text ?? "")
+                    : undefined
+                }
+              />
             ))}
           </>
         );
@@ -280,7 +292,15 @@ function rowKey(row: TaskActivityRow): string {
   return row.type === "event" ? row.event.id : row.events[0].id;
 }
 
-function Row({ row, openFile }: { row: TaskActivityRow; openFile: OpenFileLink }) {
+function Row({
+  row,
+  openFile,
+  onFork,
+}: {
+  row: TaskActivityRow;
+  openFile: OpenFileLink;
+  onFork?: (() => void) | undefined;
+}) {
   if (
     row.type === "event" &&
     (row.event.kind === "user.message" || row.event.kind === "user.answer")
@@ -297,6 +317,17 @@ function Row({ row, openFile }: { row: TaskActivityRow; openFile: OpenFileLink }
         })}
       >
         <Step step={row} openFile={openFile} />
+        {onFork && (
+          <button
+            type="button"
+            className={`${styles.iconButton} ${detail.fork}`}
+            aria-label="Fork as a new task"
+            title="Fork as a new task"
+            onClick={onFork}
+          >
+            <ForkIcon />
+          </button>
+        )}
       </Entry>
     );
   }
@@ -360,8 +391,18 @@ function ActivityEvent({ event, openFile }: { event: Event; openFile: OpenFileLi
         </div>
       </details>
     );
-  if (event.kind === "agent.context_fresh" || event.kind === "agent.switched")
-    return <p className={detail.divider}>{text}</p>;
+  if (
+    event.kind === "agent.context_fresh" ||
+    event.kind === "agent.switched" ||
+    event.kind === "agent.forked"
+  )
+    return (
+      <p className={detail.divider}>
+        <span>
+          <ReferenceText text={text} />
+        </span>
+      </p>
+    );
   return (
     <p className={eventStyle(event.kind)} title={event.kind === "agent.files" ? text : undefined}>
       {text}

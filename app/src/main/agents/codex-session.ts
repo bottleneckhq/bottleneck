@@ -349,17 +349,27 @@ export const codexSessionAdapter: AgentAdapter = {
         },
       };
       const result = record(
-        await connection.request(request.resumeSessionId ? "thread/resume" : "thread/start", {
-          ...config,
-          // Codex ignores a turn's developer_instructions. It saves these with a new thread, and
-          // needs them again on resume because compaction rebuilds them from the launch.
-          ...(request.instructions ? { developerInstructions: request.instructions } : {}),
-          ...(request.resumeSessionId ? { threadId: request.resumeSessionId } : {}),
-        }),
+        await connection.request(
+          request.forkAt
+            ? "thread/fork"
+            : request.resumeSessionId
+              ? "thread/resume"
+              : "thread/start",
+          {
+            ...config,
+            // Codex ignores a turn's developer_instructions. It saves these with a new thread, and
+            // needs them again on resume because compaction rebuilds them from the launch.
+            ...(request.instructions ? { developerInstructions: request.instructions } : {}),
+            ...(request.resumeSessionId ? { threadId: request.resumeSessionId } : {}),
+            ...(request.forkAt ? { lastTurnId: request.forkAt } : {}),
+          },
+        ),
       );
       threadId = string(record(result["thread"])["id"]);
       if (request.compact && threadId !== request.resumeSessionId)
         throw new Error("Codex did not resume the requested session.");
+      if (request.forkAt && threadId === request.resumeSessionId)
+        throw new Error("Codex did not copy the session. Update Codex and try again.");
       model = request.model || string(result["model"]);
       const sandbox = record(result["sandbox"]);
       const approval = record(record(result["approvalPolicy"])["granular"]);

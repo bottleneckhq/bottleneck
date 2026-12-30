@@ -4,6 +4,7 @@ import type { Database } from "../db/connection.js";
 import { createRunsRepository } from "../repositories/runs.js";
 import { isExternal } from "../services/external-runs.js";
 import { pendingSwitch, type AgentSwitch } from "./agent-switch.js";
+import { forkedRequest, forkSource } from "./fork.js";
 import { continuePrompt, handoffPrompt, returnPrompt, takeoverPrompt } from "./handoff.js";
 import { replyPrompt } from "./reply-prompt.js";
 import { lastStart, taskAttachments } from "./turn-events.js";
@@ -76,7 +77,6 @@ export function switchedTurn(
   change: AgentSwitch,
   files: readonly string[] = [],
 ) {
-  const original = originalPrompt(task);
   const { from, context, session, summary } = change;
   const { startId, interrupted } = lastFinished(db, task.id);
   const handoff = {
@@ -108,7 +108,7 @@ export function switchedTurn(
     };
   }
   return {
-    prompt: takeoverPrompt(db, task.id, original, {
+    prompt: takeoverPrompt(db, task.id, standalonePrompt(db, task), {
       ...handoff,
       summary: context === "summary" ? summary : null,
       files,
@@ -142,6 +142,41 @@ export function taskTurnState(
 
 /** The title only labels the card. Tasks started from the CLI with a short prompt keep it there. */
 const originalPrompt = (task: Task) => (task.body.trim() ? task.body : task.title);
+/** What a session without the task's earlier turns needs first. */
+const standalonePrompt = (db: Database, task: Task) =>
+  task.forkedFrom ? forkedRequest(db, task) : originalPrompt(task);
+
+/** A provider session to copy, up to when the response a task was forked from finished. */
+export interface SessionFork {
+  provider: "claude" | "codex";
+  sessionId: string;
+  at: number;
+}
+
+/** The session a forked task's next turn should copy, or null when it can't or needn't. */
+export function pendingFork(db: Database, task: Task, deviceId: string): SessionFork | null {
+  const source = forkSource(db, task);
+  if (!source || pendingSwitch(db, task, deviceId)) return null;
+  const { provider, sessionId } = source.run;
+  if (!sessionId || source.run.deviceId !== deviceId) return null;
+  if (provider !== "claude" && provider !== "codex") return null;
+  if (task.provider !== null && task.provider !== provider) return null;
+  const { continuation, sessionId: own } = taskTurnState(db, task.id, deviceId, provider);
+  return continuation && own ? null : { provider, sessionId, at: source.response.createdAt };
+}
+
+/** Images sent up to the response a task was forked from. */
+function forkedImages(db: Database, task: Task): string[] {
+  const source = forkSource(db, task);
+  if (!source) return [];
+  return db
+    .prepare(
+      `SELECT id FROM artifacts WHERE task_id = ? AND kind = 'attachment' AND deleted_at IS NULL
+       AND coalesce(json_extract(data, '$.eventId'), '') < ? ORDER BY id`,
+    )
+    .all(source.id, source.response.id)
+    .map((row) => String(row["id"]));
+}
 
 /** `files` are what the task has changed, for an agent that takes it over. */
 export function taskTurn(
@@ -150,6 +185,8 @@ export function taskTurn(
   deviceId: string,
   provider: AgentProvider,
   files: readonly string[] = [],
+  /** Where to cut the copy of the session in `pendingFork`. Null sends its messages as text. */
+  forkAt: string | null = null,
 ) {
   const state = taskTurnState(db, task.id, deviceId, provider);
   const { data, pending, retry, continuation } = state;
@@ -157,7 +194,6 @@ export function taskTurn(
   const sessionId = continuation && !fresh ? state.sessionId : null;
   // A fresh turn that failed before its session was saved left a prompt that stands on its own.
   const resend = retry && data["fresh"] === true;
-  const original = originalPrompt(task);
   const afterStart = String(lastStart(db, task.id)?.["id"] ?? "");
   const inBotFolder = data["botFolder"] === true;
   const change = pendingSwitch(db, task, deviceId);
@@ -182,6 +218,24 @@ export function taskTurn(
       inBotFolder,
       change,
     };
+  const fork = pendingFork(db, task, deviceId);
+  if (fork && forkAt)
+    return {
+      // A session that already has the conversation only needs what to do next.
+      prompt: [task.body.trim() ? task.body : continuePrompt, ...pending]
+        .filter(Boolean)
+        .join("\n\n"),
+      attachmentIds: taskAttachments(db, task.id, { original: true, afterId: "" }),
+      continuation: false,
+      fresh: false,
+      resumeSessionId: fork.sessionId,
+      forkAt,
+      inBotFolder,
+    };
+  const resumes = continuation && Boolean(sessionId || resend);
+  const original = resumes ? "" : standalonePrompt(db, task);
+  // A forked task that isn't resuming its own session starts from the earlier conversation.
+  const forked = Boolean(task.forkedFrom) && !resumes;
   let prompt = original;
   let attachmentIds = taskAttachments(db, task.id, { original: true, afterId: null });
   if (fresh) {
@@ -235,6 +289,7 @@ export function taskTurn(
     prompt,
     attachmentIds,
     continuation,
+    ...(forked ? { inheritedImageIds: forkedImages(db, task) } : {}),
     /** Starts a new session although an earlier one exists, or resends such a turn. */
     fresh: fresh || (resend && !sessionId),
     ...(sessionId ? { resumeSessionId: sessionId } : {}),

@@ -263,7 +263,11 @@ export function createHandlers({
     "projects.update": async (input) => ({ project: await projects.update(input) }),
     "tasks.list": (input) => ({ tasks: tasks.list(input).filter((task) => !task.conversation) }),
     "tasks.get": ({ id }) => ({ task: tasks.get(id) }),
-    "tasks.create": (input) => ({ task: tasks.create(input) }),
+    "tasks.create": (input) => {
+      const task = tasks.create(input);
+      workspaces?.inheritChoice(task);
+      return { task };
+    },
     "tasks.update": (input) => {
       if (
         (input.status === "working" || input.status === "queued") &&

@@ -1,6 +1,7 @@
 package board
 
 import (
+	"database/sql"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -67,6 +68,44 @@ func TestFullAccessDraftShowsModeAndQueuesInDesktop(t *testing.T) {
 	press(m, "s")
 	queued, err := m.store.Task(task.ID)
 	if err != nil || queued == nil || queued.Status != store.Queued || queued.PermissionMode != "fullAccess" || queued.Run.ID != "" {
+		t.Fatalf("expected a desktop queue entry: %+v, %v", queued, err)
+	}
+}
+
+func TestForkedDraftQueuesInDesktop(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "bottleneck.db")
+	s, err := store.OpenPath(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	project, err := s.CreateProject("app", "/app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := s.CreateTask(project.ID, "Try again", "Try again", "codex", "gpt-6-luna", "low")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`UPDATE tasks SET extra = json_set(extra, '$.forkedFrom', json('{"taskId":"a","eventId":"b"}')) WHERE id = ?`, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	m := &model{store: s, home: project.ID, merging: map[string]bool{}, width: 80, height: 24}
+	if err := m.load(); err != nil {
+		t.Fatal(err)
+	}
+	m.selected = task.ID
+	if _, _, err := m.prepare(m.current()); err == nil || !strings.Contains(err.Error(), "desktop app") {
+		t.Fatalf("a fork started without its conversation: %v", err)
+	}
+	press(m, "s")
+	queued, err := m.store.Task(task.ID)
+	if err != nil || queued == nil || queued.Status != store.Queued || queued.Run.ID != "" {
 		t.Fatalf("expected a desktop queue entry: %+v, %v", queued, err)
 	}
 }

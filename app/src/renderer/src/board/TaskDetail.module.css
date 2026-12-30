@@ -196,6 +196,14 @@
   line-height: 1.6;
 }
 
+/* Lines its icon up with the response above it. */
+.fork {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  margin: 4px 0 0 -5px;
+}
 .messageRow {
   display: flex;
   justify-content: flex-end;
@@ -345,7 +353,13 @@
   overflow: auto;
   background: var(--bg);
 }
-.editor > :first-child {
+/* The same font as the prompt, so that both columns are equally wide. */
+.editor > .forkedFrom {
+  padding: 12px max(16px, (100% - 100ch) / 2) 0;
+  font: 12.5px / 1.6 var(--mono);
+}
+.editor > :first-child:not(.forkedFrom),
+.editor > .forkedFrom + * {
   flex: 1 0 auto;
   display: flex;
   flex-direction: column;
@@ -362,10 +376,11 @@
   font: 12.5px / 1.6 var(--mono);
 }
 /* The shortcuts line under the prompt. */
-.editor > :first-child > p {
+.editor > :first-child > p,
+.editor > .forkedFrom + * > p {
   padding: 0 16px 8px;
 }
-.editor > :not(:first-child) {
+.editor > :not(:first-child, .forkedFrom + *) {
   margin: 0 16px 8px;
 }
 

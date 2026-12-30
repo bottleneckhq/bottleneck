@@ -15,6 +15,22 @@ const fields = new Set([
   "deviceId",
 ]);
 
+function fromRow(row: Record<string, unknown>): Event {
+  return eventSchema.parse({
+    ...(JSON.parse(String(row["extra"])) as object),
+    id: row["id"],
+    taskId: row["task_id"],
+    runId: row["run_id"],
+    kind: row["kind"],
+    message: row["message"],
+    data: JSON.parse(String(row["data"])) as unknown,
+    createdAt: row["created_at"],
+    updatedAt: row["updated_at"],
+    deletedAt: row["deleted_at"],
+    deviceId: row["device_id"],
+  });
+}
+
 export function createEventsRepository(db: Database) {
   return {
     list(input: {
@@ -37,21 +53,11 @@ export function createEventsRepository(db: Database) {
         ORDER BY id ${order} LIMIT ?`,
         )
         .all(...parameters)
-        .map((row) =>
-          eventSchema.parse({
-            ...(JSON.parse(String(row["extra"])) as object),
-            id: row["id"],
-            taskId: row["task_id"],
-            runId: row["run_id"],
-            kind: row["kind"],
-            message: row["message"],
-            data: JSON.parse(String(row["data"])) as unknown,
-            createdAt: row["created_at"],
-            updatedAt: row["updated_at"],
-            deletedAt: row["deleted_at"],
-            deviceId: row["device_id"],
-          }),
-        );
+        .map(fromRow);
+    },
+    get(id: string): Event | null {
+      const row = db.prepare("SELECT * FROM events WHERE id = ? AND deleted_at IS NULL").get(id);
+      return row ? fromRow(row) : null;
     },
     insert(input: Event): Event {
       const event = eventSchema.parse(input);

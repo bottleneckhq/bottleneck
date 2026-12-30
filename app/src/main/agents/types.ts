@@ -48,6 +48,11 @@ export interface SessionRequest {
   images?: PromptImage[];
   /** Continue this exact provider session; never use the CLI's most recent session. */
   resumeSessionId?: string;
+  /**
+   * Copies `resumeSessionId` into a new session that ends here, instead of continuing it: a Claude
+   * message or a Codex turn. See `findForkPoint`.
+   */
+  forkAt?: string;
   /** Invoke native compaction on the recorded session instead of starting a prompt turn. */
   compact?: boolean;
   /** Refuses every tool, for a turn that only writes text. Only Claude enforces it. */

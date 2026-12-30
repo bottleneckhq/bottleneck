@@ -88,6 +88,8 @@ in `extra`; `tasks.list` and the CLI leave it out. `ui.agentSeenAt` records the 
 `0010-agent-switch.ts` changes no tables. It raises the minimum compatible migration to
 10, because an earlier CLI sets a task back to its first agent when it queues it. Update
 the app and CLI together.
+`0011-task-forks.ts` also changes no tables. It raises the minimum to 11, because an earlier app
+or CLI would start a forked task without the conversation it came from.
 Do not rewrite applied migrations: add the next numbered migration when a
 reviewed storage change needs one.
 
@@ -384,6 +386,36 @@ openings, then lose the tasks with the oldest activity. Nothing is stored, so th
 requests don't appear in the app's usage. The app setting `search.agent` holds
 `{ provider, model }`, read by the renderer: a null provider turns agent search off, a null model uses the
 provider's smallest, and no value follows the default agent. Hidden agents never search.
+
+### Forking a conversation
+
+The fork button under a completed response, in Task Detail or the Bot pane, asks for a title and
+project, then creates a draft with `tasks.create`. The draft's prompt is empty: it is the next
+message in the conversation. `forkedFrom` holds the original task's ID and the ID of the
+response's `run.exited` event, in `extra`. The main process accepts only completed responses.
+
+The conversation is copied when the draft's first turn starts, not when it is created:
+
+- **Kept everything.** Claude and Codex copy the original session up to that response, including
+  tool output, into a new session. The original is never changed. `agents/fork-point.ts` finds
+  where to cut in the provider's own log, from the time the response finished. The run has
+  no session ID until the copy reports its own, so a failed start copies again. The first message
+  also names the folder to work in, and tells a copy of Bot's session that it is now a task's
+  agent. A slash command is sent without that note.
+- **Recent messages.** This is used when the session is on another device, its log is gone, Claude has
+  compacted it since, or the draft has another agent. The prompt holds the original request, up to
+  12,000 characters of messages before the response, the whole response, and the draft's prompt. Tool output is left
+  out. Images sent before the response are included. Grok always starts this way.
+  OpenCode and Antigravity refuse, because they shouldn't be sent replayed history.
+
+`agent.forked` records which one happened, shown as a divider. Later turns resume the fork's own
+session. A fork can be forked.
+
+The draft keeps the tags, agent, model, effort, and whether the original uses a worktree. It
+doesn't copy the permission mode or epic. Forks of OpenCode tasks go to the default agent, or
+Claude if the default can't take them. Antigravity's responses have no fork button.
+[Task worktrees](worktrees.md#lifecycle) covers what a fork's worktree starts from. The CLI queues
+forked drafts for the desktop app instead of starting them.
 
 ### Bot's sessions
 

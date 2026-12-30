@@ -104,6 +104,7 @@ export function claudeArgs(request: SessionRequest): string[] {
   // Claude records its system prompt when a session starts, so on resume this waits for compaction.
   if (request.instructions) args.push("--append-system-prompt", request.instructions);
   if (request.resumeSessionId) args.push("--resume", request.resumeSessionId);
+  if (request.forkAt) args.push("--fork-session", "--resume-session-at", request.forkAt);
   return args;
 }
 
@@ -413,6 +414,8 @@ export const claudeAdapter: AgentAdapter = {
           const sessionId = string(event["session_id"]);
           if (request.compact && sessionId !== request.resumeSessionId)
             throw new Error("Claude did not resume the requested session.");
+          if (request.forkAt && sessionId === request.resumeSessionId)
+            throw new Error("Claude did not copy the session. Update Claude Code and try again.");
           activeSession = sessionId;
           const model = string(event["model"]).trim();
           if (sessionId)
@@ -582,7 +585,7 @@ export const claudeAdapter: AgentAdapter = {
         }
         controls.send({
           type: "user",
-          session_id: request.resumeSessionId ?? "",
+          session_id: request.forkAt ? "" : (request.resumeSessionId ?? ""),
           uuid: promptId,
           message: { role: "user", content: request.compact ? "/compact" : claudeContent(request) },
           parent_tool_use_id: null,

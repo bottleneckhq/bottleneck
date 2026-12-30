@@ -472,7 +472,7 @@ starting, asking, or finishing. Other changes, such as a card move, add only 1 m
 | `tasks.diff`         | `{ id, directory?, compare? }`                                                                          | `{ taskId, branch, files, truncated }`: a bounded diff, by default pending changes  |
 | `tasks.diffFile`     | `{ id, path, directory?, compare? }`                                                                    | `{ taskId, file }`: one file of that diff with every unchanged line                 |
 | `tasks.diffOptions`  | `{ id, directory? }`                                                                                    | `{ taskId, branch, targetBranch, branches, latestTurn, commits }` for `compare`     |
-| `tasks.create`       | `{ projectId, title, body, provider?, model?, effortLevel?, tags?, attachments? }`                      | `{ task: Task }` with status `draft`                                                |
+| `tasks.create`       | `{ projectId, title, body, provider?, model?, effortLevel?, tags?, attachments?, forkedFrom? }`         | `{ task: Task }` with status `draft`                                                |
 | `tasks.update`       | `{ id, projectId?, title?, body?, status?, needsInputReason?, provider?, model?, effortLevel?, tags?, attachments?, context?, interrupt? }` | `{ task: Task }` |
 | `tasks.move`         | `{ id, columnId, action?, discardUnmerged? }`                                                           | `{ task: Task, workspace }`: the merge it started, or null                          |
 | `tasks.delete`       | `{ id }`                                                                                                | `{ task: Task }`, now archived                                                      |
@@ -495,7 +495,8 @@ Entity fields:
 - **Epic:** `projectId`, `title`, `body` (notes on the plan and goal). Its tasks are the
   ones with its ID in `epicId`.
 - **Task:** `projectId`, `epicId` (absent when the task has no epic), `title`, `body`, `status`, `needsInputReason`,
-  `provider`, `model`, `effortLevel`, `tags`, and optional `placement`. `status` is one of `draft`, `queued`,
+  `provider`, `model`, `effortLevel`, `tags`, and optional `placement` and `forkedFrom`
+  (`{ taskId, eventId }`: the response whose conversation it continues). `status` is one of `draft`, `queued`,
   `working`, `needs_input`, `pending_approval`, or `done`.
   When status is `needs_input`, `needsInputReason` is `question`, `permission`,
   `auth`, `budget`, or null if someone moved the task there by hand. It is null

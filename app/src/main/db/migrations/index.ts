@@ -10,6 +10,7 @@ import { taskArchive } from "./0007-task-archive.js";
 import { usageHistory } from "./0008-usage-history.js";
 import { epicsTable } from "./0009-epics-table.js";
 import { agentSwitch } from "./0010-agent-switch.js";
+import { taskForks } from "./0011-task-forks.js";
 
 export const migrations = [
   initial,
@@ -22,4 +23,5 @@ export const migrations = [
   usageHistory,
   epicsTable,
   agentSwitch,
+  taskForks,
 ];

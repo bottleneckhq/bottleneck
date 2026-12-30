@@ -36,6 +36,10 @@ started in the folder.
    its slot and stays Queued. Uncommitted changes in the project folder are not
    included, and activity says so. If setup fails, the worktree is removed and
    the task moves to Needs input with the output.
+   A [forked task](data-architecture.md#forking-a-conversation) starts from the original task's
+   last saved commit as of the response it was forked from, and has the same target branch. It
+   starts from the target branch instead if that work has been merged, its commit is gone, or
+   you pick a different target or put the fork in an epic with a different branch.
 2. **Run.** The agent starts in the worktree. Replies use the same folder, so
    provider sessions resume.
 3. **Save.** After every turn, including failed and stopped ones, Bottleneck

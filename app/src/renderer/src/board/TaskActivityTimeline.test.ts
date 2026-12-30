@@ -137,3 +137,14 @@ it("shows short task and epic labels on links in the original prompt and later u
   expect(html).toContain(`title="Open epic ${epicReference}">Epic 813355</button>.`);
   expect(html.match(/<button\b/g)).toHaveLength(3);
 });
+
+it("offers a fork under a response, with the message it answers", () => {
+  const response = event("exit", "run.exited", { message: "All done." });
+  const forkFrom = vi.fn((candidate: Event) => (candidate === response ? () => {} : undefined));
+  const turns = [turn("original", [], [event("status", "agent.status"), response])];
+  const html = render({ turns, forkFrom });
+  expect(html).toMatch(/All done\..*aria-label="Fork as a new task"/);
+  expect(html.match(/Fork as a new task"/g)).toHaveLength(2);
+  expect(forkFrom).toHaveBeenCalledWith(response, "Original prompt");
+  expect(render({ turns })).not.toContain("Fork as a new task");
+});

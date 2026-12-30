@@ -1,10 +1,19 @@
 import type { AttachmentArtifact, Event, Run } from "#schema";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { api } from "../api";
 import styles from "../App.module.css";
 import { activityTurns } from "./activity-events";
 import { AttachmentList, type ImagePreview } from "./Attachments";
+import { forkableRun, ForkNavigation } from "./fork-task";
 import { openTaskFileLink, type OpenFileLink, type TaskFilePreview } from "./links";
 import { TaskActivityTimeline } from "./TaskActivityTimeline";
 import detail from "./TaskDetail.module.css";
@@ -48,6 +57,7 @@ export function TaskActivity({
   active?: boolean;
   compacting?: boolean;
 }) {
+  const fork = useContext(ForkNavigation);
   const [events, setEvents] = useState<Event[]>([]);
   const [loading, setLoading] = useState<Page | null>("latest");
   const [hasOlder, setHasOlder] = useState(false);
@@ -304,6 +314,13 @@ export function TaskActivity({
           fold={fold}
           imagesFor={imagesFor}
           openFile={openFile}
+          forkFrom={
+            fork &&
+            ((response, prompt) => {
+              const run = forkableRun(response, runs);
+              return run && (() => fork({ taskId, response, run, prompt }));
+            })
+          }
           compacting={compacting}
         />
         {loading === "latest" && (

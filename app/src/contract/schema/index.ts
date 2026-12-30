@@ -78,6 +78,7 @@ export {
   projectSchema,
   runSchema,
   settingSchema,
+  taskForkSchema,
   taskSchema,
   tokenUsageSchema,
 } from "./entities.js";

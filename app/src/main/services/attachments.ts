@@ -162,6 +162,8 @@ export function createAttachmentsService(
         log.run(attachment.id, timestamp);
       }
     },
+    /** Leaves out attachments whose file is gone. */
+    available: (ids: string[]) => ids.filter((id) => sent(id) && find(id)),
     /** Files for sent attachments, in order. A missing file fails the turn rather than dropping it. */
     images(ids: string[]): PromptImage[] {
       return ids.map((id) => {

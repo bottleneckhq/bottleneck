@@ -2328,6 +2328,103 @@ test("changing the branch without a worktree switches the project folder safely"
   await f.finish(next);
 });
 
+test("a fork gets its own worktree with the original's work up to its response", async () => {
+  const f = setup();
+  const task = f.queue(f.projectId);
+  const original = (await f.session(1)).request.cwd;
+  writeFileSync(join(original, "first.txt"), "first\n");
+  await f.finish(task);
+  const response = f.events(task.id, "run.exited")[0]!;
+  await f.handlers["tasks.respond"]!({ id: task.id, message: "More" });
+  await f.session(2);
+  writeFileSync(join(original, "second.txt"), "second\n");
+  await f.finish(task);
+
+  const { task: made } = await f.handlers["tasks.create"]!({
+    projectId: f.projectId,
+    title: "Another way",
+    body: "Another way",
+    forkedFrom: { taskId: task.id, eventId: response.id },
+  });
+  await f.handlers["tasks.update"]!({ id: made.id, status: "queued" });
+  const { cwd } = (await f.session(3)).request;
+  expect(cwd).not.toBe(original);
+  expect(existsSync(join(cwd, "first.txt"))).toBe(true);
+  expect(existsSync(join(cwd, "second.txt"))).toBe(false);
+  // That work is unmerged in the fork too, even if its own turn changes nothing.
+  await f.finish(f.tasks.get(made.id));
+  expect(f.workspaces.state(made.id)).toMatchObject({ targetBranch: "develop", unmerged: true });
+  await f.handlers["tasks.merge"]!({ id: made.id });
+  await f.landed(made.id);
+  expect(existsSync(join(f.repo, "first.txt"))).toBe(true);
+  expect(existsSync(join(f.repo, "second.txt"))).toBe(false);
+  expect(existsSync(join(original, "second.txt"))).toBe(true);
+  expect(f.report).not.toHaveBeenCalled();
+});
+
+test("a fork of merged work starts from the target branch", async () => {
+  const f = setup();
+  const task = f.queue(f.projectId);
+  writeFileSync(join((await f.session(1)).request.cwd, "first.txt"), "first\n");
+  await f.finish(task);
+  const response = f.events(task.id, "run.exited")[0]!;
+  await f.handlers["tasks.merge"]!({ id: task.id });
+  await f.landed(task.id);
+  const { task: made } = await f.handlers["tasks.create"]!({
+    projectId: f.projectId,
+    title: "Another way",
+    body: "Another way",
+    forkedFrom: { taskId: task.id, eventId: response.id },
+  });
+  await f.handlers["tasks.update"]!({ id: made.id, status: "queued" });
+  const { cwd } = (await f.session(2)).request;
+  expect(log(cwd)).toEqual(log(f.repo));
+  expect(f.events(made.id, "workspace.committed")).toEqual([]);
+  await f.finish(f.tasks.get(made.id));
+});
+
+test("a fork that joins an epic starts from the epic's branch", async () => {
+  const f = setup({ config: { enabled: false } });
+  const epic = f.epic(f.projectId);
+  await f.workspaces.setEpicBranch(epic.id, "epic/checkout");
+  // The original worked in the project folder, but the epic's tasks need worktrees.
+  const task = f.queue(f.projectId);
+  await f.session(1);
+  await f.finish(task);
+  const plain = f.events(task.id, "run.exited")[0]!;
+  const other = f.tasks.create({ projectId: f.projectId, title: "Other", body: "Other" });
+  f.settings.update({
+    scope: "project",
+    projectId: f.projectId,
+    key: taskWorktreeKey(other.id),
+    value: true,
+  });
+  await f.handlers["tasks.update"]!({ id: other.id, status: "queued" });
+  writeFileSync(join((await f.session(2)).request.cwd, "other.txt"), "1\n");
+  await f.finish(other);
+  const worktree = f.events(other.id, "run.exited")[0]!;
+
+  let count = 2;
+  for (const response of [plain, worktree]) {
+    const { task: made } = await f.handlers["tasks.create"]!({
+      projectId: f.projectId,
+      title: "Another way",
+      body: "Another way",
+      forkedFrom: { taskId: response.taskId, eventId: response.id },
+    });
+    await f.join(f.tasks.get(made.id), epic.id);
+    await f.handlers["tasks.update"]!({ id: made.id, status: "queued" });
+    const { cwd } = (await f.session(++count)).request;
+    expect(f.workspaces.state(made.id)).toMatchObject({
+      worktree: true,
+      targetBranch: "epic/checkout",
+    });
+    // The original's commits belong on develop.
+    expect(existsSync(join(cwd, "other.txt"))).toBe(false);
+    await f.finish(f.tasks.get(made.id));
+  }
+});
+
 test("an epic's tasks start from its branch and merge into it", async () => {
   const f = setup({ config: { enabled: false } });
   const epic = f.epic(f.projectId);

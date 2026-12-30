@@ -135,6 +135,10 @@ An epic's optional `branch` is the local Git branch its tasks start from and mer
 read-only here: only the app's own window can set or rename it. `epics.setTask` moves the
 task's open worktrees to that branch in the background, when they can move without conflicts.
 
+`tasks.create` takes an optional `forkedFrom: { taskId, eventId }`, which continues another task's
+conversation from one response. `eventId` is that response's `run.exited` event, and its run must
+have completed. The task keeps `forkedFrom`, and `body` is the next message.
+
 `settings.get` and `settings.update` identify a setting by `scope`, `projectId`,
 and `key`. App scope requires `projectId: null`; project scope requires a live
 project ID. A missing setting returns `{ setting: null }`, distinct from an
