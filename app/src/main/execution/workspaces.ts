@@ -992,6 +992,7 @@ export function createWorkspaces({
       ...(workspace.gitDir ? { gitDir: workspace.gitDir } : {}),
       deleteBranch,
       discard,
+      preserveChanges: !discard && workspace.artifact.mergedCommit !== null,
     });
     // Fails while anything else is in it, such as the task's other worktrees, which must stay.
     if (inTaskFolder(workspace)) await rmdir(dirname(workspace.path)).catch(() => {});
@@ -1099,7 +1100,7 @@ export function createWorkspaces({
       const status = db
         .prepare("SELECT status FROM tasks WHERE id = ? AND deleted_at IS NULL")
         .get(task.id)?.["status"];
-      if (status !== task.status || pendingReplies(db, task.id).length > 0)
+      if (status !== task.status || hasActiveRun(task.id) || pendingReplies(db, task.id).length > 0)
         throw new Error(
           landed.length > 0
             ? "The task changed while it was merging."
@@ -1285,8 +1286,15 @@ export function createWorkspaces({
         }
         assertUnchanged();
         if (changed.length > 1) assertCombined(await localEdits(changed));
+        for (const workspace of waiting) {
+          if ((await hasUncommitted(workspace.path, workspace.copied)) !== false)
+            throw new Error(
+              `The task's worktree changed during the merge${inDirectory(workspace)}. Check its files and merge again.`,
+            );
+        }
         const final = changed.at(-1);
         for (const { workspace, targetCommit } of changed) {
+          assertUnchanged();
           landing = workspace;
           const target = workspace.artifact.baseBranch;
           const commit = await landSquashed(workspace.path, {

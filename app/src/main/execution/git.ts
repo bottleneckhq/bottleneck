@@ -253,6 +253,8 @@ interface OwnedWorktree {
   owner: string;
   gitDir?: string | undefined;
   deleteBranch: boolean;
+  /** Let Git refuse removal if a successfully merged checkout has fresh edits. */
+  preserveChanges?: boolean;
   /** The task was deleted, so whatever state its worktree is in goes too. */
   discard?: boolean;
 }
@@ -284,7 +286,14 @@ async function removeRegisteredWorktree(folder: string, input: OwnedWorktree): P
     throw new Error(`The worktree registration no longer belongs to this task: ${path}`);
 
   const tip = input.deleteBranch ? await branchCommit(main.path, input.branch) : null;
-  if (entry) await git(main.path, [...internal, "worktree", "remove", "--force", path]);
+  if (entry)
+    await git(main.path, [
+      ...internal,
+      "worktree",
+      "remove",
+      ...(input.preserveChanges ? [] : ["--force"]),
+      path,
+    ]);
   // A different checkout can have taken the branch while the folder was being removed.
   if (tip && !(await registeredWorktrees(main.path)).some((worktree) => worktree.branch === ref))
     await git(main.path, [...internal, "update-ref", "-d", ref, tip]);
@@ -1358,9 +1367,21 @@ export async function worktreeBase(worktree: string, target: string) {
 }
 
 /** Whether a folder's repository has uncommitted changes, or null when Git can't tell. */
-export async function hasUncommitted(folder: string): Promise<boolean | null> {
+export async function hasUncommitted(
+  folder: string,
+  copiedPaths: readonly string[] = [],
+): Promise<boolean | null> {
   if (!(await isRepository(folder))) return null;
-  return (await git(folder, ["status", "--porcelain"])).trim() !== "";
+  return (
+    (await git(folder, [
+      "status",
+      "--porcelain",
+      "--untracked-files=normal",
+      "--ignore-submodules=none",
+      "--",
+      ...copiedPaths.map((path) => `:(top,literal,exclude)${path}`),
+    ])) !== ""
+  );
 }
 
 /** Every uncommitted change in a folder's repository, including untracked files. */

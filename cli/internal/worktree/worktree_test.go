@@ -458,6 +458,42 @@ func TestFailedCheck(t *testing.T) {
 	}
 }
 
+func TestCheckLeavesUncommittedChanges(t *testing.T) {
+	identity(t)
+	w := newWorld(t)
+	w.config("echo late > late.txt")
+	run(t, w.repo, "config", "status.showUntrackedFiles", "no")
+	w.write("a.txt")
+
+	_, err := Merge(w.s, w.task.ID, "Add a", Choice{})
+	if err == nil || !strings.Contains(err.Error(), "worktree changed during the merge") {
+		t.Fatalf("expected the merge to stop, got %v", err)
+	}
+	if log := run(t, w.repo, "log", "--format=%s", "main"); log != "first" {
+		t.Fatalf("target changed: %s", log)
+	}
+	if data, err := os.ReadFile(filepath.Join(w.path, "late.txt")); err != nil || string(data) != "late\n" {
+		t.Fatalf("uncommitted work was lost: %q, %v", data, err)
+	}
+}
+
+func TestMergedCleanupKeepsNewEdits(t *testing.T) {
+	w := newWorld(t)
+	tree := w.list()[0]
+	commit := run(t, w.repo, "rev-parse", "HEAD")
+	if err := w.s.Tx(func(c *store.Conn) error { return c.SetMerged(tree, commit) }); err != nil {
+		t.Fatal(err)
+	}
+	w.write("late.txt")
+	if err := w.finish(); err == nil {
+		t.Fatal("expected Git to refuse to remove a dirty worktree")
+	}
+	if data, err := os.ReadFile(filepath.Join(w.path, "late.txt")); err != nil || string(data) != "x" {
+		t.Fatalf("uncommitted work was lost: %q, %v", data, err)
+	}
+	run(t, w.repo, "show-ref", "--verify", ref(w.branch))
+}
+
 func TestStopsWhenTaskIsPickedUpDuringCheck(t *testing.T) {
 	identity(t)
 	w := newWorld(t)

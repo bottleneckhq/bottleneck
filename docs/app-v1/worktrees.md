@@ -77,6 +77,12 @@ detail. It stays the same if the project folder switches. If the target is check
 If the target moves during the check, the merge and
 check run again.
 
+In both the desktop app and the CLI, uncommitted changes found in the task's
+worktree after checks stop the merge. Review those files before retrying.
+Copied files still stay out of the merge. Cleanup leaves the worktree and its
+branch in place if Git finds uncommitted edits or untracked files, including
+copied files that the task stopped ignoring.
+
 **Uncommitted edits in the way are your call.** The checked-out target can have
 uncommitted edits to files the merge changes, for example from a task working directly
 in the project folder. The merge dialog lists those files and offers:

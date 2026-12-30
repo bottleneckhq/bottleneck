@@ -1407,6 +1407,39 @@ test("a reply sent while the check runs cancels the merge", async () => {
   expect(f.messages(task.id, "workspace.merge_failed")[0]).toMatch(/nothing was merged/);
 });
 
+test("uncommitted changes made during the check stop the merge", async () => {
+  const f = setup({ config: { checkCommand: "echo late edit > late.txt" } });
+  git(f.repo, "config", "status.showUntrackedFiles", "no");
+  const task = f.queue(f.projectId);
+  const { cwd } = (await f.session(1)).request;
+  writeFileSync(join(cwd, "a.txt"), "agent changes\n");
+  await f.finish(task);
+
+  f.workspaces.merge(task.id);
+
+  expect((await f.settled(task.id)).error).toMatch(/worktree changed during the merge/);
+  expect(log(f.repo)).toEqual(["Initial"]);
+  expect(readFileSync(join(cwd, "late.txt"), "utf8")).toBe("late edit\n");
+});
+
+test("merge cleanup keeps a worktree with edits made after landing", async () => {
+  const f = setup();
+  const task = f.queue(f.projectId);
+  const { cwd } = (await f.session(1)).request;
+  writeFileSync(join(cwd, "a.txt"), "agent changes\n");
+  await f.finish(task);
+
+  await f.workspaces.requestMerge(
+    task.id,
+    async ({ message }) => ({ message }),
+    () => writeFileSync(join(cwd, "late.txt"), "late edit\n"),
+  );
+
+  await f.landed(task.id);
+  expect(log(f.repo)).toEqual(["Fix the login", "Initial"]);
+  expect(readFileSync(join(cwd, "late.txt"), "utf8")).toBe("late edit\n");
+});
+
 test("pending lines follow a worktree task to its target branch", async () => {
   const f = setup({ config: { copyFiles: [".env"], setupCommand: "" } });
   writeFileSync(join(f.repo, ".env"), "SECRET=1\n");

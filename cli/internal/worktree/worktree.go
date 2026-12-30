@@ -41,8 +41,12 @@ func WouldDiscard(list []store.Worktree) bool {
 	return false
 }
 
-func dirty(dir string) bool {
-	out, err := git(quick, dir, "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none")
+func dirty(dir string, copiedPaths ...string) bool {
+	args := []string{"status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none", "--"}
+	for _, path := range copiedPaths {
+		args = append(args, ":(top,literal,exclude)"+path)
+	}
+	out, err := git(quick, dir, args...)
 	return err != nil || out != ""
 }
 
@@ -161,7 +165,11 @@ func remove(w store.Worktree, discard bool) error {
 	}
 	tip, tipErr := git(quick, main, "rev-parse", "--verify", "--quiet", ref(w.Branch)+"^{commit}")
 	if entry != nil {
-		if _, err := git(slow, main, "worktree", "remove", "--force", path); err != nil {
+		args := []string{"worktree", "remove"}
+		if discard {
+			args = append(args, "--force")
+		}
+		if _, err := git(slow, main, append(args, path)...); err != nil {
 			return err
 		}
 	}

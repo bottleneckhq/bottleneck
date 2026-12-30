@@ -186,6 +186,11 @@ func (m *merger) merge() error {
 				return err
 			}
 		}
+		for _, w := range waiting {
+			if dirty(w.Path, w.Copied...) {
+				return fmt.Errorf("the task's worktree changed during the merge%s. Check its files and merge again", w.In())
+			}
+		}
 		moved := false
 		for _, p := range changed {
 			if err := m.unchanged(); err != nil {
