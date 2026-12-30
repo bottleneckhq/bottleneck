@@ -202,7 +202,7 @@ column for its status, whatever the column's rules or `whenFinished` say.
 | `finish` | Marks the task done. Never merges, and fails if that would delete unmerged work, unless `discardUnmerged` is set |
 | `stop`   | Stops the agent and returns the task to Draft |
 
-A column's `buttons` are the ones above the reply box in Task Detail. A button stores a label, an
+A column's `buttons` appear in saved order above the reply box in Task Detail. A button stores a label, an
 `action`, and `to`, the column the card goes to. The action is one of those above or `merge`,
 and replaces what `to` does when a card arrives: a button that only moves a card to a column
 that runs agents starts none, while dragging the card there does. Only `finish` and `merge`

@@ -80,7 +80,8 @@
   border-color: var(--status-needs-input);
 }
 
-.tile[data-drop] {
+.tile[data-drop],
+.button[data-drop] {
   outline: 2px dashed var(--accent);
   outline-offset: -2px;
 }
@@ -246,6 +247,14 @@
 
 .button > small {
   flex-basis: 100%;
+}
+
+.grip:not(:disabled) {
+  cursor: grab;
+}
+
+.grip:active:not(:disabled) {
+  cursor: grabbing;
 }
 
 .addButton {

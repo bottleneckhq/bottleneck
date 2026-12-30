@@ -155,6 +155,8 @@ to return to the board. Reopen **Edit board** to resume unsaved edits.
 - **When the agent needs input:** on the column for working cards, rules can separate questions
   and failures, permission requests, and sign-in problems.
 - **Task detail buttons:** up to three per column, shown beside the status above the reply box.
+  Drag the grips to set the order, or focus a grip and use the up and down arrow keys.
+  Save the board to apply the new order in Task Detail. Reordering keeps the same **Main** button.
   Choose one as **Main** to highlight it and press it with Cmd/Ctrl+Shift+Enter; until you do,
   it is the first. Pick what each does (**Merge**, **Mark done**, **Run agent**,
   **Only move**, or **Stop agent**) and the column it moves the task to. A button does its own

@@ -16,6 +16,7 @@ import {
   canSend,
   checkLayout,
   findColumn,
+  mainButton,
   relocateCards,
   resolveColumn,
   stackSide,
@@ -272,6 +273,16 @@ export const chooseMainButton = (
     to,
     ...(position === index && index > 0 && { main: true }),
   }));
+
+/** Moves a button without changing which action is highlighted or has the shortcut. */
+export function moveButton(column: BoardColumn, from: number, to: number): BoardColumn["buttons"] {
+  const { buttons } = column;
+  if (from === to || !buttons[from] || !buttons[to]) return buttons;
+  const main = mainButton(column)!;
+  const next = [...buttons];
+  next.splice(to, 0, ...next.splice(from, 1));
+  return chooseMainButton(next, next.indexOf(main));
+}
 
 export interface DraftReview {
   errors: LayoutIssue[];

@@ -10,7 +10,7 @@ import {
   type ButtonAction,
   type Task,
 } from "#schema";
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 
 import app from "../App.module.css";
 import {
@@ -38,6 +38,7 @@ import {
   changeAction,
   chooseMainButton,
   draftFromPreset,
+  moveButton,
   moveColumn,
   raiseRule,
   removeColumn,
@@ -57,6 +58,7 @@ import { errorMessage, statusLabels } from "./task-display";
 import { arrivalLabels, WorkflowMap } from "./WorkflowMap";
 
 const columnDragType = "application/x-bottleneck-column";
+const buttonDragType = "application/x-bottleneck-task-button";
 
 const arrivalHelp: Record<BoardColumn["arrival"]["action"], string> = {
   none: "The card moves, and its agent carries on as it was.",
@@ -102,6 +104,9 @@ export function BoardEditor({
   const [draft, setDraft] = useState<BoardDraft>({ layout: saved, moves: {} });
   const [chosenId, setChosenId] = useState(initialColumnId);
   const [dropIndex, setDropIndex] = useState<number | null>(null);
+  const [buttonDropIndex, setButtonDropIndex] = useState<number | null>(null);
+  const draggedButton = useRef<{ column: BoardColumn; index: number } | null>(null);
+  const buttonHandles = useRef<(HTMLButtonElement | null)[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const buttonHelp = useId();
@@ -127,6 +132,16 @@ export function BoardEditor({
   }
   const edit = (changes: Partial<BoardColumn>) =>
     change(updateColumn(layout, selected.id, changes));
+
+  function reorderButton(from: number, to: number) {
+    const buttons = moveButton(selected, from, to);
+    if (buttons !== selected.buttons) edit({ buttons });
+  }
+
+  function endButtonDrag() {
+    draggedButton.current = null;
+    setButtonDropIndex(null);
+  }
 
   function replace(next: BoardDraft) {
     setError(null);
@@ -531,6 +546,11 @@ export function BoardEditor({
 
           <div className={styles.group} role="group" aria-label="Task detail buttons">
             <span className={styles.groupLabel}>Task detail buttons</span>
+            {selected.buttons.length > 1 && (
+              <small id={`${buttonHelp}-order`}>
+                Drag the grips to reorder, or focus a grip and use the up and down arrow keys.
+              </small>
+            )}
             {selected.buttons.map((button, index) => {
               const setButton = (changes: Partial<typeof button>) =>
                 edit({
@@ -540,7 +560,64 @@ export function BoardEditor({
                 });
               const targets = buttonTargets(layout, selected, button.action);
               return (
-                <div key={index} className={styles.button}>
+                <div
+                  key={index}
+                  className={styles.button}
+                  data-drop={buttonDropIndex === index ? "" : undefined}
+                  onDragOver={(event) => {
+                    const source = draggedButton.current;
+                    if (disabled || source?.column !== selected || source.index === index) return;
+                    if (!event.dataTransfer.types.includes(buttonDragType)) return;
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = "move";
+                    setButtonDropIndex(index);
+                  }}
+                  onDragLeave={(event) => {
+                    if (
+                      event.relatedTarget instanceof Node &&
+                      event.currentTarget.contains(event.relatedTarget)
+                    )
+                      return;
+                    setButtonDropIndex(null);
+                  }}
+                  onDrop={(event) => {
+                    const source = draggedButton.current;
+                    if (disabled || source?.column !== selected) return;
+                    if (!event.dataTransfer.types.includes(buttonDragType)) return;
+                    event.preventDefault();
+                    endButtonDrag();
+                    reorderButton(source.index, index);
+                  }}
+                >
+                  {selected.buttons.length > 1 && (
+                    <button
+                      ref={(element) => {
+                        buttonHandles.current[index] = element;
+                      }}
+                      type="button"
+                      className={`${app.iconButton} ${styles.grip}`}
+                      aria-label={`Reorder button ${index + 1} (${buttonLabel(layout, button)})`}
+                      aria-describedby={`${buttonHelp}-order`}
+                      aria-keyshortcuts="ArrowUp ArrowDown"
+                      title="Drag to reorder"
+                      draggable={!disabled}
+                      onDragStart={(event) => {
+                        draggedButton.current = { column: selected, index };
+                        event.dataTransfer.setData(buttonDragType, String(index));
+                        event.dataTransfer.effectAllowed = "move";
+                      }}
+                      onDragEnd={endButtonDrag}
+                      onKeyDown={(event) => {
+                        if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+                        event.preventDefault();
+                        const to = index + (event.key === "ArrowUp" ? -1 : 1);
+                        reorderButton(index, to);
+                        buttonHandles.current[to]?.focus();
+                      }}
+                    >
+                      <GripIcon />
+                    </button>
+                  )}
                   <input
                     aria-label={`Button ${index + 1} label`}
                     value={button.label ?? ""}

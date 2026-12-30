@@ -1059,34 +1059,31 @@ export function TaskDetail({
       : hasReplyContent(replyDraft));
   const next = { "data-next": "", ...(!replying && { className: styles.primary }) };
 
-  // The main button comes last, at the end of the line.
-  const columnButtons = [...buttons]
-    .sort((a, b) => Number(a.main) - Number(b.main))
-    .map((button) => (
-      <button
-        key={buttons.indexOf(button)}
-        type="button"
-        {...(button.main && next)}
-        title={button.description}
-        disabled={!canPress(button)}
-        aria-describedby={gaugeByRetry && button === runButton ? resumeDescription : undefined}
-        onClick={() => void press(button)}
-      >
-        {merging && button === mergeButton ? "Merging…" : button.label}
-        {button.main && (
-          <>
-            {" "}
-            <kbd>⌘⇧↵</kbd>
-          </>
-        )}
-        {editableDraft && button === runButton && !button.main && (
-          <>
-            {" "}
-            <kbd>⌘↵</kbd>
-          </>
-        )}
-      </button>
-    ));
+  const columnButtons = buttons.map((button, index) => (
+    <button
+      key={index}
+      type="button"
+      {...(button.main && next)}
+      title={button.description}
+      disabled={!canPress(button)}
+      aria-describedby={gaugeByRetry && button === runButton ? resumeDescription : undefined}
+      onClick={() => void press(button)}
+    >
+      {merging && button === mergeButton ? "Merging…" : button.label}
+      {button.main && (
+        <>
+          {" "}
+          <kbd>⌘⇧↵</kbd>
+        </>
+      )}
+      {editableDraft && button === runButton && !button.main && (
+        <>
+          {" "}
+          <kbd>⌘↵</kbd>
+        </>
+      )}
+    </button>
+  ));
   const ownMerge = offersOwnMerge && (
     <button type="button" {...(!hasMain && next)} disabled={!canFinish} onClick={finish}>
       {merging ? "Merging…" : "Merge"} {!hasMain && <kbd>⌘⇧↵</kbd>}

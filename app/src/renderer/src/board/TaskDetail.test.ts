@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { BOARD_COLUMN_IDS as ids, uuidv7, type Project, type Task, type TaskStatus } from "#schema";
 
 import { standardLayout } from "../../../shared/board-layout";
-import { updateColumn } from "./board-draft";
+import { moveButton, updateColumn } from "./board-draft";
 import { TaskDetail } from "./TaskDetail";
 import type { BoardState } from "./use-board";
 
@@ -210,6 +210,22 @@ describe("task workspace", () => {
       />Save draft <kbd>⌘S<\/kbd><\/button><button[^>]*>Park <kbd>⌘⇧↵<\/kbd><\/button>/,
     );
     expect(draft).not.toContain("Queue <kbd>");
+  });
+
+  it("renders reordered buttons in place and keeps the original main action", () => {
+    const before = updateColumn(standardLayout, ids.review, {
+      buttons: [
+        { label: "Try again", action: "run", to: ids.queued },
+        { label: "Ship", action: "finish", to: ids.done },
+        { label: "Send to drafts", action: "stop", to: ids.drafts },
+      ],
+    });
+    const column = before.columns.find(({ id }) => id === ids.review)!;
+    const layout = updateColumn(before, ids.review, { buttons: moveButton(column, 0, 1) });
+
+    expect(render("pending_approval", {}, board.defaults, layout)).toMatch(
+      />Ship<\/button><button[^>]*_primary_[^>]*>Try again <kbd>⌘⇧↵<\/kbd><\/button><button[^>]*>Send to drafts<\/button>/,
+    );
   });
 
   it("keeps the reply field visible on completed tasks so iteration can continue", () => {
