@@ -469,8 +469,9 @@ LobeHub. The marks are trademarks of their respective owners.
 Select a task from the board or global task search to open its workspace. Use the
 pane menu, **⌘D**, or **⌘⇧D** to split it. Each task remembers its layout when
 reopened, even after pressing Esc, marking the task done, or restarting
-Bottleneck. Task workspaces stay out of the navbar. To keep a task there, click
-**Open in new tab** in its header, which opens its details in a new workspace tab.
+Bottleneck. Task workspaces stay out of the navbar. To open a task's details in a
+new navbar workspace tab, click **Open in new tab** in its header or Cmd-click
+(Ctrl-click on Windows/Linux) its toast.
 Press Esc to return to the board. Terminals in the workspace keep running until you mark the task done,
 close their pane, or quit Bottleneck. Closing the last pane also closes it, and
 resets the layout to the task details alone.

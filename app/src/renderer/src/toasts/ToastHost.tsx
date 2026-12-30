@@ -5,22 +5,27 @@ import { dialogOpen } from "../board/shortcuts";
 import styles from "./ToastHost.module.css";
 import type { Toast } from "./use-toasts";
 
+interface ToastActions {
+  /** Whether the task is still on the board; an archived one can't be opened. */
+  canOpenTask: (taskId: string) => boolean;
+  /** The open actions return whether navigation succeeded. */
+  onOpenTask: (taskId: string) => boolean;
+  onOpenTaskInTab: (taskId: string) => Promise<boolean>;
+  onDismiss: (id: string) => void;
+}
+
 function ToastCard({
   toast,
   paused,
   durationMs,
   canOpenTask,
   onOpenTask,
+  onOpenTaskInTab,
   onDismiss,
-}: {
+}: ToastActions & {
   toast: Toast;
   paused: boolean;
   durationMs: number;
-  /** Whether the task is still on the board; an archived one can't be opened. */
-  canOpenTask: (taskId: string) => boolean;
-  /** Returns false when the user chose to stay on unsaved changes. */
-  onOpenTask: (taskId: string) => boolean;
-  onDismiss: (id: string) => void;
 }) {
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -69,8 +74,10 @@ function ToastCard({
         <button
           type="button"
           className={`${styles.content} ${styles.open}`}
-          onClick={() => {
-            if (onOpenTask(taskId)) onDismiss(toast.id);
+          onClick={async (event) => {
+            const opened =
+              event.metaKey || event.ctrlKey ? await onOpenTaskInTab(taskId) : onOpenTask(taskId);
+            if (opened) onDismiss(toast.id);
           }}
         >
           {content}
@@ -96,16 +103,12 @@ export function ToastHost({
   durationMs,
   canOpenTask,
   onOpenTask,
+  onOpenTaskInTab,
   onDismiss,
-}: {
+}: ToastActions & {
   toasts: readonly Toast[];
   announcement: Toast | undefined;
   durationMs: number;
-  /** Whether the task is still on the board; an archived one can't be opened. */
-  canOpenTask: (taskId: string) => boolean;
-  /** Returns false when the user chose to stay on unsaved changes. */
-  onOpenTask: (taskId: string) => boolean;
-  onDismiss: (id: string) => void;
 }) {
   const [paused, setPaused] = useState(false);
 
@@ -160,6 +163,7 @@ export function ToastHost({
               durationMs={durationMs}
               canOpenTask={canOpenTask}
               onOpenTask={onOpenTask}
+              onOpenTaskInTab={onOpenTaskInTab}
               onDismiss={onDismiss}
             />
           ))}

@@ -489,6 +489,24 @@ it("opens a toast's task in its workspace, unless the task is gone", () => {
   expect(shown()[1]).toBe("workspace:found");
 });
 
+it("opens a toast's task in a new navbar workspace tab on request", async () => {
+  mocks.board.tasks = [card("found")];
+  vi.stubGlobal("window", { ...window, crypto: { randomUUID: () => "pane" } });
+  const host = find(App(), ToastHost)?.props as ReactModule.ComponentProps<typeof ToastHost>;
+  mocks.setState.mockClear();
+  mocks.tabs.addWithLayout.mockResolvedValueOnce("new");
+
+  await expect(host.onOpenTaskInTab("found")).resolves.toBe(true);
+  expect(mocks.tabs.addWithLayout).toHaveBeenCalledExactlyOnceWith("Task found", {
+    paneId: "pane",
+    content: { kind: "task", id: "found" },
+  });
+  expect(mocks.setState).toHaveBeenCalledWith("new");
+
+  mocks.tabs.addWithLayout.mockRejectedValueOnce(new Error("Disk full"));
+  await expect(host.onOpenTaskInTab("found")).resolves.toBe(false);
+});
+
 it("opens a task reference link in the task's workspace, unless the task is gone", () => {
   mocks.board.tasks = [card("found")];
   const { value: open } = App().props as ReactModule.ComponentProps<typeof ReferenceNavigation>;

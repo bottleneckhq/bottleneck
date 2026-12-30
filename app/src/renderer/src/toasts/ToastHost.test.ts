@@ -13,6 +13,7 @@ const render = (toast: Omit<Toast, "id">) =>
       durationMs: 5_000,
       canOpenTask: (id) => id === "open",
       onOpenTask: () => true,
+      onOpenTaskInTab: async () => true,
       onDismiss: () => {},
     }),
   );

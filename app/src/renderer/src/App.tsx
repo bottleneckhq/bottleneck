@@ -406,17 +406,21 @@ export function App() {
     setModal(null);
   }
   /** Opens a task's details in a new workspace tab named after it. */
-  async function openTaskTab(taskId: string) {
+  async function openTaskTab(taskId: string): Promise<boolean> {
     const task = board.tasks.find((item) => item.id === taskId);
-    if (!task || (dirty && !window.confirm("Discard unsaved changes?"))) return;
+    if (!workspaceTabs.tabs || !task || (dirty && !window.confirm("Discard unsaved changes?")))
+      return false;
     try {
       const id = await workspaceTabs.addWithLayout(task.title, {
         paneId: window.crypto.randomUUID(),
         content: { kind: "task", id: taskId },
       });
-      if (id) showView(id);
+      if (!id) return false;
+      showView(id);
+      return true;
     } catch (reason) {
       board.setError(errorMessage(reason));
+      return false;
     }
   }
   const onOpenTaskInTab = workspaceTabs.tabs
@@ -686,6 +690,7 @@ export function App() {
           durationMs={toastDuration.seconds * 1_000}
           canOpenTask={(id) => board.tasks.some((task) => task.id === id)}
           onOpenTask={openTaskWorkspace}
+          onOpenTaskInTab={openTaskTab}
           onDismiss={dismiss}
         />
         {board.error && (

@@ -52,7 +52,8 @@ can review with you. Press ⌘J again to open and edit the journal, and Esc to c
 Press ⌘B (Ctrl+B on Windows/Linux) to open or close Bot beside the current view.
 Toasts in the app tell you when an agent finishes or needs you. Bottleneck doesn't send system
 notifications. In Settings → Notifications, set how many seconds toast messages stay on screen.
-Click a toast about one task to open that task.
+Click a toast about one task to open that task. Cmd-click (Ctrl-click on Windows/Linux)
+opens it in a new navbar workspace tab named after the task.
 After a long break, Bot continues a large conversation in a fresh session with its recent
 messages, which uses less than resending everything. Choose Keep full context to resend it, or
 New topic to start fresh at any time.
