@@ -8,7 +8,7 @@ Bottleneck is a **source-first preview**. The CLI and desktop app run independen
 
 ## Try the CLI
 
-Install Go 1.26 or later and Make. Add `$HOME/.local/bin` to your `PATH`. Install tmux if you want agents to keep running when you leave their sessions. Install and authenticate Claude Code or Codex before starting an agent task.
+Install Git, Go 1.26 or later, and Make. Add `$HOME/.local/bin` to your `PATH`. Install tmux if you want agents to keep running when you leave their sessions. Install and authenticate Claude Code or Codex before starting an agent task.
 
 ```sh
 git clone https://github.com/bottleneckhq/bottleneck.git
@@ -17,9 +17,9 @@ make install
 bottleneck
 ```
 
-Press **n** to write a task, choose an agent, and press **Ctrl+R** to start it. The board shows when the agent is working, needs you, or has changes to review.
+Press **n** to write a task, type **#** to choose an agent, and press **Ctrl+R** to start it. The board shows when the agent is working, needs you, or has changes to review.
 
-To track sessions you start elsewhere, run `bottleneck install`. This adds hooks to supported agent settings and backs up the settings it changes. Run `bottleneck uninstall` to remove the hooks and keep your tasks. See the [CLI guide](cli/README.md) for setup and troubleshooting.
+To track interactive Claude Code and Codex sessions you start in other terminals, run `bottleneck install`. This adds hooks to supported agent settings and backs up the settings it changes. Run `bottleneck uninstall` to remove the hooks and keep your tasks. See the [CLI guide](cli/README.md) for setup and troubleshooting.
 
 ## Try the desktop app
 
@@ -31,13 +31,15 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-Install and authenticate a supported agent CLI. Select **Create project** and choose a folder, then create a task, select the agent, and move the card to **Queued**. Open the card to follow its activity. The desktop app can run Codex, Claude, Grok, Antigravity, and OpenCode through local CLIs. Antigravity requires macOS.
+Install and authenticate a supported agent CLI. Open the project filter and select **+ Create project**. Choose a folder, open **New task**, write a prompt, and select the agent. Click **Queue** and open the card to follow its activity.
 
-The [desktop guide](app/README.md) covers setup, provider options, and troubleshooting. The [experimental browser extension](chrome-extension/README.md) annotates pages in Chrome or Brave and can send reviews to the desktop app on macOS.
+The desktop app can run Codex, Claude, Grok, Antigravity, and OpenCode through local CLIs. Antigravity requires macOS. [OpenCode](app/README.md#running-an-opencode-task) requires an explicit per-task choice to run without a sandbox. **Full Access** also runs without a sandbox.
+
+The [desktop guide](app/README.md) covers setup, provider options, and troubleshooting.
 
 ## Local data and agent access
 
-Bottleneck stores tasks, prompts, activity, and attachments under `~/.bottleneck/data` by default. Agent providers handle their own authentication and receive the prompts and context their tools use. Their CLI settings and your selected permission mode govern what each agent can access. See [agent limits](docs/app-v1/agent-limits.md) for provider-specific behavior and [data architecture](docs/app-v1/data-architecture.md) for storage boundaries.
+Bottleneck stores tasks, prompts, activity, and attachments under `~/.bottleneck/data` by default. Agent CLIs handle authentication and can send prompts and context to their providers. Their CLI settings and your selected permission mode govern what each agent can access. See [agent limits](docs/app-v1/agent-limits.md) for provider-specific behavior and [data architecture](docs/app-v1/data-architecture.md) for storage boundaries.
 
 ## Contribute and get help
 

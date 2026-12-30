@@ -12,7 +12,6 @@ body:
       options:
         - Desktop app
         - CLI
-        - Browser extension
         - Docs
         - Multiple or unsure
     validations:

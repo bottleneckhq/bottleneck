@@ -20,7 +20,9 @@ bottleneck     # Opens the board
 
 If you use the desktop app with the CLI, build both from the same checkout and
 update them together. When upgrading from a desktop build that predates the
-shared data directory, open the updated app once to copy your data.
+shared data directory, open the updated app once **before starting the CLI**.
+It copies the old database and attachments only if the shared database does
+not already exist.
 
 Codex asks you to trust Bottleneck's hooks the first time. Open the card and choose
 **Trust all and continue**. Until you do, the card waits in Needs you.
@@ -282,18 +284,19 @@ Bottleneck doesn't know becomes a new project, and anything else goes to General
 
 ## Your data
 
-Everything stays on this computer, in `~/.bottleneck/data`, including your prompts
-and each turn's final reply. Uninstalling the CLI or the app doesn't delete it.
+Bottleneck saves task data locally in `~/.bottleneck/data`, including prompts
+and final replies. Agent CLIs can send prompts and context to their providers.
+Removing the Bottleneck executable leaves your data in place.
 Hook problems are written to `hook-errors.log` there. `BOTTLENECK_USER_DATA` uses a
 different folder.
 
 ## Develop
 
-`make test` runs the checks. To try the board without touching your own data:
+`make test` runs the checks. To try the board with a separate database and tmux socket:
 
 ```sh
 make build
-BOTTLENECK_USER_DATA=/tmp/bottleneck-dev BOTTLENECK_TMUX_SOCKET=bottleneck-dev bin/bottleneck
+BOTTLENECK_USER_DATA="$(mktemp -d)" BOTTLENECK_TMUX_SOCKET="bottleneck-dev-$$" bin/bottleneck
 ```
 
 The CLI builds and tests on its own. The desktop app in [`app/`](../app/README.md) owns
@@ -302,7 +305,7 @@ the database schema, so don't edit `internal/store/migrations` by hand. Run this
 
 ```sh
 BOTTLENECK_CLI_REPO=../cli pnpm test      # Checks they work together
-BOTTLENECK_CLI_REPO=../cli pnpm test -u   # Also updates the migrations here
+BOTTLENECK_CLI_REPO=../cli pnpm test src/main/db/migrate.test.ts -u   # Also updates the migrations here
 ```
 
 Run it after changing how tasks, runs, or events are stored in either one.

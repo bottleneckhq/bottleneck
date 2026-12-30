@@ -17,12 +17,13 @@ dependencies, tooling, architecture choices, and public contracts.
 
 ## Make and verify a change
 
-1. Fork the repository and branch from `main`. Follow the [desktop setup](app/README.md),
-   [CLI setup](cli/README.md), or [browser extension setup](chrome-extension/README.md)
-   for the component you are changing.
+1. Fork the repository and branch from `main`. Follow the [desktop setup](app/README.md)
+   or [CLI setup](cli/README.md) for the component you are changing.
 2. Use an isolated `BOTTLENECK_USER_DATA` directory when testing. Use a disposable
    repository for changes involving agents, Git worktrees, or merges. See the
-   component guides for other test overrides.
+   [desktop data guide](app/README.md#local-data) and [CLI development guide](cli/README.md#develop).
+   The data override alone leaves personal mods, worktrees, provider settings,
+   and the journal in their usual locations.
 3. Run the relevant checks:
 
    | Change | Where to run checks | Commands |
@@ -30,16 +31,15 @@ dependencies, tooling, architecture choices, and public contracts.
    | Desktop | `app/` | `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build` |
    | CLI | `cli/` | `make test`, `make build` |
    | Database schema or task, run, or event storage | `app/`, in addition to component checks | `BOTTLENECK_CLI_REPO=../cli pnpm test` |
-   | Browser extension | Chrome or Brave | Reload the unpacked extension and smoke-test the changed flow |
    | Docs only | A clean checkout as needed | Check links and run any commands you changed |
 
-   If an approved migration changes, run
-   `BOTTLENECK_CLI_REPO=../cli pnpm test -u` from `app/` to update the CLI's copy.
-   Include the generated changes in the same PR.
+   When adding an approved migration, run
+   `BOTTLENECK_CLI_REPO=../cli pnpm test src/main/db/migrate.test.ts -u` from
+   `app/` to update the CLI's copy. Include the generated SQL in the same PR.
 4. Open a PR that explains what changed, why, and how you verified it. Link
-   the relevant issue. Include updated docs for user-facing behavior, and call
-   out approved dependencies or public contract changes. Maintainers review
-   and merge changes.
+   the relevant issue and update the docs for user-facing changes. List new
+   dependencies and why they are needed. Identify intentional public contract
+   and snapshot changes.
 
 You may use AI tools. You are responsible for understanding the change,
 checking its behavior, and answering review questions.
