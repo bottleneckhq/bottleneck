@@ -18,6 +18,7 @@ import {
   setPaneData,
   showTask,
   splitPane,
+  taskTabLayout,
 } from "./layout";
 
 const terminal = { kind: "mod", id: "bottleneck.terminal" } as const;
@@ -363,4 +364,36 @@ test("restores Files with the selected task link or project file", () => {
   } as const;
   const layout = splitPane({ paneId: "left", content: link }, "left", "row", "right", file);
   expect(readLayout(JSON.parse(JSON.stringify(layout)))).toEqual(layout);
+});
+
+test("a task's tab keeps its workspace's panes, and names the task on those that followed it", () => {
+  const other = "01986d48-9f1f-702e-ad97-9dd80e951404";
+  let saved = setPaneContent(blankPane("detail"), "detail", task);
+  saved = splitPane(saved, "detail", "row", "shell", terminal, {
+    openedFrom: "detail",
+    paneData: "{}",
+  });
+  saved = splitPane(saved, "shell", "column", "files", { kind: "files" });
+  saved = splitPane(saved, "files", "column", "other", { ...custom, taskId: other });
+  saved = splitPane(saved, "other", "row", "list", { kind: "task-list" });
+  const untouched = structuredClone(saved);
+
+  const tab = taskTabLayout(saved, task.id, "new");
+  const expected = setPaneContent(saved, "files", { kind: "files", taskId: task.id });
+  expect(positionPanes(tab)).toEqual(
+    positionPanes(expected).map((pane) =>
+      pane.paneId === "shell" ? { ...pane, content: { ...terminal, taskId: task.id } } : pane,
+    ),
+  );
+  expect(readLayout(JSON.parse(JSON.stringify(tab)))).toEqual(tab);
+  expect(saved).toEqual(untouched);
+});
+
+test("a task's tab always shows the task, even without a saved workspace", () => {
+  expect(taskTabLayout(null, task.id, "new")).toEqual({ paneId: "new", content: task });
+  const list: Layout = { paneId: "list", content: { kind: "task-list" } };
+  expect(positionPanes(taskTabLayout(list, task.id, "new")).map(({ content }) => content)).toEqual([
+    task,
+    list.content,
+  ]);
 });

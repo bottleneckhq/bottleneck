@@ -76,7 +76,7 @@ import {
   type TaskWorkspace,
 } from "./workspace/task-workspaces";
 import { TabNameInput } from "./workspace/TabNameInput";
-import { tabName, useWorkspaceTabs } from "./workspace/use-workspace-tabs";
+import { loadTaskTabLayout, tabName, useWorkspaceTabs } from "./workspace/use-workspace-tabs";
 import { ToastHost } from "./toasts/ToastHost";
 import { batchToast, columnMoveOutcome, type TaskOutcome } from "./toasts/task-toasts";
 import { useToastDuration } from "./toasts/use-toast-duration";
@@ -421,7 +421,7 @@ export function App() {
     showView(id);
     setModal(null);
   }
-  /** Opens a task or epic in a new workspace tab named after it. */
+  /** Opens a task's workspace, or an epic, in a new workspace tab named after it. */
   async function openReferenceTab({ kind, id }: Reference): Promise<boolean> {
     const item = (kind === "task" ? board.tasks : board.epics).find((item) => item.id === id);
     if (!item) {
@@ -430,10 +430,11 @@ export function App() {
     }
     if (!workspaceTabs.tabs || (dirty && !window.confirm("Discard unsaved changes?"))) return false;
     try {
-      const tabId = await workspaceTabs.addWithLayout(item.title, {
-        paneId: window.crypto.randomUUID(),
-        content: { kind, id },
-      });
+      const layout =
+        kind === "task"
+          ? await loadTaskTabLayout(id)
+          : { paneId: window.crypto.randomUUID(), content: { kind, id } };
+      const tabId = await workspaceTabs.addWithLayout(item.title, layout);
       if (!tabId) return false;
       showView(tabId);
       return true;

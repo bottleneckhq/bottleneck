@@ -42,6 +42,7 @@ const mocks = vi.hoisted(() => ({
     moveTask: vi.fn(),
   },
   loadCatalog: vi.fn(),
+  apiCall: vi.fn(),
   setState: vi.fn(),
   view: "board",
   taskWorkspaces: [] as object[],
@@ -57,6 +58,7 @@ const mocks = vi.hoisted(() => ({
     remove: vi.fn(),
   },
 }));
+vi.mock("./api", () => ({ api: { call: mocks.apiCall } }));
 vi.mock("./board/use-board", () => ({ useBoard: () => mocks.board }));
 vi.mock("./agent/use-conversation", () => ({ useConversation: () => ({ unread: false }) }));
 vi.mock("./theme/use-theme", () => ({ useTheme: () => ({ themeId: "default" }) }));
@@ -140,6 +142,7 @@ beforeEach(() => {
   mocks.board.tasks = [];
   mocks.board.journalEnabled = false;
   mocks.loadCatalog.mockResolvedValue(catalog);
+  mocks.apiCall.mockResolvedValue({ setting: null });
   dialog = null;
   vi.stubGlobal("HTMLElement", Element);
   vi.stubGlobal("document", { querySelector: () => dialog });
@@ -500,6 +503,29 @@ it("opens a task in a new workspace tab named after it, and reports a failed sav
   props.onOpenTaskInTab?.("found");
   await vi.waitFor(() => expect(mocks.board.setError).toHaveBeenCalledWith("Disk full"));
   expect(mocks.setState).not.toHaveBeenCalled();
+});
+
+it("opens a task's saved workspace, with its panes, in a new tab", async () => {
+  const id = "01986d48-9f1f-702e-ad97-9dd80e951403";
+  const detail = { paneId: "task", content: { kind: "task", id } };
+  const saved = {
+    split: "row",
+    first: detail,
+    second: { paneId: "list", content: { kind: "task-list" } },
+  };
+  mocks.board.tasks = [card(id)];
+  mocks.apiCall.mockResolvedValue({ setting: { value: saved } });
+  vi.stubGlobal("window", { ...window, crypto: { randomUUID: () => "new-pane" } });
+  mocks.tabs.addWithLayout.mockResolvedValueOnce("new");
+  const host = find(App(), ToastHost)?.props as ReactModule.ComponentProps<typeof ToastHost>;
+
+  await expect(host.onOpenTaskInTab(id)).resolves.toBe(true);
+  expect(mocks.apiCall).toHaveBeenCalledWith("settings.get", {
+    scope: "app",
+    projectId: null,
+    key: `ui.taskWorkspace.${id}`,
+  });
+  expect(mocks.tabs.addWithLayout).toHaveBeenCalledExactlyOnceWith(`Task ${id}`, saved);
 });
 
 it("opens a toast's task in its workspace, unless the task is gone", () => {

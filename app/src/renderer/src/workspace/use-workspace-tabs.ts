@@ -3,7 +3,14 @@ import { z } from "zod";
 
 import { api } from "../api";
 import { errorMessage } from "../board/task-display";
-import { positionPanes, readLayout, tabLayoutSetting, type Layout } from "./layout";
+import {
+  positionPanes,
+  readLayout,
+  tabLayoutSetting,
+  taskLayoutSetting,
+  taskTabLayout,
+  type Layout,
+} from "./layout";
 
 const tabsSetting = { scope: "app", projectId: null, key: "ui.workspaceTabs" } as const;
 /** The single Workspace page's layout, from before the navbar had workspace tabs. */
@@ -53,6 +60,12 @@ export async function loadTabs(): Promise<WorkspaceTab[]> {
   await api.call("settings.update", { ...tabLayoutSetting("first"), value: layout });
   await api.call("settings.update", { ...tabsSetting, value: { tabs } });
   return tabs;
+}
+
+/** What a new tab opened on a task shows: the task's workspace as saved. */
+export async function loadTaskTabLayout(taskId: string): Promise<Layout> {
+  const { setting } = await api.call("settings.get", taskLayoutSetting(taskId));
+  return taskTabLayout(readLayout(setting?.value), taskId, window.crypto.randomUUID());
 }
 
 /** The navbar's workspace tabs, or null until they load. */

@@ -19,9 +19,13 @@ Click the current tab to rename it in place. Enter or clicking elsewhere saves t
 name, and Escape cancels. A blank name goes back to the numbered one. Clicking
 another tab shows that workspace.
 
-**Open in new tab** in a task's header opens its Task Detail in a new workspace tab
-named after the task. The task's own workspace and its layout stay as they were. The
-button is hidden in a tab whose only pane is that task.
+**Open in new tab**, in a task's header or a task link's context menu, opens the task's
+workspace in a new workspace tab named after the task, with the same panes, sizes, and
+selections. Panes that followed the workspace's task, such as Terminal and Code Diff,
+stay on that task. The tab gets a copy of the layout, so later changes to either don't
+affect the other, and its terminals start new shells. A task with no saved workspace
+opens as its Task Detail alone. The header button is hidden in a tab whose only pane is
+that task.
 
 A workspace starts with an empty pane that lists its available content. Click an
 enabled bundled or personal mod, Task Detail, Task List, [Files](#files), or [Browser](browser.md)

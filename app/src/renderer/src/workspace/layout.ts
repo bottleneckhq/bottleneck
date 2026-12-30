@@ -211,6 +211,28 @@ export function showTask(layout: Layout, taskId: string, newId: string): Layout 
     : splitAt("row", 1 / (countRun(layout, "row") + 1), { paneId: newId, content: task }, layout);
 }
 
+/** Name a task on the panes that otherwise follow their workspace's assigned task. */
+function assignTask(layout: Layout, taskId: string): Layout {
+  if ("split" in layout)
+    return {
+      ...layout,
+      first: assignTask(layout.first, taskId),
+      second: assignTask(layout.second, taskId),
+    };
+  const { content } = layout;
+  if ((content?.kind !== "mod" && content?.kind !== "files") || content.taskId) return layout;
+  return { ...layout, content: { ...content, taskId } };
+}
+
+/**
+ * A task's workspace as a workspace tab shows it, from the layout it saved, if any. A tab has no
+ * assigned task, so its panes name the task. They keep their IDs, so a terminal opens in the
+ * folder its pane was last in.
+ */
+export function taskTabLayout(saved: Layout | null, taskId: string, newId: string): Layout {
+  return assignTask(showTask(saved ?? blankPane(newId), taskId, newId), taskId);
+}
+
 export function closePane(layout: Layout, paneId: string): Layout {
   return editRun(layout, paneId, () => null) ?? blankPane(paneId);
 }
