@@ -80,10 +80,12 @@ import { loadTaskTabLayout, tabName, useWorkspaceTabs } from "./workspace/use-wo
 import { ToastHost } from "./toasts/ToastHost";
 import { batchToast, columnMoveOutcome, type TaskOutcome } from "./toasts/task-toasts";
 import { useToastDuration } from "./toasts/use-toast-duration";
+import { useToastPreferences } from "./toasts/use-toast-preferences";
 import { ToastDismiss, ToastPublisher, useToasts } from "./toasts/use-toasts";
 
 export function App() {
-  const { toasts, announcement, publish, dismiss } = useToasts();
+  const toastPreferences = useToastPreferences();
+  const { toasts, announcement, publish, dismiss } = useToasts(toastPreferences.shows);
   const toastDuration = useToastDuration();
   const board = useBoard(publish);
   const [agentOpen, setAgentOpen] = useState(false);
@@ -550,7 +552,7 @@ export function App() {
           failures.push(tasks.length > 1 ? `${task.title}: ${message}` : message);
         }
       }
-      const notice = batchToast(outcomes);
+      const notice = batchToast(outcomes.filter(({ kind }) => toastPreferences.shows(kind)));
       if (notice) publish(notice);
       if (failures.length > 0) board.setError(failures.join("\n"));
     } finally {
@@ -1015,6 +1017,7 @@ export function App() {
             theme={theme}
             mods={mods}
             toastDuration={toastDuration}
+            toastPreferences={toastPreferences}
             page={settingsPage}
             onPageChange={setSettingsPage}
             onOpenDocumentation={workspaceTabs.tabs ? openModDocumentation : undefined}

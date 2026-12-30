@@ -616,6 +616,11 @@ count only the time when they are neither hovered nor focused, no modal is
 open, and the window isn't hidden or fully covered. Saving a new duration also
 updates the countdown for visible toasts.
 
+The app-scoped `ui.disabledToasts` array lists the kinds of toast turned off in
+Settings → Notifications. Missing state shows every kind, including ones added
+later. A turned-off toast is neither shown nor announced, and doesn't count in a
+toast that covers several tasks.
+
 The board shows a toast when a refresh finds that a queued or working task moved
 to Review or Needs input. This includes sessions tracked by the CLI. It compares
 each refresh with the tasks it last showed, so the user's own moves and work that
@@ -635,8 +640,8 @@ leaves the board data. The app-scoped `ui.inboxRead` array records IDs opened
 from the inbox or marked read together. Missing state means everything is unread.
 
 The app-scoped boolean `ui.systemNotifications` defaults to false. When enabled,
-the unfocused shell sends a desktop notification for each batch of new agent
-toasts. Main checks the saved preference and trusted top-level frame before
+the unfocused shell sends a desktop notification for each batch of agents that
+finished or need attention, whether or not their toasts are turned off. Main checks the saved preference and trusted top-level frame before
 granting notification access. Clicking the alert opens the inbox. There is no
 background service or replay of alerts after restart.
 

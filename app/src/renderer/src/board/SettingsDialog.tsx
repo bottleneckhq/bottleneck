@@ -13,6 +13,7 @@ import { FeedbackPanel } from "./FeedbackPanel";
 import { BoardSettings } from "./BoardSettings";
 import { GeneralSettings } from "./GeneralSettings";
 import { NotificationsSettings } from "./NotificationsSettings";
+import type { ToastPreferencesState } from "../toasts/use-toast-preferences";
 import { ProjectsSettings } from "./ProjectsSettings";
 import { errorMessage } from "./task-display";
 import type { BoardState } from "./use-board";
@@ -39,6 +40,7 @@ export function SettingsDialog({
   theme,
   mods,
   toastDuration,
+  toastPreferences,
   page,
   onPageChange,
   onOpenDocumentation,
@@ -49,6 +51,7 @@ export function SettingsDialog({
   theme: ThemeState;
   mods: ModsState;
   toastDuration: ToastDurationState;
+  toastPreferences: ToastPreferencesState;
   page: SettingsPage;
   onPageChange: (page: SettingsPage) => void;
   onOpenDocumentation: (() => Promise<void>) | undefined;
@@ -133,7 +136,11 @@ export function SettingsDialog({
           {page === "agents" && <AgentsSettings board={board} />}
           {page === "appearance" && <Appearance theme={theme} />}
           {page === "notifications" && (
-            <NotificationsSettings board={board} duration={toastDuration} />
+            <NotificationsSettings
+              board={board}
+              duration={toastDuration}
+              toasts={toastPreferences}
+            />
           )}
           {page === "mods" && (
             <ModsSettings

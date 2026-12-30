@@ -330,7 +330,9 @@ export function useBoard(publishToast: PublishToast) {
       return mergeOutcome(task, saved, workspace, moved ? column.name : undefined);
     }
     if (isMerging(state)) {
-      const toastId = publishToast(taskToast({ task, action: "merge started" }));
+      const toastId = publishToast(
+        taskToast({ kind: "mergeStarted", task, action: "merge started" }),
+      );
       watchWorkspace(task.id, state, updatedAt, (workspace) => {
         void readOutcome(workspace)
           .then((outcome) => {

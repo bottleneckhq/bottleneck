@@ -649,6 +649,7 @@ export function TaskDetail({
     void autosave(true).then((saved) => {
       if (!saved)
         publishToast?.({
+          kind: "draftSaveFailed",
           message: `Could not save your changes to ${task.title}`,
           taskId: task.id,
           attention: true,
@@ -1105,7 +1106,7 @@ export function TaskDetail({
       // An archived task can't take the edits that leaving it would save.
       if (editableDraft) await saveEdits();
       const archived = await board.archiveTask(task.id);
-      publishToast?.(taskToast({ task: archived, action: "archived" }));
+      publishToast?.(taskToast({ kind: "archived", task: archived, action: "archived" }));
       onClose("archived");
     } catch (reason) {
       setConfirmArchive(false);

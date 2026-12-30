@@ -2834,12 +2834,6 @@ button kbd {
   font-size: inherit;
 }
 
-.toastActions ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
 .tab {
   margin-bottom: -1px;
   padding: 8px 10px;

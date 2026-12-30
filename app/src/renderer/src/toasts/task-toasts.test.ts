@@ -28,8 +28,21 @@ it("only reports Done when the merge changed the task to Done", () => {
 
 const working = { ...review, status: "working" } as Task;
 
+it("names the switch that turns off each status and merge toast", () => {
+  const done = { ...review, status: "done" } as const;
+  expect(statusOutcome(review, { ...review, status: "queued" })?.kind).toBe("queued");
+  expect(statusOutcome(review, working)?.kind).toBe("moved");
+  expect(statusOutcome(review, done)?.kind).toBe("done");
+  expect(mergeOutcome(review, done, merged).kind).toBe("done");
+  expect(mergeOutcome(review, review, merged).kind).toBe("mergeCompleted");
+  expect(mergeOutcome(review, done, merged, "Done").kind).toBe("mergeCompleted");
+  expect(mergeOutcome(review, review, { ...merged, error: "No" }).kind).toBe("mergeAttention");
+  expect(mergeOutcome(review, review, { ...merged, phase: "ready" }).kind).toBe("mergeEnded");
+});
+
 it("reports a finished agent as ready for review", () => {
   expect(taskToast(agentOutcome(working, review, undefined)!)).toEqual({
+    kind: "workFinished",
     message: "Ready for review",
     description: review.title,
     taskId: review.id,

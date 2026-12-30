@@ -9,27 +9,35 @@ import {
   validToastDuration,
   type ToastDurationState,
 } from "../toasts/use-toast-duration";
+import type { ToastKind } from "../toasts/task-toasts";
+import type { ToastPreferencesState } from "../toasts/use-toast-preferences";
 
-const toastActions = [
-  ["Work finished", "An agent finishes and its task is ready for review."],
-  ["Agent needs attention", "An agent needs input, permission, sign-in, or a budget decision."],
-  ["Task queued", "A task is queued to run or retry."],
-  ["Task moved", "A task moves to another board column or changes status."],
-  ["Task done", "A task moves to Done."],
-  ["Task archived", "A task is archived from Task Detail."],
-  ["Merge started", "A task's changes begin merging."],
-  ["Merge completed", "A task's changes are merged."],
-  ["Merge needs attention", "A merge reports a failed check or an error."],
-  ["Merge ended", "A merge stops before the changes are merged."],
-  ["Draft save failed", "Edits could not be saved when leaving a draft."],
-] as const;
+const toastActions: readonly (readonly [ToastKind, string, string])[] = [
+  ["workFinished", "Work finished", "An agent finishes and its task is ready for review."],
+  [
+    "needsAttention",
+    "Agent needs attention",
+    "An agent needs input, permission, sign-in, or a budget decision.",
+  ],
+  ["queued", "Task queued", "A task is queued to run or retry."],
+  ["moved", "Task moved", "A task moves to another board column or changes status."],
+  ["done", "Task done", "A task moves to Done."],
+  ["archived", "Task archived", "A task is archived from Task Detail."],
+  ["mergeStarted", "Merge started", "A task's changes begin merging."],
+  ["mergeCompleted", "Merge completed", "A task's changes are merged."],
+  ["mergeAttention", "Merge needs attention", "A merge reports a failed check or an error."],
+  ["mergeEnded", "Merge ended", "A merge stops before the changes are merged."],
+  ["draftSaveFailed", "Draft save failed", "Edits could not be saved when leaving a draft."],
+];
 
 export function NotificationsSettings({
   duration,
   board,
+  toasts,
 }: {
   duration: ToastDurationState;
   board: BoardState;
+  toasts: ToastPreferencesState;
 }) {
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
@@ -56,6 +64,9 @@ export function NotificationsSettings({
             </span>
             <input
               type="checkbox"
+              role="switch"
+              className={styles.switch}
+              aria-label="System notifications"
               checked={board.systemNotifications}
               disabled={board.busy}
               onChange={(event) => {
@@ -105,16 +116,30 @@ export function NotificationsSettings({
       </form>
       <section className={styles.toastActions}>
         <h4>When toasts appear</h4>
-        <ul className={styles.agentSettingsCard}>
-          {toastActions.map(([label, description]) => (
-            <li key={label} className={styles.limitField}>
+        <div className={styles.agentSettingsCard}>
+          {toastActions.map(([kind, label, description]) => (
+            <label key={kind} className={styles.limitField}>
               <span className={styles.agentModeText}>
                 <span>{label}</span>
                 <small>{description}</small>
               </span>
-            </li>
+              <input
+                type="checkbox"
+                role="switch"
+                className={styles.switch}
+                aria-label={label}
+                checked={!toasts.disabled.includes(kind)}
+                disabled={toasts.loading}
+                onChange={(event) => void toasts.setShown(kind, event.target.checked)}
+              />
+            </label>
           ))}
-        </ul>
+        </div>
+        {toasts.error && (
+          <p className={styles.error} role="alert">
+            {toasts.error}
+          </p>
+        )}
       </section>
     </>
   );

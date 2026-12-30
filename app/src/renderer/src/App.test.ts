@@ -65,6 +65,9 @@ vi.mock("./theme/use-theme", () => ({ useTheme: () => ({ themeId: "default" }) }
 vi.mock("./toasts/use-toast-duration", () => ({
   useToastDuration: () => ({ seconds: 12 }),
 }));
+vi.mock("./toasts/use-toast-preferences", () => ({
+  useToastPreferences: () => ({ shows: () => true }),
+}));
 vi.mock("./mods/use-mods", () => ({ useMods: () => ({ pages: mocks.pages }) }));
 vi.mock("./workspace/use-workspace-tabs", async (importOriginal) => ({
   ...(await importOriginal<typeof TabsModule>()),
