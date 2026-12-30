@@ -14,6 +14,8 @@ import { compareBoardTasks, epicProgress, errorMessage } from "./task-display";
 import { toggleTaskCheckbox } from "./task-list";
 import { TaskTitle } from "./TaskTitle";
 import type { BoardState } from "./use-board";
+import { useEpicBranchPattern } from "./use-workspaces";
+import { epicBranchName } from "../../../shared/worktrees";
 
 /** An epic's page: its notes, progress, and every task in it, finished ones included. */
 export function EpicDetail({
@@ -37,6 +39,9 @@ export function EpicDetail({
   const [title, setTitle] = useState<string | null>(null);
   const [notes, setNotes] = useState<string | null>(null);
   const [branch, setBranch] = useState<string | null>(null);
+  const pattern = useEpicBranchPattern(epic.projectId);
+  /** What the branch field starts with, so leaving it alone isn't an unsaved change. */
+  const suggestedBranch = epicBranchName(pattern, epic.title);
   const [draft, setDraft] = useState(emptyEpicFields);
   const [error, setError] = useState("");
   const members = useMemo(
@@ -51,7 +56,7 @@ export function EpicDetail({
   const dirty =
     (title !== null && title.trim() !== "" && title.trim() !== epic.title) ||
     (notes !== null && notes !== epic.body) ||
-    (branch !== null && branch.trim() !== (epic.branch ?? "")) ||
+    (branch !== null && branch.trim() !== (epic.branch ?? suggestedBranch)) ||
     Boolean(draft.title || draft.body);
   useEffect(() => {
     onDirtyChange(dirty);
@@ -170,6 +175,7 @@ export function EpicDetail({
           <EpicBranch
             saved={epic.branch}
             value={branch}
+            suggested={suggestedBranch}
             busy={board.busy}
             onChange={setBranch}
             onSave={(next) =>

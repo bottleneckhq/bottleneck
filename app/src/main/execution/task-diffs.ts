@@ -29,12 +29,8 @@ import {
   worktreeBase,
   type DiffView,
 } from "./git.js";
-import {
-  taskBranchPrefix,
-  type ChangeSource,
-  type FoundChanges,
-  type Workspaces,
-} from "./workspaces.js";
+import { type ChangeSource, type FoundChanges, type Workspaces } from "./workspaces.js";
+import { taskBranchPrefix } from "../../shared/worktrees.js";
 
 /** The two states to compare, or null when there is nothing to show. */
 type View = Promise<DiffView | null>;
@@ -178,8 +174,12 @@ async function resolve(
 }
 
 /** The branches and commits that can be compared. Branches need only a repository. */
-async function choices({ source }: FoundChanges, repository: string | null) {
-  const branches = repository ? await branchesIn(repository) : [];
+async function choices(
+  { source }: FoundChanges,
+  repository: string | null,
+  withoutTaskBranches: Workspaces["withoutTaskBranches"],
+) {
+  const branches = repository ? withoutTaskBranches(await branchesIn(repository)) : [];
   if (!source) return { branch: null, branches, commits: [] };
   const { folder, branch, tip, target } = source;
   return { branch, branches, commits: await recentCommits(folder, tip, target) };
@@ -215,9 +215,15 @@ export function createTaskDiffs({
   projectFolder,
   taskRepository,
   projectRepository,
+  withoutTaskBranches,
 }: Pick<
   Workspaces,
-  "changeSource" | "projectSource" | "projectFolder" | "taskRepository" | "projectRepository"
+  | "withoutTaskBranches"
+  | "changeSource"
+  | "projectSource"
+  | "projectFolder"
+  | "taskRepository"
+  | "projectRepository"
 >) {
   async function taskComparison(taskId: string, compare: DiffComparison, directory?: string) {
     return compare.kind === "branches"
@@ -271,7 +277,7 @@ export function createTaskDiffs({
         taskId,
         targetBranch: found.branch,
         latestTurn: !!turns && (turns.active || turns.saved.length > 0),
-        ...(await choices(found, await taskRepository(taskId, directory))),
+        ...(await choices(found, await taskRepository(taskId, directory), withoutTaskBranches)),
       };
     },
 
@@ -298,7 +304,11 @@ export function createTaskDiffs({
       const found = await projectSource(projectId, directory);
       return {
         projectId,
-        ...(await choices(found, await projectRepository(projectId, directory))),
+        ...(await choices(
+          found,
+          await projectRepository(projectId, directory),
+          withoutTaskBranches,
+        )),
       };
     },
   };

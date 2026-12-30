@@ -485,3 +485,22 @@ test("public task replies queue review/done tasks and append separate messages w
     client.call("tasks.respond", { id: task.id, message: "Deleted task" }),
   ).rejects.toThrow(/not_found/);
 });
+
+test("new projects copy the defaults, with worktrees off outside Git", async () => {
+  const { client, settings } = setup();
+  const config = async (path: string) => {
+    const { project } = await client.call("projects.create", { name: "New", repoPath: path });
+    return settings.get({ scope: "project", projectId: project.id, key: "execution.worktree" })
+      ?.value;
+  };
+  expect(await config(repoPath)).toBeUndefined();
+  settings.update({
+    scope: "app",
+    projectId: null,
+    key: "projects.defaults",
+    value: { enabled: true, conventionalCommits: true, epicBranchPattern: "epic/{title}" },
+  });
+  const copied = { conventionalCommits: true, epicBranchPattern: "epic/{title}" };
+  expect(await config(repoPath)).toMatchObject({ ...copied, enabled: true });
+  expect(await config(extraPath)).toMatchObject({ ...copied, enabled: false });
+});

@@ -361,3 +361,25 @@ func TestProjectNamedRefusesToGuess(t *testing.T) {
 		}
 	}
 }
+
+func TestNewProjectsCopyTheDefaults(t *testing.T) {
+	s, err := OpenPath(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	const defaults = `{"enabled":true,"conventionalCommits":true}`
+	if _, err := s.db.Exec(`INSERT INTO settings (id, scope, key, value, created_at, updated_at, device_id)
+		VALUES (?, 'app', 'projects.defaults', ?, 1, 1, ?)`, NewID(), defaults, s.DeviceID); err != nil {
+		t.Fatal(err)
+	}
+	project, err := s.CreateProject("app", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got string
+	if err := s.db.QueryRow(`SELECT value FROM settings WHERE scope = 'project' AND project_id = ?
+		AND key = 'execution.worktree'`, project.ID).Scan(&got); err != nil || got != defaults {
+		t.Errorf("got %q, %v; want %q", got, err, defaults)
+	}
+}

@@ -16,6 +16,8 @@ import type { TurnOutcome } from "../../shared/board-layout.js";
 import {
   canMergeWorktree,
   readWorktreeConfig,
+  slug,
+  taskBranchPrefix,
   taskWorktreeKey,
   worktreeConfigKey,
   worktreeSetup,
@@ -78,6 +80,7 @@ import {
   type Move,
 } from "./git.js";
 import { cleanCommitMessage, fallbackCommitMessage, type FolderCopy } from "./commit-message.js";
+import { conventionalBranch } from "./task-branch.js";
 import { replyComments } from "./reply-prompt.js";
 import { pendingReplies } from "./task-turn.js";
 
@@ -189,8 +192,6 @@ interface ExtraFolders {
 class PartialMergeError extends Error {}
 
 const maxMergeAttempts = 5;
-/** Starts the name of every branch Bottleneck creates for a task. */
-export const taskBranchPrefix = "bottleneck/";
 const firstLine = (text: string) => text.split("\n").find((line) => line.trim()) ?? "";
 const clip = (text: string, length: number) =>
   text.length > length ? `${text.slice(0, length - 1)}…` : text;
@@ -209,16 +210,6 @@ const listFiles = (groups: readonly WorkspaceFiles[]) =>
 /** Worktrees made before tasks had their own folder are directly in the project's. */
 const inTaskFolder = ({ path, artifact }: Workspace) =>
   basename(dirname(path)).endsWith(`-${artifact.taskId.slice(-8)}`);
-
-function slug(text: string, length: number): string {
-  const words = text
-    .normalize("NFKD")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .slice(0, length)
-    .replace(/^-+|-+$/g, "");
-  return words || "task";
-}
 
 /**
  * Gives a task its own Git worktree, saves each turn as a commit, and merges the result.
@@ -447,6 +438,24 @@ export function createWorkspaces({
     if (typeof choice === "boolean") return choice;
     return epicBranch(task) !== null || config(task.projectId).enabled;
   }
+  const taskBranches = db.prepare(
+    `SELECT DISTINCT json_extract(data, '$.branchName') AS name FROM artifacts WHERE kind = 'worktree'`,
+  );
+  /** The branches a user can pick, leaving out the ones Bottleneck made for tasks. */
+  function withoutTaskBranches(names: readonly string[]): string[] {
+    // Conventional names don't have the prefix, so the worktrees they were made for identify them.
+    const made = new Set(taskBranches.all().map((row) => row["name"]));
+    return names.filter((name) => !name.startsWith(taskBranchPrefix) && !made.has(name));
+  }
+  function refuseTaskBranch(name: string) {
+    if (name.startsWith(taskBranchPrefix))
+      throw new ApiError(
+        "invalid_input",
+        `The ${taskBranchPrefix} prefix is reserved for task branches.`,
+      );
+    if (withoutTaskBranches([name]).length === 0)
+      throw new ApiError("invalid_input", `${name} is a task's own branch.`);
+  }
   const nextTargetKey = (task: Task, directory?: string) => ({
     scope: "project" as const,
     projectId: task.projectId,
@@ -673,7 +682,11 @@ export function createWorkspaces({
     if (merged && !merged.cleaned) await remove(merged, true);
     const name = `${slug(task.title, 40)}-${task.id.slice(-8)}`;
     const branch =
-      project?.artifact.branchName ?? merged?.artifact.branchName ?? `${taskBranchPrefix}${name}`;
+      project?.artifact.branchName ??
+      merged?.artifact.branchName ??
+      (config(task.projectId).conventionalBranches
+        ? conventionalBranch(task)
+        : `${taskBranchPrefix}${name}`);
     // Providers look up saved sessions by folder, so a task keeps the same one. The task's own
     // folder holds its worktrees, each named after its repository's folder.
     const path =
@@ -1604,7 +1617,7 @@ export function createWorkspaces({
       ? repository(workspace)
       : projects.getLocal(task.projectId, deviceId)?.repoPath;
     const found = folder ? await localBranches(folder) : [];
-    return { taskId, branches: found.filter((name) => !name.startsWith(taskBranchPrefix)) };
+    return { taskId, branches: withoutTaskBranches(found) };
   }
 
   /** Changes where a worktree task merges, or switches the project folder for other tasks. */
@@ -1735,11 +1748,7 @@ export function createWorkspaces({
   ): Promise<TaskChanges> {
     const task = tasks.get(taskId);
     const workspace = retargetableWorkspace(task, directory);
-    if (branch.startsWith(taskBranchPrefix))
-      throw new ApiError(
-        "invalid_input",
-        `The ${taskBranchPrefix} prefix is reserved for task branches.`,
-      );
+    refuseTaskBranch(branch);
     const folder = workspace ? repository(workspace) : projectFolder(task.projectId);
     try {
       await operate(taskId, "moving", async () => {
@@ -1950,11 +1959,7 @@ export function createWorkspaces({
     const { branch: previous = null } = liveEpic(epicId);
     if (branch === previous) return liveEpic(epicId);
     if (branch === null) return saveEpicBranch(epicId, null);
-    if (branch.startsWith(taskBranchPrefix))
-      throw new ApiError(
-        "invalid_input",
-        `The ${taskBranchPrefix} prefix is reserved for task branches.`,
-      );
+    refuseTaskBranch(branch);
     placingBranch = true;
     const work = placeEpicBranch(epicId, previous, branch);
     switching = work.catch(() => {});
@@ -2366,6 +2371,7 @@ export function createWorkspaces({
     taskRepository,
     projectRepository,
     branches,
+    withoutTaskBranches,
     branchConflicts,
     setBranch,
     createBranch,

@@ -10,7 +10,8 @@ started in the folder.
 ## Turning it on
 
 - **Project Settings → Use Git worktrees** sets the project's
-  default. It starts off.
+  default. It starts off, unless you turn it on for new projects in
+  [Settings → Projects](#defaults-for-new-projects).
 - The **Use worktree** button in the New task and saved draft footers overrides
   it for one task. Its outline and icon use the primary button color when on
   and are muted when off. In the New task or saved draft prompt, type `/wor`
@@ -30,7 +31,7 @@ started in the folder.
 ## Lifecycle
 
 1. **Prepare.** When a queued task gets a slot, Bottleneck creates
-   `bottleneck/<title>-<id>` from the branch the project folder has checked out,
+   `bottleneck/<title>-<id>`, or a [conventional name](#project-settings), from the branch the project folder has checked out,
    or from [its epic's branch](epics.md#a-branch-for-the-epic) if it has one,
    copies the listed ignored files, and runs the setup command. The task holds
    its slot and stays Queued. Uncommitted changes in the project folder are not
@@ -112,7 +113,7 @@ as well as worktree errors. Idle worktrees leave that area empty. The activity
 timeline shows worktree creation with the branch and base, along with failures.
 It omits preparation and save confirmations.
 
-Click the branch to pick another local branch. Bottleneck's own `bottleneck/` task
+Click the branch to pick another local branch. Bottleneck's own task
 branches are not listed.
 
 - **With worktrees enabled**, you can pick a target with zero pending changes,
@@ -274,6 +275,13 @@ landed.
 
 ## Project settings
 
+**Use conventional names for task branches** names new ones `<type>/<title>-<id>`, such as
+`fix/login-redirect-1a2b3c4d`. The type is `feat`, `fix`, `hotfix`, or `chore`, guessed from the
+prompt's wording because the branch exists before the agent reads it. A prompt that starts with a
+Conventional Commits type, such as `docs:`, decides it. Existing task branches keep their names.
+
+**Epic branch name** is the name suggested for [an epic's branch](epics.md#a-branch-for-the-epic).
+
 Each extra directory in Git has its own **Worktree setup for** section with the same
 fields. It is saved by folder name, so renaming the folder means entering it again.
 Setup commands run for extra directories first, then the project folder.
@@ -287,6 +295,16 @@ Setup commands run for extra directories first, then the project folder.
 Both commands run in your login shell, outside the agent sandbox, for at most 30
 minutes, with `BOTTLENECK_PROJECT_PATH`, `BOTTLENECK_WORKTREE_PATH`, and
 `BOTTLENECK_TASK_PATH` set. The last is the folder that holds the task's worktrees.
+
+## Defaults for new projects
+
+**Settings → Projects** sets what new projects start with: worktrees, Conventional Commits,
+conventional branches, the epic branch name, and the project folder's worktree setup. **Add
+project** starts from these values and can change them. Each project gets its own copy, so later
+changes to the defaults don't affect it.
+
+Projects added by a mod, or by the CLI when it tracks a session in a new repository, get the
+defaults too. A folder outside Git starts with worktrees off, whatever the default.
 
 ## Implementation
 

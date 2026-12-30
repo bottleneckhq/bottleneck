@@ -8,7 +8,12 @@ import { errorMessage } from "./task-display";
 import type { BoardState } from "./use-board";
 import { api } from "../api";
 import { executionLimitsKey, readExecutionLimits } from "../../../shared/execution";
-import { readWorktreeConfig, worktreeConfigKey } from "../../../shared/worktrees";
+import {
+  epicBranchPatternError,
+  projectDefaultsKey,
+  readWorktreeConfig,
+  worktreeConfigKey,
+} from "../../../shared/worktrees";
 import { WorktreeFields, worktreeConfig, worktreeForm, type WorktreeForm } from "./WorktreeFields";
 
 /** Adds a project, or edits `project` and its paths on this device. */
@@ -28,7 +33,7 @@ export function ProjectDialog({
   const [defaultBranch, setDefaultBranch] = useState(project?.defaultBranch ?? "");
   const [extraPaths, setExtraPaths] = useState<string[]>([]);
   const [worktrees, setWorktrees] = useState<WorktreeForm>(() => worktreeForm(null));
-  /** The saved setting, so unchanged and newer fields are left alone. */
+  /** The saved setting, or the defaults a new project is created with, so unchanged and newer fields are left alone. */
   const savedWorktrees = useRef<unknown>(null);
   /** A folder known not to be a Git repository. */
   const [plainFolder, setPlainFolder] = useState<string | null>(null);
@@ -36,12 +41,29 @@ export function ProjectDialog({
   const [sharedPaths, setSharedPaths] = useState<string[]>([]);
   const [agentsPerProject, setAgentsPerProject] = useState<number | null>(null);
   const [picking, setPicking] = useState(false);
+  const [loadingDefaults, setLoadingDefaults] = useState(project === undefined);
   const [loadingPaths, setLoadingPaths] = useState(project !== undefined);
   const pickerOpen = useRef(false);
   const repoId = useId();
   const busy = board.busy || picking || loadingPaths;
   const [error, setError] = useState<string | null>(null);
   const projectId = project?.id;
+  useEffect(() => {
+    if (projectId) return;
+    let current = true;
+    api
+      .call("settings.get", { scope: "app", projectId: null, key: projectDefaultsKey })
+      .then(({ setting }) => {
+        if (!current) return;
+        savedWorktrees.current = setting?.value ?? null;
+        setWorktrees(worktreeForm(setting?.value));
+      })
+      .catch((reason) => current && setError(errorMessage(reason)))
+      .finally(() => current && setLoadingDefaults(false));
+    return () => {
+      current = false;
+    };
+  }, [projectId]);
   useEffect(() => {
     if (!projectId) return;
     let current = true;
@@ -83,6 +105,9 @@ export function ProjectDialog({
     const next = worktreeConfig(worktrees);
     const previous = savedWorktrees.current;
     if (JSON.stringify(next) === JSON.stringify(readWorktreeConfig(previous))) return;
+    // A new project outside Git starts with worktrees off, unless they were turned on here.
+    if (!project && next.enabled && readWorktreeConfig(previous).enabled)
+      next.enabled = (await window.bottleneck.projectPaths(id))?.git ?? false;
     const kept =
       previous !== null && typeof previous === "object" && !Array.isArray(previous) ? previous : {};
     await api.call("settings.update", {
@@ -116,8 +141,10 @@ export function ProjectDialog({
   }
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (busy) return;
-    setError(null);
+    if (busy || loadingDefaults) return;
+    const patternError = epicBranchPatternError(worktrees.epicBranchPattern);
+    setError(patternError);
+    if (patternError) return;
     try {
       const input = {
         name: name.trim(),
@@ -240,7 +267,10 @@ export function ProjectDialog({
           <button type="button" onClick={onClose} disabled={busy}>
             Cancel
           </button>
-          <button className={styles.primary} disabled={busy || !name.trim() || !repoPath.trim()}>
+          <button
+            className={styles.primary}
+            disabled={busy || loadingDefaults || !name.trim() || !repoPath.trim()}
+          >
             {project
               ? board.busy
                 ? "Saving…"

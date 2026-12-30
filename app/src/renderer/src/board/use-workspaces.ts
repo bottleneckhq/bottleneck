@@ -250,6 +250,26 @@ export function useWorktreeDefault(projectId: string): WorktreeDefault | null {
     : null;
 }
 
+/** How the project names epic branches; empty while loading or when it has no pattern. */
+export function useEpicBranchPattern(projectId: string): string {
+  const [found, setFound] = useState({ projectId: "", pattern: "" });
+  useEffect(() => {
+    let current = true;
+    void api.call("settings.get", { scope: "project", projectId, key: worktreeConfigKey }).then(
+      ({ setting }) => {
+        if (current)
+          setFound({ projectId, pattern: readWorktreeConfig(setting?.value).epicBranchPattern });
+      },
+      // The name can still be typed.
+      () => {},
+    );
+    return () => {
+      current = false;
+    };
+  }, [projectId]);
+  return found.projectId === projectId ? found.pattern : "";
+}
+
 /** The branch checked out in a project's folder; null outside Git, detached, or unreadable. */
 export function useProjectBranch(projectId: string): string | null {
   const [found, setFound] = useState<{ projectId: string; branch: string | null } | null>(null);

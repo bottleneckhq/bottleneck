@@ -13,6 +13,7 @@ import { FeedbackPanel } from "./FeedbackPanel";
 import { BoardSettings } from "./BoardSettings";
 import { GeneralSettings } from "./GeneralSettings";
 import { NotificationsSettings } from "./NotificationsSettings";
+import { ProjectsSettings } from "./ProjectsSettings";
 import { errorMessage } from "./task-display";
 import type { ConversationWidth } from "./preferences";
 import type { BoardState } from "./use-board";
@@ -21,6 +22,7 @@ import type { ToastDurationState } from "../toasts/use-toast-duration";
 const settingsPages = [
   ["general", "General"],
   ["board", "Board"],
+  ["projects", "Projects"],
   ["agents", "Models"],
   ["appearance", "Appearance"],
   ["notifications", "Notifications"],
@@ -127,6 +129,7 @@ export function SettingsDialog({
           <h3 className={styles.settingsPageTitle}>{settingsPages[pageIndex]?.[1]}</h3>
           {page === "general" && <GeneralSettings board={board} />}
           {page === "board" && <BoardSettings layout={board.layout} onEdit={onEditBoard} />}
+          {page === "projects" && <ProjectsSettings />}
           {page === "agents" && <AgentsSettings board={board} />}
           {page === "appearance" && <Appearance theme={theme} board={board} />}
           {page === "notifications" && <NotificationsSettings duration={toastDuration} />}

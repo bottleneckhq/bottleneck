@@ -133,8 +133,18 @@ func (c *Conn) General() (Project, error) {
 	return c.saveProject(Project{GeneralID, "General", path})
 }
 
+// CreateProject adds a project for a Git repository, with the user's defaults for new projects.
 func (c *Conn) CreateProject(name, path string) (Project, error) {
-	return c.saveProject(Project{NewID(), name, path})
+	p, err := c.saveProject(Project{NewID(), name, path})
+	if err != nil {
+		return p, err
+	}
+	// The desktop app's defaults for new projects, from Settings → Projects.
+	defaults, err := c.Setting("projects.defaults")
+	if err != nil || defaults == "" {
+		return p, err
+	}
+	return p, c.setTaskSetting(p.ID, "execution.worktree", defaults)
 }
 
 func (c *Conn) saveProject(p Project) (Project, error) {

@@ -36,6 +36,8 @@ export const unmergedWorkError =
 
 /** Project setting: whether its tasks use Git worktrees, and how to prepare and check one. */
 export const worktreeConfigKey = "execution.worktree";
+/** App setting: the `WorktreeConfig` that new projects start with, without any extra directories. */
+export const projectDefaultsKey = "projects.defaults";
 /** Project-scoped override for one task; unset follows the project. */
 export const taskWorktreeKey = (taskId: string) => `tasks.${taskId}.worktree`;
 
@@ -55,6 +57,10 @@ export type WorktreeSetup = {
 /** The project folder's setup, and each extra directory's by its folder name, such as `api`. */
 export interface WorktreeConfig extends WorktreeSetup {
   conventionalCommits: boolean;
+  /** Names task branches like `feat/add-search-1a2b3c4d` instead of `bottleneck/…`. */
+  conventionalBranches: boolean;
+  /** Suggests a name when an epic gets a branch, such as `epic/{title}`. Empty suggests none. */
+  epicBranchPattern: string;
   enabled: boolean;
   directories: Record<string, WorktreeSetup>;
 }
@@ -62,6 +68,8 @@ export interface WorktreeConfig extends WorktreeSetup {
 const defaultSetup: WorktreeSetup = { copyFiles: [], setupCommand: "", checkCommand: "" };
 export const defaultWorktreeConfig: WorktreeConfig = {
   conventionalCommits: false,
+  conventionalBranches: false,
+  epicBranchPattern: "",
   enabled: false,
   ...defaultSetup,
   directories: {},
@@ -83,12 +91,54 @@ function readSetup(fields: Record<string, unknown>): WorktreeSetup {
   };
 }
 
+/** Starts the name of every branch Bottleneck creates for a task, unless they are conventional. */
+export const taskBranchPrefix = "bottleneck/";
+
+/** Lowercase words joined by hyphens, for branch and folder names. */
+export function slug(text: string, length: number, fallback = "task"): string {
+  const words = text
+    .normalize("NFKD")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .slice(0, length)
+    .replace(/^-+|-+$/g, "");
+  return words || fallback;
+}
+
+const epicTitle = "{title}";
+
+/** Why a pattern can't name epic branches, or null. Git checks the final name when it is used. */
+export function epicBranchPatternError(pattern: string): string | null {
+  const text = pattern.trim();
+  if (!text) return null;
+  if (!text.includes(epicTitle))
+    return `Include ${epicTitle} in the epic branch name, such as epic/${epicTitle}.`;
+  if (text.startsWith(taskBranchPrefix))
+    return `The ${taskBranchPrefix} prefix is reserved for task branches.`;
+  const name = text.replaceAll(epicTitle, "x");
+  if (
+    name.length > 100 ||
+    !/^[\w./+#@=-]+$/.test(name) ||
+    /^[-/.]|[/.]$|\/\/|\.\.|\/\.|\.lock(?:\/|$)/.test(name)
+  )
+    return "The epic branch name has characters Git branches can't use.";
+  return null;
+}
+
+/** The branch name a project's pattern gives an epic, or an empty string without a pattern. */
+export const epicBranchName = (pattern: string, title: string) =>
+  pattern.replaceAll(epicTitle, slug(title, 60, "epic"));
+
 /** Settings values are JSON; a missing or invalid field falls back to its default. */
 export function readWorktreeConfig(value: unknown): WorktreeConfig {
   if (!isRecord(value)) return defaultWorktreeConfig;
+  const pattern = value["epicBranchPattern"];
   const directories = isRecord(value["directories"]) ? value["directories"] : {};
   return {
     conventionalCommits: value["conventionalCommits"] === true,
+    conventionalBranches: value["conventionalBranches"] === true,
+    epicBranchPattern:
+      typeof pattern === "string" && !epicBranchPatternError(pattern) ? pattern.trim() : "",
     enabled: value["enabled"] === true,
     ...readSetup(value),
     directories: Object.fromEntries(

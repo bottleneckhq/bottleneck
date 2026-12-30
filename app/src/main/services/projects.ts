@@ -6,8 +6,15 @@ import { GENERAL_PROJECT_ID, projectSchema, uuidv7 } from "#schema";
 import type { z } from "zod";
 
 import { transaction, type Database } from "../db/connection.js";
+import {
+  projectDefaultsKey,
+  readWorktreeConfig,
+  worktreeConfigKey,
+} from "../../shared/worktrees.js";
+import { isRepository } from "../execution/git.js";
 import { ApiError } from "../ipc/router.js";
 import { createProjectsRepository } from "../repositories/projects.js";
+import { createSettingsService } from "./settings.js";
 
 /** A path in `saved` was valid when it was added, so it is kept even if its folder is gone now. */
 async function directory(
@@ -28,6 +35,7 @@ async function directory(
 
 export function createProjectsService(db: Database, deviceId: string, now = Date.now) {
   const projects = createProjectsRepository(db);
+  const settings = createSettingsService(db, deviceId, now);
   const extraDirectories = (paths: string[], saved?: readonly string[]) =>
     Promise.all(paths.map((path, index) => directory(path, `Extra directory ${index + 1}`, saved)));
   return {
@@ -44,6 +52,7 @@ export function createProjectsService(db: Database, deviceId: string, now = Date
       if (!name) throw new ApiError("invalid_input", "Project name is required");
       const repoPath = await directory(input.repoPath, "Project folder");
       const extraDirectoryPaths = await extraDirectories(input.extraDirectoryPaths ?? []);
+      const git = await isRepository(repoPath);
       const timestamp = now();
       const parsed = projectSchema.safeParse({
         id: uuidv7(),
@@ -55,12 +64,26 @@ export function createProjectsService(db: Database, deviceId: string, now = Date
         deviceId,
       });
       if (!parsed.success) throw new ApiError("invalid_input", parsed.error.message);
-      return projects.insert(parsed.data, {
-        projectId: parsed.data.id,
-        deviceId,
-        repoPath,
-        extraDirectoryPaths,
-        updatedAt: timestamp,
+      return transaction(db, () => {
+        const project = projects.insert(parsed.data, {
+          projectId: parsed.data.id,
+          deviceId,
+          repoPath,
+          extraDirectoryPaths,
+          updatedAt: timestamp,
+        });
+        const defaults = settings.get({ scope: "app", projectId: null, key: projectDefaultsKey });
+        if (defaults) {
+          const config = readWorktreeConfig(defaults.value);
+          settings.update({
+            scope: "project",
+            projectId: project.id,
+            key: worktreeConfigKey,
+            // Tasks can't start in a worktree outside Git.
+            value: { ...config, enabled: config.enabled && git },
+          });
+        }
+        return project;
       });
     },
     /**

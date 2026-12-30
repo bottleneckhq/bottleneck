@@ -8,6 +8,7 @@ import { remoteErrorMessage } from "./task-display";
 export function EpicBranch({
   saved,
   value,
+  suggested,
   busy,
   onChange,
   onSave,
@@ -15,6 +16,8 @@ export function EpicBranch({
   saved: string | undefined;
   /** The name being typed; null while it isn't being edited. */
   value: string | null;
+  /** The name to start from when there is no branch yet; empty when the project suggests none. */
+  suggested: string;
   busy: boolean;
   onChange: (value: string | null) => void;
   /** Null stops using the branch. */
@@ -52,7 +55,7 @@ export function EpicBranch({
                 Stop using
               </button>
             )}
-            <button type="button" disabled={busy} onClick={() => edit(saved ?? "")}>
+            <button type="button" disabled={busy} onClick={() => edit(saved ?? suggested)}>
               {saved ? "Rename" : "Set branch"}
             </button>
           </div>

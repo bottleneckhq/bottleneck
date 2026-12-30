@@ -42,6 +42,8 @@ header, or a link to it, and copy the link or the ID alone.
 **Set branch** on the epic's page gives its tasks one branch to start from and merge into,
 instead of the branch the project folder has checked out. Type the name of a local branch to
 use it, or a new name to create one from the [default branch](#where-the-branch-starts).
+If the project has an **Epic branch name** in Project Settings, such as `epic/{title}`, the field
+starts with that name, using the epic's title in lowercase with hyphens. You can change it before saving.
 Nothing is checked out or pushed. Each of the project's
 [extra directories](worktrees.md#extra-directories) in Git gets the branch too.
 

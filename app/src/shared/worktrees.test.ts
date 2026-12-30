@@ -1,6 +1,11 @@
 import { expect, test } from "vitest";
 
-import { defaultWorktreeConfig, readWorktreeConfig } from "./worktrees.js";
+import {
+  defaultWorktreeConfig,
+  epicBranchName,
+  epicBranchPatternError,
+  readWorktreeConfig,
+} from "./worktrees.js";
 
 test.each([null, "on", [], 1])("falls back to worktrees being off for %j", (value) => {
   expect(readWorktreeConfig(value)).toEqual(defaultWorktreeConfig);
@@ -16,10 +21,25 @@ test("keeps valid fields, trims text, and drops blank paths", () => {
     }),
   ).toEqual({
     conventionalCommits: false,
+    conventionalBranches: false,
+    epicBranchPattern: "",
     enabled: true,
     copyFiles: [".env"],
     setupCommand: "pnpm install",
     checkCommand: "",
     directories: {},
   });
+});
+
+test("names epic branches from a pattern that contains the title", () => {
+  expect(epicBranchName("nick/{title}", "New checkout: Phase 2!")).toBe(
+    "nick/new-checkout-phase-2",
+  );
+  expect(epicBranchName("epic/{title}", "検索")).toBe("epic/epic");
+  expect(epicBranchName("", "New checkout")).toBe("");
+  for (const pattern of ["", "epic/{title}", " feature/{title}-epic "])
+    expect(epicBranchPatternError(pattern)).toBeNull();
+  for (const pattern of ["epic", "bottleneck/{title}", "my epic/{title}", "/{title}", "a..{title}"])
+    expect(epicBranchPatternError(pattern)).not.toBeNull();
+  expect(readWorktreeConfig({ epicBranchPattern: "epic" }).epicBranchPattern).toBe("");
 });

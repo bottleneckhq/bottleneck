@@ -13,6 +13,8 @@ export interface SetupForm extends Omit<WorktreeSetup, "copyFiles"> {
 }
 export interface WorktreeForm extends SetupForm {
   conventionalCommits: boolean;
+  conventionalBranches: boolean;
+  epicBranchPattern: string;
   enabled: boolean;
   /** Extra directories' setup by folder name, including ones no longer in the project. */
   directories: Record<string, SetupForm>;
@@ -34,6 +36,8 @@ export function worktreeForm(value: unknown): WorktreeForm {
   const config = readWorktreeConfig(value);
   return {
     conventionalCommits: config.conventionalCommits,
+    conventionalBranches: config.conventionalBranches,
+    epicBranchPattern: config.epicBranchPattern,
     enabled: config.enabled,
     ...setupForm(config),
     directories: Object.fromEntries(
@@ -45,6 +49,8 @@ export function worktreeForm(value: unknown): WorktreeForm {
 export const worktreeConfig = (form: WorktreeForm): WorktreeConfig =>
   readWorktreeConfig({
     conventionalCommits: form.conventionalCommits,
+    conventionalBranches: form.conventionalBranches,
+    epicBranchPattern: form.epicBranchPattern,
     enabled: form.enabled,
     ...setupValue(form),
     directories: Object.fromEntries(
@@ -103,6 +109,33 @@ export function WorktreeFields({
           Use Conventional Commits for merge messages
         </label>
       )}
+      {!unavailable && (
+        <>
+          <label className={styles.worktreeToggle}>
+            <input
+              type="checkbox"
+              checked={value.conventionalBranches}
+              onChange={(event) =>
+                onChange({ ...value, conventionalBranches: event.target.checked })
+              }
+            />
+            Use conventional names for task branches
+          </label>
+          <label>
+            Epic branch name
+            <input
+              value={value.epicBranchPattern}
+              onChange={(event) => onChange({ ...value, epicBranchPattern: event.target.value })}
+              placeholder="epic/{title}"
+              autoComplete="off"
+              spellCheck={false}
+            />
+            <span className={styles.help}>
+              Suggested when you set an epic’s branch. {"{title}"} becomes the epic’s title.
+            </span>
+          </label>
+        </>
+      )}
       {!unavailable && repeated.length > 0 && (
         <p role="alert" className={styles.error}>
           Two additional directories are named {repeated[0]}. Tasks can&apos;t use worktrees until
@@ -134,7 +167,7 @@ export function WorktreeFields({
   );
 }
 
-function SetupFields({
+export function SetupFields({
   title,
   folder,
   value,

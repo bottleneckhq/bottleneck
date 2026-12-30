@@ -125,7 +125,8 @@ burst spanning several pages loses no events.
 paths. These are device-local inputs; they are never included in the returned
 project or its syncable record. Core validates that each path is an existing
 directory, which need not be a Git repository, before saving the project and
-local paths atomically.
+local paths atomically. The project also gets a copy of the user's defaults for new
+projects (`projects.defaults`), if any are set.
 
 `projects.update` edits a project's name, default branch, folder, or extra
 directories; omitted fields stay unchanged. Paths are validated the same way

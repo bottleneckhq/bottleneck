@@ -69,6 +69,8 @@ test("project settings explain a plain folder and a limit that prevents parallel
   const value = {
     enabled: true,
     conventionalCommits: false,
+    conventionalBranches: false,
+    epicBranchPattern: "",
     copyFiles: "",
     setupCommand: "",
     checkCommand: "",

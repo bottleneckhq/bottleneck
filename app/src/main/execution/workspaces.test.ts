@@ -652,6 +652,20 @@ test("a project can request Conventional Commits for its worktree turns", async 
   f.sessions.at(-1)!.finish(success);
 });
 
+test("a project can name task branches conventionally, which stay out of the pickers", async () => {
+  const f = setup({ config: { conventionalBranches: true } });
+  const task = f.queue(f.projectId, "Fix the login");
+  await f.session(1);
+  const branch = `fix/fix-the-login-${task.id.slice(-8)}`;
+  expect(git(f.repo, "branch", "--list", "fix/*", "--format=%(refname:short)")).toBe(branch);
+  expect((await f.workspaces.branches(task.id)).branches).toEqual(["develop"]);
+  const options = await f.handlers["projects.diffOptions"]!({ id: f.projectId });
+  expect(options).toMatchObject({ branches: ["develop"] });
+  const epic = f.epic(f.projectId);
+  await expect(f.workspaces.setEpicBranch(epic.id, branch)).rejects.toThrow(/task's own branch/);
+  await f.finish(task);
+});
+
 test("the agent names the merge, and only its own line is hidden from activity", async () => {
   const asked: string[] = [];
   const f = setup({
