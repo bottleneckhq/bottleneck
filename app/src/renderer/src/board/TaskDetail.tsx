@@ -156,6 +156,7 @@ export function TaskDetail({
   // The epic picked in the edit dialog, or null for none. Undefined keeps the task's own epic.
   const [epicChoice, setEpicChoice] = useState<ComposerEpic | null>();
   const epicButton = useRef<HTMLButtonElement>(null);
+  const archiveButton = useRef<HTMLButtonElement>(null);
   const projectFieldId = useId();
   // The agent, model, and effort being picked in the agent dialog, saved together.
   const [agentDraft, setAgentDraft] = useState<ComposerDraft | null>(null);
@@ -1639,7 +1640,12 @@ export function TaskDetail({
         />
       )}
       {confirmArchive && (
-        <Modal title="Archive task?" busy={board.busy} onClose={() => setConfirmArchive(false)}>
+        <Modal
+          title="Archive task?"
+          busy={board.busy}
+          onClose={() => setConfirmArchive(false)}
+          initialFocusRef={archiveButton}
+        >
           <div className={styles.form}>
             <p>This task will be removed from the board. Its history and files will be kept.</p>
             {task.status === "working" && (
@@ -1650,8 +1656,13 @@ export function TaskDetail({
                 Keep task
               </button>
               <button
+                ref={archiveButton}
                 className={styles.primary}
                 disabled={board.busy}
+                onKeyDown={(event) => {
+                  // Holding the key that opened this must not also confirm it.
+                  if (event.key === "Enter" && event.repeat) event.preventDefault();
+                }}
                 onClick={() => {
                   void archive();
                 }}
