@@ -483,7 +483,13 @@ export function createExecutionStore(
       });
     },
     /** Ends a run and moves its task on. `outcome` is what the turn left, for the board's rules. */
-    finish(runId: string, result: SessionResult, crashed = false, outcome?: TurnOutcome): void {
+    finish(
+      runId: string,
+      result: SessionResult,
+      crashed = false,
+      outcome?: TurnOutcome,
+      continueMode?: (run: Run, task: Task) => boolean,
+    ): void {
       return transaction(db, () => {
         const previous = runs.get(runId);
         if (!previous || previous.status === "exited") return;
@@ -503,7 +509,10 @@ export function createExecutionStore(
         });
         const task = taskRecords.get(previous.taskId);
         let finished: Task | null = null;
-        if (task?.status === "working") {
+        const continuing = task && continueMode?.(previous, task);
+        if (task && continuing) {
+          tasks.update({ id: task.id, status: "queued", needsInputReason: null });
+        } else if (task?.status === "working") {
           const needsInput = reason(result.message);
           const status = result.cancelled
             ? "draft"

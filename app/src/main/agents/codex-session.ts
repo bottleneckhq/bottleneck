@@ -358,7 +358,7 @@ export const codexSessionAdapter: AgentAdapter = {
         }),
       );
       threadId = string(record(result["thread"])["id"]);
-      if (request.compact && threadId !== request.resumeSessionId)
+      if (request.resumeSessionId && threadId !== request.resumeSessionId)
         throw new Error("Codex did not resume the requested session.");
       model = request.model || string(result["model"]);
       const sandbox = record(result["sandbox"]);

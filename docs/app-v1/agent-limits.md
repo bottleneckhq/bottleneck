@@ -47,15 +47,23 @@ off; Codex runs with `dangerFullAccess` and approval policy `never`; Grok runs
 as always-approve with sandbox profile `off`; Antigravity runs with
 `--dangerously-skip-permissions` and no `--sandbox`. Provider or organization policy,
 deny rules, and hooks can still block actions, and a Claude or Codex run stops
-if the provider does not confirm the mode. Entering or leaving it requires
-stopping the turn. Grok fixes a session's sandbox when it is created, so it may
-refuse to resume an existing Grok task across this boundary; Bottleneck shows
-that error and does not start a different session.
+if the provider does not confirm the mode. In a running Codex, Claude, Grok, or
+Antigravity task with a recorded session, the mode menu can enter or leave
+Full Access and continue. Bottleneck stops the provider, waits for it to exit,
+saves the turn's worktree changes, and starts a new turn in the same session
+with the selected policy and launch environment. Existing tool approvals expire
+with the old run. Answer an outstanding question before switching. Shift+Tab
+cycles within the current sandbox boundary while a task is running.
+Grok fixes a session's sandbox when it is created, so it may refuse to resume
+across this boundary. Bottleneck shows the provider error and keeps the recorded
+session available to resume in its earlier mode.
 
 The task's saved mode is distinct from an acknowledged live mode. Before a
 provider acknowledges startup, the badge shows Loading. During a requested
 change, the previous effective mode stays visible with a pending target.
-Failures preserve the confirmed state and show an inline error. Inactive mode
+Live mode-change failures preserve the confirmed state and show an inline
+error. If a continuation fails at startup, the task shows the provider error
+and the selected mode stays available to change. Inactive mode
 changes never start an agent. New prompts preview the provider's initial mode;
 choosing one saves it on the created draft for that provider without assigning
 the draft's agent. A mode
@@ -66,8 +74,8 @@ Codex changes active modes by interrupting the turn, waiting for completion,
 and starting a continuation in the same thread with the new bounded policy.
 Claude supports acknowledged changes between non-plan modes; entering/leaving
 Plan requires stopping the turn and rebuilding its sandbox. Grok and Antigravity active changes
-are disabled because this integration cannot confirm a new policy for the
-current turn. The menu explains these restrictions; cycling skips them.
+within the sandbox are disabled because this integration cannot confirm a new
+policy for the current turn. The menu explains these restrictions.
 
 Claude reports Auto support per model when Bottleneck connects. When it reports
 none for the run's model, Auto is disabled with a reason for that run and for

@@ -346,6 +346,12 @@ selects the provider's latest session. Without a usable session, core rebuilds
 context from task intent and saved user/agent messages. Provider-owned session
 files remain local even though the run contains their session ID.
 
+Switching a running task into or out of Full Access waits for the old process
+to exit. The dispatcher records the exit, saves the new task permission mode,
+and queues a continuation together. The existing session ID and worktree carry
+over to the next run. A switch still waiting for process exit is held in memory.
+Stopping the task during that wait cancels the switch.
+
 Task Detail shows the last request’s input size for resumable Claude and
 Codex sessions. While an agent runs, the execution store records the latest
 main-session usage in `resume_cache_device_local`, keyed by task, device,

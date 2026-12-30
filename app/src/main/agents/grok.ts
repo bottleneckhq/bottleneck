@@ -218,6 +218,8 @@ export const grokAdapter: AgentAdapter = {
       );
       sessionId = string(result["sessionId"]) || request.resumeSessionId || "";
       if (!sessionId) throw new Error("Grok did not acknowledge its session.");
+      if (request.resumeSessionId && sessionId !== request.resumeSessionId)
+        throw new Error("Grok did not resume the requested session.");
       const state = record(result["modes"]);
       if (Array.isArray(state["availableModes"])) {
         modes = state["availableModes"];

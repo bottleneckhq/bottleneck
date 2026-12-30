@@ -209,8 +209,19 @@ export function createDispatcher(
             if (!process.saving) save(process, process.result, workspaces);
             continue;
           }
+          if (stopping || !permissions?.restarting(id)) permissions?.end(id);
+          store.finish(
+            id,
+            process.result,
+            false,
+            process.outcome,
+            (run, task) =>
+              !stopping &&
+              (task.status === "working" ||
+                (task.status === "needs_input" && task.needsInputReason === "permission")) &&
+              (permissions?.continueWithMode(run) ?? false),
+          );
           permissions?.end(id);
-          store.finish(id, process.result, false, process.outcome);
           processes.delete(id);
           // A task deleted or marked done while its agent ran can be cleaned up now.
           const status = store.tasks.get(process.taskId)?.status;

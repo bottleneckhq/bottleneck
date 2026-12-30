@@ -303,6 +303,92 @@ test("dispatcher keeps a paused process and cancellation holds its slot until ac
   await vi.waitFor(() => expect(f.store.active()).toHaveLength(0));
 });
 
+test.each([
+  ["codex", "default"],
+  ["claude", "manual"],
+  ["grok", "default"],
+  ["antigravity", "default"],
+] as const)(
+  "%s switches across Full Access by continuing its recorded session",
+  async (provider, mode) => {
+    const f = fixture();
+    const task = f.tasks.create({
+      projectId: f.task.projectId,
+      provider,
+      title: "Switch",
+      body: "Do it",
+    });
+    const turns: {
+      request: SessionRequest;
+      close: (result: SessionResult) => void;
+      cancel: () => void;
+    }[] = [];
+    const dispatcher = createDispatcher(
+      f.store,
+      {
+        start(request, event) {
+          const cancel = vi.fn();
+          let close!: (result: SessionResult) => void;
+          const done = new Promise<SessionResult>((resolve) => {
+            close = resolve;
+          });
+          turns.push({ request, close, cancel });
+          event({ kind: "run.session", message: "Started", sessionId: "recorded-session" });
+          return { cancel, done };
+        },
+      },
+      vi.fn(),
+      f.permissions,
+    );
+    f.tasks.update({ id: task.id, status: "queued" });
+    dispatcher.tick();
+    const first = turns[0]!;
+    first.request.permissions!.ready(mode, true);
+    const pending = first.request.permissions!.ask({
+      key: "blocked-command",
+      kind: "tool",
+      title: "Run tests",
+      detail: "",
+      canAllow: true,
+    });
+    const stopped = { ok: false, cancelled: true, message: "Stopped" };
+    expect(await f.permissions.setMode(task.id, "fullAccess")).toMatchObject({
+      effectiveMode: mode,
+      pendingMode: "fullAccess",
+      sandboxEnabled: true,
+    });
+    expect(first.cancel).toHaveBeenCalledTimes(1);
+    expect(turns).toHaveLength(1);
+    first.close(stopped);
+    expect(await pending).toMatchObject({ decision: "deny" });
+    await vi.waitFor(() => expect(turns).toHaveLength(2));
+    const second = turns[1]!;
+    expect(second.request).toMatchObject({
+      resumeSessionId: "recorded-session",
+      permissionMode: "fullAccess",
+      cwd: first.request.cwd,
+    });
+    expect(second.request.prompt).toContain("Continue the current task");
+    expect(f.permissions.get(task.id).effectiveMode).toBeNull();
+    second.request.permissions!.ready("fullAccess", false);
+    await f.permissions.setMode(task.id, mode);
+    second.close(stopped);
+    await vi.waitFor(() => expect(turns).toHaveLength(3));
+    expect(turns[2]!.request).toMatchObject({
+      resumeSessionId: "recorded-session",
+      permissionMode: mode,
+    });
+    // A user stop during a switch must cancel the queued continuation.
+    turns[2]!.request.permissions!.ready(mode, true);
+    await f.permissions.setMode(task.id, "fullAccess");
+    f.tasks.update({ id: task.id, status: "draft" });
+    turns[2]!.close(stopped);
+    await vi.waitFor(() => expect(f.store.active()).toHaveLength(0));
+    expect(turns).toHaveLength(3);
+    expect(f.permissions.get(task.id).selectedMode).toBe(mode);
+  },
+);
+
 test("deleting a task waiting for permission does not block other finishes or starts", async () => {
   const f = fixture();
   const report = vi.fn();

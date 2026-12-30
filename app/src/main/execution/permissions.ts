@@ -45,6 +45,7 @@ interface Live {
   mode: string;
   effective: string | null;
   pendingMode: string | null;
+  restarting: boolean;
   sandbox: boolean | null;
   modes: ExecutionState["modes"];
   requests: Map<string, Pending>;
@@ -136,6 +137,25 @@ export function createExecutionPermissions(
   function saveMode(run: Run, mode: string) {
     settings.update({ ...identity(run.taskId), value: { provider: run.provider, mode } });
   }
+  function modeUnavailable(current: Live, mode: string): string | null {
+    if (!current.effective) return "Wait for the agent to finish starting.";
+    if (current.pendingMode) return "Wait for the permission change to finish.";
+    if (modeSandboxed(current.effective) !== modeSandboxed(mode)) {
+      if (!current.handle || !store.runs.get(current.run.id)?.sessionId)
+        return "Wait for the agent to record its session.";
+      if ([...current.requests.values()].some(({ view }) => view.kind === "question"))
+        return "Answer the pending question before switching modes.";
+      return null;
+    }
+    const { provider } = current.run;
+    if (provider === "grok" || provider === "antigravity")
+      return `Stop this ${provider === "grok" ? "Grok" : "Antigravity"} turn before changing its mode.`;
+    if (provider === "claude" && (current.effective === "plan") !== (mode === "plan"))
+      return "Stop this Claude turn before entering or leaving Plan mode.";
+    return current.requests.size
+      ? "Resolve the pending permission request or stop the task first."
+      : null;
+  }
   function get(id: string): ExecutionState {
     const task = tasks.get(id);
     const current = [...live.values()].find((value) => value.run.taskId === id);
@@ -152,17 +172,7 @@ export function createExecutionPermissions(
       sandboxEnabled: current?.sandbox ?? null,
       modes: modes.map((mode) => {
         if (!mode.available || !current || mode.id === current.effective) return mode;
-        const reason = !current.effective
-          ? "Wait for the agent to finish starting."
-          : provider === "grok" || provider === "antigravity"
-            ? `Stop this ${provider === "grok" ? "Grok" : "Antigravity"} turn before changing its mode.`
-            : provider === "claude" && (current.effective === "plan") !== (mode.id === "plan")
-              ? "Stop this Claude turn before entering or leaving Plan mode."
-              : modeSandboxed(current.effective) !== modeSandboxed(mode.id)
-                ? "Stop this turn before entering or leaving Full Access."
-                : current.requests.size
-                  ? "Resolve the pending permission request or stop the task first."
-                  : null;
+        const reason = modeUnavailable(current, mode.id);
         return reason ? { ...mode, available: false, unavailableReason: reason } : mode;
       }),
       requests: current
@@ -227,6 +237,7 @@ export function createExecutionPermissions(
         mode,
         effective: null,
         pendingMode: null,
+        restarting: false,
         sandbox: null,
         modes,
         requests: new Map(),
@@ -283,8 +294,8 @@ export function createExecutionPermissions(
             observedModes.set(run.provider, current.modes);
           },
           ask(request) {
-            if (live.get(run.id) !== current)
-              return Promise.resolve({ decision: "deny", note: "Run is no longer active." });
+            if (live.get(run.id) !== current || current.restarting)
+              return Promise.resolve({ decision: "deny", note: "Run is ending." });
             if ([...current.requests.values()].some((value) => value.key === request.key))
               throw new Error("Duplicate provider permission request");
             const id = uuidv7();
@@ -363,6 +374,30 @@ export function createExecutionPermissions(
       for (const id of current.requests.keys()) expire(current, id, id === saved);
       live.delete(runId);
     },
+    restarting(runId: string) {
+      return live.get(runId)?.restarting ?? false;
+    },
+    /** Called inside finish after the original process has closed. */
+    continueWithMode(run: Run): boolean {
+      const current = live.get(run.id);
+      const mode = current?.pendingMode;
+      if (!current?.restarting || !mode || !run.sessionId) return false;
+      saveMode(run, mode);
+      audit(
+        current,
+        "permission.selected",
+        `Continuing the recorded session in native mode: ${mode}`,
+      );
+      createTaskRepliesService(db, run.deviceId, tasks).submit(
+        {
+          id: run.taskId,
+          message:
+            "Continue the current task from its present state. Do not repeat completed actions.",
+        },
+        pausedAnswer,
+      );
+      return true;
+    },
     async setMode(id: string, mode: string) {
       const state = get(id);
       const choice = state.modes.find((value) => value.id === mode);
@@ -378,6 +413,17 @@ export function createExecutionPermissions(
           "An interrupted process may still be running. Wait for it to exit before changing modes.",
         );
       if (current) {
+        if (
+          !current.pendingMode &&
+          current.handle &&
+          current.effective &&
+          modeSandboxed(current.effective) !== modeSandboxed(mode)
+        ) {
+          current.pendingMode = mode;
+          current.restarting = true;
+          current.handle.cancel();
+          return get(id);
+        }
         if (current.pendingMode || current.requests.size)
           throw new ApiError(
             "invalid_input",

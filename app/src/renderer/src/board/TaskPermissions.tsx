@@ -201,7 +201,14 @@ export function useTaskExecution(id?: string, active = true) {
       presses.current++;
       return;
     }
-    const blocked = state.modes.find((mode) => !mode.available && mode.unavailableReason);
+    const blocked = state.modes.find(
+      (mode) =>
+        !mode.available &&
+        mode.unavailableReason &&
+        (!state.runId ||
+          !state.effectiveMode ||
+          modeSandboxed(mode.id) === modeSandboxed(state.effectiveMode)),
+    );
     if (blocked) presses.current++;
     setNotice(
       blocked
@@ -219,7 +226,11 @@ export type TaskExecutionControl = ReturnType<typeof useTaskExecution>;
 /** The next mode Shift+Tab moves to, or null while only the current mode is available. */
 function rotation(state: ExecutionState) {
   const current = state.effectiveMode ?? state.selectedMode;
-  const next = nextPermissionMode(state.modes, current);
+  const modes =
+    state.runId && current
+      ? state.modes.filter((mode) => modeSandboxed(mode.id) === modeSandboxed(current))
+      : state.modes;
+  const next = nextPermissionMode(modes, current);
   return next === current ? null : next;
 }
 
@@ -259,7 +270,7 @@ export function executionModeControl(
       value: state.runId ? state.effectiveMode : state.selectedMode,
       pending: state.pendingMode,
       sandboxEnabled: state.sandboxEnabled,
-      disabled: control.busy,
+      disabled: control.busy || Boolean(state.pendingMode),
       onChange: (mode) => void control.change("mode", mode),
       onKeyDown,
     }
@@ -343,8 +354,18 @@ export function PermissionModePicker({
               button.current?.focus();
             }}
           >
-            <strong>{mode.label}</strong>
-            <small>{mode.unavailableReason ?? mode.description}</small>
+            <strong>
+              {mode.label}
+              {value && sandboxEnabled != null && modeSandboxed(value) !== modeSandboxed(mode.id)
+                ? " and continue"
+                : ""}
+            </strong>
+            <small>
+              {mode.unavailableReason ??
+                (value && sandboxEnabled != null && modeSandboxed(value) !== modeSandboxed(mode.id)
+                  ? `Starts a new turn in this session. ${mode.description}`
+                  : mode.description)}
+            </small>
           </button>
         ))}
         {current && (

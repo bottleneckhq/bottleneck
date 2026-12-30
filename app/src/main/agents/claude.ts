@@ -395,6 +395,9 @@ export const claudeAdapter: AgentAdapter = {
           return;
         }
         if (event["type"] === "system" && event["subtype"] === "init") {
+          const sessionId = string(event["session_id"]);
+          if (request.resumeSessionId && sessionId !== request.resumeSessionId)
+            throw new Error("Claude did not resume the requested session.");
           if (
             event["permissionMode"] &&
             event["permissionMode"] !== nativeMode(mode) &&
@@ -410,9 +413,6 @@ export const claudeAdapter: AgentAdapter = {
               message:
                 "This Claude version did not offer plan approval. Switch this task out of Plan mode yourself when the plan is ready.",
             });
-          const sessionId = string(event["session_id"]);
-          if (request.compact && sessionId !== request.resumeSessionId)
-            throw new Error("Claude did not resume the requested session.");
           activeSession = sessionId;
           const model = string(event["model"]).trim();
           if (sessionId)
