@@ -123,6 +123,13 @@
   line-height: 1.5;
   user-select: text;
 }
+.cite {
+  position: absolute;
+  z-index: 2;
+  min-height: 0;
+  padding: 3px 10px;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 25%);
+}
 .feed > * {
   /* Leave room for the text, time gutter, gap, and side padding. */
   max-width: calc(88ch + 62px + 16px + 32px);

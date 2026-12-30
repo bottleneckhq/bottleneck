@@ -2,7 +2,7 @@ import { createClient, operations, type ApiRequest } from "#api";
 import { uuidv7 } from "#schema";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { createReplyDrafts } from "./reply-draft";
+import { createReplyDrafts, hasReplyContent } from "./reply-draft";
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -55,6 +55,7 @@ test("restores an unsent reply and its images after closing the task and restart
     body: "Half a thought\n  ",
     attachments: [image],
     comments: [],
+    citations: [],
     error: null,
   });
   const other = uuidv7();
@@ -72,7 +73,7 @@ test("saves a pause in typing once, with the latest text", async () => {
   expect(saved.size).toBe(0);
   await vi.advanceTimersByTimeAsync(1);
   expect([...saved]).toEqual([
-    [`ui.taskReply.${taskId}`, { body: "ab", attachments: [], comments: [] }],
+    [`ui.taskReply.${taskId}`, { body: "ab", attachments: [], comments: [], citations: [] }],
   ]);
 });
 
@@ -89,7 +90,13 @@ test("a sent reply clears at once for every open view and does not come back", a
 
   const restarted = open();
   await restarted.load(taskId);
-  expect(restarted.get(taskId)).toEqual({ body: "", attachments: [], comments: [], error: null });
+  expect(restarted.get(taskId)).toEqual({
+    body: "",
+    attachments: [],
+    comments: [],
+    citations: [],
+    error: null,
+  });
 });
 
 test("keeps text typed before the saved reply arrives", async () => {
@@ -131,10 +138,35 @@ test("a failed load can be retried, and malformed settings read as empty", async
   expect(drafts.get(taskId).error).not.toBeNull();
   fail = false;
   await drafts.load(taskId);
-  expect(drafts.get(taskId)).toEqual({ body: "Saved", attachments: [], comments: [], error: null });
+  expect(drafts.get(taskId)).toEqual({
+    body: "Saved",
+    attachments: [],
+    comments: [],
+    citations: [],
+    error: null,
+  });
 
   saved.set(`ui.taskReply.${taskId}`, [42]);
   const malformed = open();
   await malformed.load(taskId);
-  expect(malformed.get(taskId)).toEqual({ body: "", attachments: [], comments: [], error: null });
+  expect(malformed.get(taskId)).toEqual({
+    body: "",
+    attachments: [],
+    comments: [],
+    citations: [],
+    error: null,
+  });
+});
+
+test("saves citations with the reply and restores a comment as typed", async () => {
+  const value = {
+    body: "",
+    attachments: [],
+    comments: [],
+    citations: [{ id: "one", excerpt: "Cited", comment: "why " }, { excerpt: "No id" }],
+  };
+  const drafts = createReplyDrafts({ call: async () => ({ setting: { value } }) } as never);
+  await drafts.load("task");
+  expect(drafts.get("task").citations).toEqual([{ id: "one", excerpt: "Cited", comment: "why " }]);
+  expect(hasReplyContent(drafts.get("task"))).toBe(true);
 });

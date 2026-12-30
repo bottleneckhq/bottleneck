@@ -14,6 +14,7 @@ import {
   type ActivityTurn,
   type TaskActivityRow,
 } from "./activity-events";
+import { CitationCards, citationCount, eventCitations } from "./Citations";
 import { CommentCards, commentCount, eventComments } from "./DiffComments";
 import { CopyResponseButton } from "./CopyResponseButton";
 import { ForkIcon, SideQuestionIcon } from "./icons";
@@ -29,6 +30,8 @@ interface TimelineContext {
   openFile: OpenFileLink;
   /** Forks from a response to a message. Returns nothing for one that can't be forked. */
   forkFrom?: ((response: Event, prompt: string) => (() => void) | undefined) | undefined;
+  /** Whether text selected in a response can be cited in a reply. */
+  citable?: ((response: Event) => boolean) | undefined;
   sideChats?: TimelineSideChats | undefined;
 }
 
@@ -95,6 +98,7 @@ export function TaskActivityTimeline({
                 key={rowKey(row)}
                 row={row}
                 openFile={context.openFile}
+                citable={row.type === "event" && Boolean(context.citable?.(row.event))}
                 sideChats={context.sideChats}
                 onFork={
                   row.type === "event"
@@ -218,6 +222,10 @@ function Prompts({ messages, latest }: { messages: Message[]; latest: boolean })
     (total, { event }) => total + (event ? eventComments(event).length : 0),
     0,
   );
+  const citations = messages.reduce(
+    (total, { event }) => total + (event ? eventCitations(event).length : 0),
+    0,
+  );
   return (
     <div
       className={detail.prompts}
@@ -234,16 +242,22 @@ function Prompts({ messages, latest }: { messages: Message[]; latest: boolean })
           <span className={styles.help}>{commentCount(comments)}</span>
         </Entry>
       )}
+      {citations > 0 && (
+        <Entry>
+          <span className={styles.help}>{citationCount(citations)}</span>
+        </Entry>
+      )}
     </div>
   );
 }
 
-/** What came with a message: images, and comments on the diff. */
+/** What came with a message: images, citations, and comments on the diff. */
 function Extras({ event, imagesFor }: TimelineContext & { event: Event | null }) {
   const comments = event ? eventComments(event) : [];
   return (
     <div className={detail.extras}>
       {imagesFor(event?.id ?? null)}
+      <CitationCards citations={event ? eventCitations(event) : []} />
       <CommentCards comments={comments} />
     </div>
   );
@@ -308,11 +322,13 @@ function rowKey(row: TaskActivityRow): string {
 function Row({
   row,
   openFile,
+  citable,
   sideChats,
   onFork,
 }: {
   row: TaskActivityRow;
   openFile: OpenFileLink;
+  citable: boolean;
   sideChats?: TimelineSideChats | undefined;
   onFork?: (() => void) | undefined;
 }) {
@@ -335,7 +351,7 @@ function Row({
           title: `Finished ${fullTime(row.event.createdAt)}`,
         })}
       >
-        <Step step={row} openFile={openFile} />
+        <Step step={row} openFile={openFile} citable={citable} />
         {response && (
           <div className={detail.responseActions}>
             <CopyResponseButton text={response} />
@@ -426,8 +442,17 @@ function SideQuestionRow({
   );
 }
 
-function Step({ step, openFile }: { step: ActivityStep; openFile: OpenFileLink }) {
-  if (step.type === "event") return <ActivityEvent event={step.event} openFile={openFile} />;
+function Step({
+  step,
+  openFile,
+  citable = false,
+}: {
+  step: ActivityStep;
+  openFile: OpenFileLink;
+  citable?: boolean;
+}) {
+  if (step.type === "event")
+    return <ActivityEvent event={step.event} openFile={openFile} citable={citable} />;
   const count = step.events.length;
   return (
     <details className={detail.steps}>
@@ -448,10 +473,21 @@ function Step({ step, openFile }: { step: ActivityStep; openFile: OpenFileLink }
   );
 }
 
-function ActivityEvent({ event, openFile }: { event: Event; openFile: OpenFileLink }) {
+function ActivityEvent({
+  event,
+  openFile,
+  citable,
+}: {
+  event: Event;
+  openFile: OpenFileLink;
+  citable: boolean;
+}) {
   if (isResponse(event.kind) && event.message)
     return (
-      <div className={`${styles.markdown} ${detail.response}`}>
+      <div
+        className={`${styles.markdown} ${detail.response}`}
+        data-citable={citable ? "" : undefined}
+      >
         <Markdown text={event.message} onOpenFile={openFile} />
       </div>
     );

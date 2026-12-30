@@ -6,6 +6,8 @@ export {
 } from "./version.js";
 
 export { MAX_ATTACHMENTS, operations, switchContextSchema } from "./operations.js";
+export { citationSchema, MAX_CITATIONS } from "./citations.js";
+export type { Citation } from "./citations.js";
 export { diffCommentSchema, MAX_COMMENTS } from "./comments.js";
 export type { DiffComment, DiffLine } from "./comments.js";
 export type { OperationName, Operations, SwitchContext } from "./operations.js";

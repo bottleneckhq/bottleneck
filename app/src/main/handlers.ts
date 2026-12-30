@@ -5,7 +5,7 @@ import {
   type AgentCatalog,
   type DiscoverableProvider,
 } from "./agents/catalog.js";
-import { API_VERSION, type DiffComment, type DiffComparison } from "#api";
+import { API_VERSION, type Citation, type DiffComment, type DiffComparison } from "#api";
 
 import { boardLayoutKey, previousBoardLayoutKey } from "../shared/board-layout.js";
 import type { MergeAnswer } from "../shared/ipc.js";
@@ -301,6 +301,7 @@ export function createHandlers({
             message: string;
             attachments?: { id: string; filename: string }[];
             comments?: DiffComment[];
+            citations?: Citation[];
           }) => {
             const task = replies.submit(input);
             onTasksChanged?.();

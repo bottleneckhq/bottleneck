@@ -480,6 +480,12 @@ test("public task replies queue review/done tasks and append separate messages w
   await expect(client.call("tasks.respond", { id: task.id, message: "  " })).rejects.toThrow(
     /message/,
   );
+  const citations = [{ excerpt: "The plan", comment: "Why?" }];
+  await client.call("tasks.respond", { id: task.id, message: "", citations });
+  const cited = await client.call("events.list", { taskId: task.id });
+  expect(cited.events.filter((event) => event.kind === "user.message").at(-1)?.data).toEqual({
+    citations,
+  });
   await client.call("tasks.delete", { id: task.id });
   await expect(
     client.call("tasks.respond", { id: task.id, message: "Deleted task" }),

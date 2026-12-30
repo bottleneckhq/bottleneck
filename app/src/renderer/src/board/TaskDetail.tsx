@@ -1,3 +1,4 @@
+import { MAX_CITATIONS } from "#api";
 import type { SwitchContext } from "#api";
 import {
   agentProviderSchema,
@@ -53,6 +54,7 @@ import { Modal } from "./Modal";
 import { TaskTitle } from "./TaskTitle";
 import { TagFields } from "./TaskTags";
 import { AgentSummary, StopButton, TaskReply } from "./TaskReply";
+import { focusCitation } from "./Citations";
 import { EffortChangeNotice, ResumeGauge, useResumeEstimate } from "./ResumeGauge";
 import { SwitchContextFields, SwitchContextLine, useSwitchOptions } from "./SwitchContext";
 import { api } from "../api";
@@ -148,7 +150,12 @@ export function TaskDetail({
   const [addingTag, setAddingTag] = useState(false);
   // Saved as the user types, so closing the task never discards it.
   const { draft: replyDraft, update: updateReply } = useReplyDraft(task.id);
-  const { body: reply, attachments: replyImages, comments: replyComments } = replyDraft;
+  const {
+    body: reply,
+    attachments: replyImages,
+    comments: replyComments,
+    citations: replyCitations,
+  } = replyDraft;
   const sending = useRef(false);
   // State, not a ref: an effect left from an earlier render would see it beside an older task and
   // worktree, and clear it before the task is done.
@@ -732,10 +739,11 @@ export function TaskDetail({
     return {
       ...(replyImages.length > 0 && { attachments: replyImages }),
       ...(replyComments.length > 0 && { comments: replyComments }),
+      ...(replyCitations.length > 0 && { citations: replyCitations }),
     };
   }
   /**
-   * Text typed, images attached, and comments added or edited while the reply was sending stay
+   * Text typed, images attached, and comments or citations added or edited while the reply was sending stay
    * for the next one.
    */
   function clearSent(includingExtras: boolean) {
@@ -743,10 +751,16 @@ export function TaskDetail({
     const sentComments = new Map(
       includingExtras ? replyComments.map(({ id, text }) => [id, text]) : [],
     );
+    const sentCitations = new Map(
+      includingExtras ? replyCitations.map(({ id, comment }) => [id, comment]) : [],
+    );
     updateReply((current) => ({
       body: current.body === reply ? "" : current.body,
       attachments: current.attachments.filter((image) => !sent.has(image.id)),
       comments: current.comments.filter(({ id, text }) => sentComments.get(id) !== text),
+      citations: current.citations.filter(
+        ({ id, comment }) => !sentCitations.has(id) || sentCitations.get(id) !== comment,
+      ),
     }));
   }
 
@@ -1054,7 +1068,9 @@ export function TaskDetail({
           else void save("queued");
         } else if (
           reply.trim() ||
-          (execution.answering ? execution.answering.chosenAll : replyComments.length > 0)
+          (execution.answering
+            ? execution.answering.chosenAll
+            : replyComments.length > 0 || replyCitations.length > 0)
         ) {
           event.preventDefault();
           event.stopImmediatePropagation();
@@ -1450,6 +1466,17 @@ export function TaskDetail({
         onForkPoint={setForkPoint}
         active={active}
         compacting={compactionPending}
+        onCite={
+          editableDraft || replyCitations.length >= MAX_CITATIONS
+            ? undefined
+            : (excerpt) => {
+                const id = crypto.randomUUID();
+                updateReply((current) => ({
+                  citations: [...current.citations, { id, excerpt }],
+                }));
+                focusCitation(id);
+              }
+        }
         sideChats={sideChats}
         onAddToReply={(text) =>
           updateReply((current) => ({
@@ -1490,6 +1517,8 @@ export function TaskDetail({
               comments: current.comments.filter((comment) => comment.id !== id),
             }))
           }
+          citations={replyCitations}
+          onChangeCitations={(citations) => updateReply(() => ({ citations }))}
           onSend={() => {
             void sendReply();
           }}

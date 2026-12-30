@@ -1,8 +1,10 @@
+import { MAX_CITATIONS } from "#api";
 import { GENERAL_PROJECT_ID, agentProviderSchema, type Run, type Task } from "#schema";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { api } from "../api";
 import app from "../App.module.css";
+import { focusCitation } from "../board/Citations";
 import type { ComposerDraft } from "../board/composer-draft";
 import { useForkCommand } from "../board/fork-task";
 import { CloseIcon } from "../board/icons";
@@ -17,6 +19,7 @@ import { errorMessage, needsInputLabels, providerLabels } from "../board/task-di
 import { executionModeControl, useTaskExecution } from "../board/TaskPermissions";
 import { TaskReply } from "../board/TaskReply";
 import type { BoardState } from "../board/use-board";
+import type { ReplyCitation } from "../board/reply-draft";
 import { useReplyDraft } from "../board/use-reply-draft";
 import styles from "./agent.module.css";
 import { FreshStartNotice, useTimeReached, type ContextChoice } from "./FreshStartNotice";
@@ -108,16 +111,24 @@ export function ConversationPane({
   }, [task?.id, task?.updatedAt]);
 
   /** Clears what was sent, keeping anything typed or attached since. */
-  function clearSent(body: string, attachments: readonly { id: string }[]) {
+  function clearSent(
+    body: string,
+    attachments: readonly { id: string }[],
+    citations: readonly ReplyCitation[] = [],
+  ) {
     const sent = new Set(attachments.map((image) => image.id));
+    const cited = new Map(citations.map(({ id, comment }) => [id, comment]));
     update((current) => ({
       body: current.body === body ? "" : current.body,
       attachments: current.attachments.filter((image) => !sent.has(image.id)),
+      citations: current.citations.filter(
+        ({ id, comment }) => !cited.has(id) || cited.get(id) !== comment,
+      ),
     }));
   }
 
   async function send() {
-    const { body, attachments } = draft;
+    const { body, attachments, citations } = draft;
     const message = body.trim();
     setSideError(null);
     setForkError(null);
@@ -162,6 +173,7 @@ export function ConversationPane({
       message,
       attachments: attachments.map(({ id, filename }) => ({ id, filename })),
       ...(task && context && { context }),
+      ...(citations.length > 0 && { citations }),
       ...(!task && {
         ...preferences,
         provider: agentProviderSchema.parse(agent.provider || board.defaults.provider),
@@ -170,7 +182,7 @@ export function ConversationPane({
     if (!sent) return;
     setChoice(null);
     setContext(null);
-    clearSent(body, attachments);
+    clearSent(body, attachments, citations);
   }
 
   function startOver() {
@@ -248,6 +260,17 @@ export function ConversationPane({
               onContextUsage={setContextUsage}
               onForkPoint={setForkPoint}
               fold={false}
+              onCite={
+                draft.citations.length >= MAX_CITATIONS
+                  ? undefined
+                  : (excerpt) => {
+                      const id = crypto.randomUUID();
+                      update((current) => ({
+                        citations: [...current.citations, { id, excerpt }],
+                      }));
+                      focusCitation(id);
+                    }
+              }
               sideChats={sideChats}
               onAddToReply={(text) =>
                 update((current) => ({
@@ -314,6 +337,8 @@ export function ConversationPane({
             attachments: current.attachments.filter((image) => image.id !== id),
           }))
         }
+        citations={draft.citations}
+        onChangeCitations={(citations) => update(() => ({ citations }))}
         onSend={() => void send()}
         onStop={() => {
           if (!task) return;

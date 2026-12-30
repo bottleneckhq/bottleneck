@@ -13,6 +13,7 @@ import { api } from "../api";
 import styles from "../App.module.css";
 import { activityTurns } from "./activity-events";
 import { AttachmentList, type ImagePreview } from "./Attachments";
+import { CiteButton } from "./CiteButton";
 import { forkableRun, ForkNavigation, latestForkPoint, type ForkPoint } from "./fork-task";
 import { openTaskFileLink, type OpenFileLink, type TaskFilePreview } from "./links";
 import { TaskActivityTimeline } from "./TaskActivityTimeline";
@@ -45,6 +46,7 @@ export function TaskActivity({
   fold = true,
   active = true,
   compacting = false,
+  onCite,
   sideChats,
   onAddToReply,
 }: {
@@ -62,6 +64,8 @@ export function TaskActivity({
   fold?: boolean;
   active?: boolean;
   compacting?: boolean;
+  /** Adds a selected passage to the reply. Without it, responses can't be cited. */
+  onCite?: ((excerpt: string) => void) | undefined;
   /** Side questions, shown in a panel beside the activity. */
   sideChats?: SideChatsState;
   onAddToReply?: (text: string) => void;
@@ -323,6 +327,14 @@ export function TaskActivity({
             fold={fold}
             imagesFor={imagesFor}
             openFile={openFile}
+            citable={
+              onCite &&
+              // Google objects to sending Antigravity's replies to other sessions.
+              ((response) =>
+                runs?.some(
+                  ({ id, provider }) => id === response.runId && provider !== "antigravity",
+                ) ?? false)
+            }
             forkFrom={
               fork &&
               ((response, prompt) => {
@@ -348,6 +360,7 @@ export function TaskActivity({
           )}
           {error?.page !== "older" && activityError}
         </div>
+        {onCite && <CiteButton feed={feed} onCite={onCite} />}
         {showScrollToBottom && (
           <button
             type="button"

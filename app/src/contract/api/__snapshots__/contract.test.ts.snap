@@ -2602,6 +2602,28 @@ exports[`operation contracts are stable 1`] = `
             "maxItems": 10,
             "type": "array",
           },
+          "citations": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "comment": {
+                  "maxLength": 10000,
+                  "type": "string",
+                },
+                "excerpt": {
+                  "maxLength": 20000,
+                  "minLength": 1,
+                  "type": "string",
+                },
+              },
+              "required": [
+                "excerpt",
+              ],
+              "type": "object",
+            },
+            "maxItems": 20,
+            "type": "array",
+          },
           "context": {
             "enum": [
               "new",
@@ -8628,6 +8650,28 @@ exports[`operation contracts are stable 1`] = `
               "type": "object",
             },
             "maxItems": 10,
+            "type": "array",
+          },
+          "citations": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "comment": {
+                  "maxLength": 10000,
+                  "type": "string",
+                },
+                "excerpt": {
+                  "maxLength": 20000,
+                  "minLength": 1,
+                  "type": "string",
+                },
+              },
+              "required": [
+                "excerpt",
+              ],
+              "type": "object",
+            },
+            "maxItems": 20,
             "type": "array",
           },
           "comments": {

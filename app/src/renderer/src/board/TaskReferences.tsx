@@ -54,6 +54,9 @@ export function ReferenceLink({
     <button
       type="button"
       className={styles.taskReferenceLink}
+      // Lets a cited selection keep the reference behind the short label.
+      data-reference={formatReference(reference)}
+      data-custom-label={children ? "" : undefined}
       title={`Open ${reference.kind} ${formatReference(reference)}`}
       onClick={() => open(reference)}
     >

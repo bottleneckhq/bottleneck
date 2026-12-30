@@ -18,6 +18,7 @@ import {
 } from "#schema";
 import { z } from "zod";
 
+import { citationSchema, MAX_CITATIONS } from "./citations.js";
 import { diffCommentSchema, MAX_COMMENTS } from "./comments.js";
 import { API_VERSION } from "./version.js";
 import { executionStateSchema, questionAnswersSchema } from "./execution.js";
@@ -381,11 +382,14 @@ export const operations = {
         ...runPreferenceInput,
         attachments: attachmentsInput,
         context: z.exactOptional(z.enum(["new", "full"])),
+        /** Passages of earlier responses that the message is about. */
+        citations: z.exactOptional(z.array(citationSchema).max(MAX_CITATIONS)),
       })
-      .refine(({ message, attachments }) => message !== "" || Boolean(attachments?.length), {
-        path: ["message"],
-        message: "Enter a message or attach an image",
-      }),
+      .refine(
+        ({ message, attachments, citations }) =>
+          message !== "" || Boolean(attachments?.length) || Boolean(citations?.length),
+        { path: ["message"], message: "Enter a message, attach an image, or cite a response" },
+      ),
     z.object({ task: taskSchema }),
   ),
   /** The board's columns and rules, shared by every project. */
@@ -495,11 +499,19 @@ export const operations = {
         attachments: attachmentsInput,
         /** Comments on lines of the task's diff, in the order the message can refer to them. */
         comments: z.exactOptional(z.array(diffCommentSchema).max(MAX_COMMENTS)),
+        /** Passages of earlier responses that the reply is about. */
+        citations: z.exactOptional(z.array(citationSchema).max(MAX_CITATIONS)),
       })
       .refine(
-        ({ message, attachments, comments }) =>
-          message !== "" || Boolean(attachments?.length) || Boolean(comments?.length),
-        { path: ["message"], message: "Enter a reply, attach an image, or add a comment" },
+        ({ message, attachments, comments, citations }) =>
+          message !== "" ||
+          Boolean(attachments?.length) ||
+          Boolean(comments?.length) ||
+          Boolean(citations?.length),
+        {
+          path: ["message"],
+          message: "Enter a reply, attach an image, add a comment, or cite a response",
+        },
       ),
     z.object({ task: taskSchema }),
   ),

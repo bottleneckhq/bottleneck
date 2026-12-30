@@ -76,7 +76,7 @@ import {
   type Move,
 } from "./git.js";
 import { cleanCommitMessage, fallbackCommitMessage, type FolderCopy } from "./commit-message.js";
-import { replyComments } from "./reply-prompt.js";
+import { replyCitations, replyComments } from "./reply-prompt.js";
 import { pendingReplies } from "./task-turn.js";
 
 type WorktreeArtifact = Extract<Artifact, { kind: "worktree" }>;
@@ -941,10 +941,11 @@ export function createWorkspaces({
         "SELECT message, data FROM events WHERE task_id = ? AND kind = 'user.message' AND deleted_at IS NULL ORDER BY id DESC LIMIT 1",
       )
       .get(taskId);
-    // A reply can be only comments on the diff, so the first one describes it.
+    // A reply can be only diff comments or citations, so the first one describes it.
     const request =
       firstLine(String(reply?.["message"] ?? "")) ||
-      firstLine(replyComments(reply?.["data"])[0]?.text ?? "");
+      firstLine(replyComments(reply?.["data"])[0]?.text ?? "") ||
+      firstLine(replyCitations(reply?.["data"])[0]?.comment ?? "");
     const title = db.prepare("SELECT title FROM tasks WHERE id = ?").get(taskId)?.["title"];
     const message = clip(request || String(title), 100);
     const { conflicts, commit } = await commitAll(
