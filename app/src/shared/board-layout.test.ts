@@ -16,6 +16,7 @@ import {
   columnStacks,
   describeButton,
   describeColumn,
+  finishColumnIds,
   landingColumnId,
   layoutPresets,
   placeTask,
@@ -182,10 +183,44 @@ describe("rules for where a card goes", () => {
     expect(errors(working({ needsInputRules: [{ when, to: waiting }] }, layout))).toEqual([]);
   });
 
-  test("can't finish tasks, lead nowhere, or run agents in a loop", () => {
-    expect(errors(working({ finishRules: [merge(false, ids.done)] }))).toEqual([
-      "“Working” can't finish tasks by itself. Send finished cards somewhere you can check them.",
-    ]);
+  test("can finish tasks, and say where ones with unmerged changes wait", () => {
+    const direct = edit(ids.working, { whenFinished: ids.done });
+    expect(checkLayout(direct)).toEqual({ errors: [], warnings: [] });
+    expect(errors(working({ finishRules: [merge(false, ids.done)] }))).toEqual([]);
+    const done = direct.columns.find(({ id }) => id === ids.working)!;
+    expect(finishColumnIds(direct, done)).toEqual([ids.done, ids.review]);
+    expect(describeColumn(direct, done)).toContain("Tasks with unmerged changes wait in “Review”.");
+  });
+
+  test("a workflow doesn't need a Review column", () => {
+    const { landing, columns } = standardLayout;
+    const layout: BoardLayout = {
+      columns: columns
+        .filter(({ id }) => id !== ids.review)
+        .map((item) => {
+          if (item.id === ids.working) return { ...item, whenFinished: ids.done };
+          if (item.id !== ids.needsInput) return item;
+          return {
+            ...item,
+            buttons: [
+              { label: null, action: "merge", to: ids.done },
+              { label: null, action: "finish", to: ids.done },
+            ],
+          };
+        }),
+      landing: { ...landing, pending_approval: ids.needsInput },
+    };
+    expect(errors(layout)).toEqual([]);
+  });
+
+  test("a card can't be in a column that disagrees on whether it is done", () => {
+    const archive = uuidv7();
+    const layout = add({ id: archive, name: "Archive", arrival: { action: "finish" } });
+    expect(resolveColumn(layout, card("done", archive)).id).toBe(archive);
+    expect(resolveColumn(layout, card("draft", archive)).id).toBe(ids.drafts);
+  });
+
+  test("can't lead nowhere, or run agents in a loop", () => {
     const when = { kind: "reason", reason: "auth" } as const;
     expect(errors(working({ needsInputRules: [{ when, to: ids.done }] }))).toEqual([
       "Cards that need your input can't go to “Done”, which is only for done tasks.",
@@ -278,12 +313,11 @@ describe("what blocks saving", () => {
     ]);
   });
 
-  test("finishing without the user", () => {
-    expect(errors(edit(ids.working, { whenFinished: ids.done })).join()).toContain(
-      "“Working” can't finish tasks by itself",
-    );
+  test("nowhere for finished cards with unmerged changes to wait", () => {
     const landing = { ...standardLayout.landing, pending_approval: ids.done };
-    expect(errors({ ...standardLayout, landing }).join()).toContain("Only you can finish a task");
+    expect(errors({ ...standardLayout, landing }).join()).toContain("unmerged changes wait there");
+    const stopped = { ...standardLayout.landing, needs_input: ids.done };
+    expect(errors({ ...standardLayout, landing: stopped }).join()).toContain("only for done tasks");
   });
 
   test("no way to run or finish", () => {

@@ -89,7 +89,7 @@ The CLI is a Go program that builds and tests alone. It uses the same local data
 ## Desktop app scope
 
 - Projects: a repo, plus optional extra directories
-- Tasks on a board, with a clear status lifecycle. Columns, Task Detail actions, and what happens when a card moves are yours to change, for every project at once. Workspace shows several tasks and mods side by side in split panes, and offers a Task List pane ordered by most recent activity.
+- Tasks on a board, with a clear status lifecycle. Columns, Task Detail actions, and what happens when a card moves are yours to change. Named workflows let a project or group of projects have its own columns, rules, and buttons, and all of them still show on one board. Workspace shows several tasks and mods side by side in split panes, and offers a Task List pane ordered by most recent activity.
 - A dispatcher that runs agents in parallel, with global and per-project limits
 - An agent adapter layer: Codex, Claude, Grok, Antigravity, and OpenCode are implemented; custom CLI templates follow
 - An optional git worktree for each task

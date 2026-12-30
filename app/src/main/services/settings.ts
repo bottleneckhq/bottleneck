@@ -79,6 +79,10 @@ export function createSettingsService(db: Database, deviceId: string, now = Date
         return setting;
       });
     },
+    /** Deletes an app setting. Internal; unavailable through the public settings API. */
+    remove(key: string): void {
+      transaction(db, () => clear("key = ?", key));
+    },
     /** Internal desktop lifecycle cleanup; unavailable through the public settings API. */
     deleteModData(modId: string): void {
       const id = modManifestSchema.shape.id.parse(modId);

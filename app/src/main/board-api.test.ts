@@ -114,7 +114,12 @@ test("creates projects through the public API and keeps paths out of syncable da
 
 test("board columns can't be saved as a plain setting, which would skip their checks", async () => {
   const { client, settings } = setup();
-  for (const key of ["board.layout", "board.previousLayout"]) {
+  for (const key of [
+    "board.layout",
+    "board.previousLayout",
+    "board.assignments",
+    `board.workflow.${uuidv7()}`,
+  ]) {
     const identity = { scope: "app", projectId: null, key } as const;
     await expect(client.call("settings.update", { ...identity, value: {} })).rejects.toThrow(
       "invalid_input: Use board.save",

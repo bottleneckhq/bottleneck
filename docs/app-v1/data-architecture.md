@@ -135,9 +135,28 @@ library. Moving a card on the board uses `tasks.move`; see below.
 
 A card's column and its task's status are separate. The status is what the agent
 is doing, and the dispatcher, merging, recovery, and the CLI depend on its six
-values. Columns belong to the user. The app setting `board.layout` holds them for
-every project, and `app/src/shared/board-layout.ts` holds the rules that main and
-the renderer share.
+values. Columns belong to the user. `app/src/shared/board-layout.ts` holds the rules
+that main and the renderer share.
+
+A **workflow** is a complete layout: columns, their order, rules, instructions, and
+buttons. The app setting `board.layout` holds the Default workflow, and each other one has
+its own `board.workflow.<id>` setting. `board.assignments` holds the workflow chosen for
+projects and project groups. A project uses its own choice, then its group's, then Default;
+a choice whose workflow is gone counts as none (`workflowIdFor` in
+`app/src/shared/workflows.ts`). Main reads all of this through
+`repositories/workflows.ts`, and every task follows the layout of its project's workflow.
+
+Workflows share columns by ID. The board shows each column once, for the workflows of the
+projects in view (`mergeLayouts`): the first workflow keeps its order, and each extra column
+goes after the one it follows in its own workflow. So a column has the same name, `tone`, and
+`show` in every workflow, and saving one copies those to the others in the same
+transaction. Two different columns can't have the same name, even in different workflows.
+Everything else about a column belongs to one workflow. A card can be dragged only to
+columns in its own workflow, and `tasks.move` refuses others.
+
+Assigning or deleting a workflow writes no task, and never starts or stops an agent. A card
+whose `placement` names a column the new workflow doesn't have shows in the column for its
+status, and returns if that workflow is chosen again.
 
 In Edit board, the workflow map shows the draft's columns, arrival actions,
 Task Detail actions, and the usual moves during an agent run. Solid arrows are
@@ -164,12 +183,20 @@ Moving a column keeps it below the same neighbor while the two are still side by
 `layout.landing` names the column for each status. A card in any other column has
 `placement: { columnId, status }` in its task's `extra`. A placement counts only
 while its `status` matches the task's, so a program that changes the status without
-knowing about columns can't leave a card behind. The CLI also removes the placement
+knowing about columns can't leave a card behind. It also has to name a column that agrees on
+whether the task is done, since workflows can differ. The CLI also removes the placement
 when it changes a status. The app's task service sets it in the same transaction as
 the status change. While an agent works in a column that runs agents, its card stays
 there, unless that column is where queued or working cards go. When it finishes, the
 card goes where the first matching rule in the column's `finishRules` sends it, then to the
 column's `whenFinished`, or to the landing column for `pending_approval`.
+
+`finishRules` and `whenFinished` can name a column that finishes tasks. The task service then
+marks the task done in the same transaction, but only when the turn is known to have left
+nothing to merge, and the dispatcher removes its empty worktrees. Finishing a task deletes its
+unmerged work, so one with changes to merge, or whose changes couldn't be read, waits in the
+landing column for `pending_approval`. That column can't be one that finishes tasks. Changes in
+a project folder, without a worktree, stay there and don't hold a task back.
 
 A rule is `{ when, to }`. `when` has a `kind`, so later conditions can carry their own values.
 Rules that name a missing column are skipped.
@@ -188,7 +215,7 @@ or the user or another program finishes the task, `finishRules` don't apply.
 `needsInputRules` count only on the column where working cards go, and also cover a queued
 task that can't start. Other agent columns keep a card that needs input, so it still follows
 their rules when it finishes. A reply from any column these rules name queues the task, as from
-the usual one. No rule can lead to a column that finishes tasks.
+the usual one. These rules can't lead to a column that finishes tasks.
 
 The CLI doesn't read the layout. A card whose turn ran in a terminal goes to the landing
 column for its status, whatever the column's rules or `whenFinished` say.
@@ -236,12 +263,12 @@ Choosing a board preset preselects where to move cards from a removed column whe
 all of its cards share a destination in the preset. You can change that destination
 before saving. Choose a destination if the cards would go to different columns.
 
-`board.save` is the only way to write a layout. It rejects one that has no column to
-run agents or finish tasks, strands cards, loops agents, or finishes tasks without the
-user. Unusual orders only warn in the editor. Cards in a removed column move in the
+`board.save` is the only way to write a layout, for Default or the workflow it is given. It
+rejects one that has no column to run agents or finish tasks, strands cards, loops agents, or
+has nowhere for finished cards with unmerged changes to wait. Unusual orders only warn in the editor. Cards in a removed column move in the
 same transaction. Saving never starts or stops an agent. An unreadable layout shows
-the standard board and stays saved until the user replaces it. `settings.update` refuses both layout keys, and
-mods can't call `board.save`.
+the standard board and stays saved until the user replaces it. `settings.update` refuses every
+key named here, and mods can't call `board.save`, `board.assign`, or `board.deleteWorkflow`.
 
 Native permissions add four operations: `tasks.execution` reads selected,
 pending, and effective mode plus local pending requests; `tasks.setPermissionMode`
@@ -559,13 +586,15 @@ worktree is ready. Past worktree artifacts keep their merge history.
 | `ui.taskComposer.lastProject`   | App; project from the last task successfully created in New task, retained after clearing the unsent prompt                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `ui.taskReply.<taskId>`         | App; unsent task detail reply `{ body, attachments, comments }`, autosaved while typing and null once sent or cleared. Every open view of the task shares it. `comments` are about lines of the task's diff; a mod that declares `comments` can change them through the shell                                                                                                                                                                                                                                                                                                                                                                        |
 | `appearance.theme`              | App; current theme preferences                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `board.layout`                  | App; the board's columns, their rules, and the column for each status. Missing means the standard board. Written only by `board.save`. |
-| `board.previousLayout`          | App; the layout before the last save, for **Undo last save**. Written only by `board.save`. |
+| `board.layout`                  | App; the Default workflow's columns, their rules, and the column for each status. Missing means the standard board. Written only by the board service. |
+| `board.previousLayout`          | App; the Default workflow's layout before its last save, for **Undo last save**. Written only by `board.save`. |
+| `board.workflow.<id>`           | App; `{ name, layout, previous }` for each workflow other than Default. Written only by the board service, and deleted by `board.deleteWorkflow`. |
+| `board.assignments`             | App; `{ groups, projects }`, each mapping an ID to the ID of the workflow the user chose for it. Default has a fixed ID, `DEFAULT_WORKFLOW_ID`. Written only by the board service. |
 | `ui.links`                      | App; `{ web, file }`, what a click on a link does, edited in Settings → General. `web` is `pane` (default) or `browser`; `file` is `app` (default), which previews files in Bottleneck when it can, or `defaultApp`. |
 | `ui.conversationWidth`          | App; widest the text in a task's conversation gets: `narrow` (88ch), `standard` (110ch, default), `wide` (140ch), or `full` (no limit); edited in Settings → General. |
 | `ui.collapsePreviousTurns`      | App; boolean, defaults to false, edited in Settings → General. Folds every turn but the latest to one line in a task's conversation. |
 | `ui.mods`                       | App; disabled mod IDs in `disabledIds` and mod order in `order`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `ui.projectGroups`              | App; the project filter's groups as `{ groups: [{ id, name, projectIds }] }` in display order. A project is in at most one group. IDs of deleted projects are ignored                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `ui.projectGroups`              | App; the project filter's groups as `{ groups: [{ id, name, projectIds }] }` in display order. A project is in at most one group. A group's workflow in `board.assignments` applies to its projects. IDs of deleted projects are ignored                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `ui.showWarmCacheIndicators`    | App; boolean, defaults to false, edited in Settings → Experimental. Shows a flame beside the board card timestamp for an eligible warm prompt cache.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `ui.showTerminalIndicators`     | App; boolean, defaults to false, edited in Settings → Experimental. Shows a terminal icon on shell task cards when the task's open workspace contains an enabled terminal pane.                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `ui.showMergeStatus`            | App; boolean, defaults to false, edited in Settings → Experimental. Shows a branch icon on worktree task cards and highlights it once `tasks.workspace` reports that all directories have merged.                                                                                                                                                                                                                                                                                                                                                                                                                                                    |

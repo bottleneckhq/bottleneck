@@ -1,4 +1,4 @@
-import { GENERAL_PROJECT_ID, type Task } from "#schema";
+import { DEFAULT_WORKFLOW_ID, GENERAL_PROJECT_ID, uuidv7, type Task } from "#schema";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { modDocsUrl } from "../../shared/browser";
@@ -32,7 +32,7 @@ import { SearchDialog } from "./board/SearchDialog";
 import { SettingsDialog, type SettingsPage } from "./board/SettingsDialog";
 import { loadCatalog, selectedModel } from "./board/agent-catalog";
 import type { AgentDefaults } from "./board/preferences";
-import type { ProjectGroup } from "./board/project-groups";
+import type { ProjectGroup } from "../../shared/project-groups";
 import {
   adjacentPage,
   dialogOpen,
@@ -56,11 +56,12 @@ import {
   BottleneckMark,
 } from "./board/icons";
 import { ProjectFilter, type ProjectFilterHandle } from "./board/ProjectFilter";
-import { BoardEditor } from "./board/BoardEditor";
+import { WorkflowEditor, type BoardEditorStart } from "./board/WorkflowEditor";
 import { Inbox } from "./board/Inbox";
 import { StatusCounter } from "./board/StatusCounter";
 import { epicTitlesById, errorMessage } from "./board/task-display";
 import { findColumn } from "../../shared/board-layout";
+import { mergeLayouts, workflowsInView } from "../../shared/workflows";
 import { useBoard } from "./board/use-board";
 import { useTheme } from "./theme/use-theme";
 import { UsageDialog } from "./usage/UsageDialog";
@@ -107,7 +108,8 @@ export function App() {
   /** The open epic, which closes back to the project page under it or the board. */
   const [epicPageId, setEpicPageId] = useState<string | null>(null);
   const [view, setView] = useState("board");
-  const [boardEditor, setBoardEditor] = useState<{ columnId: string | null } | null>(null);
+  const [boardEditor, setBoardEditor] = useState<(BoardEditorStart & { key: string }) | null>(null);
+  const [boardDirty, setBoardDirty] = useState(false);
   const [openedViews, setOpenedViews] = useState<string[]>([]);
   const [taskWorkspaces, setTaskWorkspaces] = useState<TaskWorkspace[]>([]);
   const [openTerminalTaskIds, setOpenTerminalTaskIds] = useState<ReadonlySet<string>>(
@@ -171,6 +173,20 @@ export function App() {
       ),
     [board.tasks, filterGroup, filterId],
   );
+
+  /** The workflows of the projects in view, whose columns the board shows. */
+  const shownWorkflows = workflowsInView(
+    board,
+    board.projects
+      .map(({ id }) => id)
+      .filter((id) =>
+        filterGroup ? filterGroup.projectIds.includes(id) : !filterId || id === filterId,
+      ),
+    filterGroup && board.assignments.groups[filterGroup.id],
+  );
+  const unreadable = board.problem
+    ? { problem: board.problem, id: DEFAULT_WORKFLOW_ID }
+    : board.workflows.find(({ problem }) => problem);
 
   const epicTitles = useMemo(() => epicTitlesById(board.epics), [board.epics]);
 
@@ -506,11 +522,13 @@ export function App() {
     else board.setError("This epic is unavailable on this device.");
   }
   async function moveTasks(tasks: Task[], columnId: string) {
-    const column = findColumn(board.layout, columnId);
-    if (!column) return;
-    const runs = column.arrival.action === "run";
-    const starting = tasks.filter(({ status }) => status !== "queued" && status !== "working");
-    if (runs && starting.length > 1 && !window.confirm(`Start ${starting.length} agents?`)) return;
+    const starting = tasks.filter(
+      ({ status, projectId }) =>
+        status !== "queued" &&
+        status !== "working" &&
+        findColumn(board.layoutFor(projectId), columnId)?.arrival.action === "run",
+    );
+    if (starting.length > 1 && !window.confirm(`Start ${starting.length} agents?`)) return;
     setMovingCards(true);
     const failures: string[] = [];
     const outcomes: TaskOutcome[] = [];
@@ -520,7 +538,7 @@ export function App() {
         try {
           const moved = await board.moveTask(task, columnId, tasks.length > 1);
           if (!moved) continue;
-          const outcome = columnMoveOutcome(board.layout, task, moved.task);
+          const outcome = columnMoveOutcome(board.layoutFor(task.projectId), task, moved.task);
           if (outcome) outcomes.push(outcome);
         } catch (reason) {
           const message = errorMessage(reason);
@@ -534,12 +552,24 @@ export function App() {
       setMovingCards(false);
     }
   }
-  function editBoard(columnId: string | null = null) {
+  /** Opens the workflow named, or one in view that has the column. */
+  function editBoard({ columnId = null, workflowId, create = false }: Partial<BoardEditorStart>) {
     if (dirty && !window.confirm("Discard unsaved changes?")) return;
+    const shown = shownWorkflows.find(({ layout }) => findColumn(layout, columnId));
+    // Keeps unsaved edits when the editor is already open, unless another workflow was asked for.
+    const keeps =
+      boardEditor &&
+      (!workflowId ||
+        (boardDirty && !window.confirm("Discard your changes to the workflow you are editing?")));
+    if (!keeps)
+      setBoardEditor({
+        key: uuidv7(),
+        columnId,
+        workflowId: workflowId ?? shown?.id ?? shownWorkflows[0]!.id,
+        create,
+      });
     setModal(null);
     showView("board-editor");
-    // Keeps unsaved edits when the editor is already open.
-    setBoardEditor((current) => current ?? { columnId });
   }
   function closeBoardEditor() {
     setBoardEditor(null);
@@ -699,17 +729,18 @@ export function App() {
         ) : (
           <div className={styles.workspace}>
             <section className={styles.boardPane} hidden={!boardVisible}>
-              {board.problem && (
+              {unreadable && (
                 <p className={styles.boardProblem} role="status">
-                  {board.problem}
-                  <button type="button" onClick={() => editBoard()}>
+                  {unreadable.problem}
+                  <button type="button" onClick={() => editBoard({ workflowId: unreadable.id })}>
                     Edit board
                   </button>
                 </p>
               )}
               <Board
                 key={filterId}
-                layout={board.layout}
+                layout={mergeLayouts(shownWorkflows.map(({ layout }) => layout))}
+                layoutFor={board.layoutFor}
                 tasks={visible}
                 projects={board.projects}
                 epicTitles={epicTitles}
@@ -724,19 +755,18 @@ export function App() {
                 onOpenEpic={openEpic}
                 onMove={moveTasks}
                 onCreate={() => setModal("task")}
-                onEditColumn={editBoard}
+                onEditColumn={(columnId) => editBoard({ columnId })}
               />
             </section>
             {boardEditor && (
               <section className={styles.boardPane} hidden={!editingBoard}>
-                <BoardEditor
-                  layout={board.layout}
-                  previous={board.previous}
-                  replaces={board.problem !== null}
-                  tasks={board.tasks}
-                  initialColumnId={boardEditor.columnId}
+                <WorkflowEditor
+                  key={boardEditor.key}
+                  board={board}
+                  start={boardEditor}
                   busy={board.busy || movingCards}
-                  onSave={board.saveLayout}
+                  onAssign={() => openSettings("board")}
+                  onDirtyChange={setBoardDirty}
                   onClose={closeBoardEditor}
                 />
               </section>
@@ -983,7 +1013,7 @@ export function App() {
             page={settingsPage}
             onPageChange={setSettingsPage}
             onOpenDocumentation={workspaceTabs.tabs ? openModDocumentation : undefined}
-            onEditBoard={() => editBoard()}
+            onEditBoard={(workflowId, create) => editBoard({ workflowId, create })}
             onClose={() => setModal(null)}
           />
         )}

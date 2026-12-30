@@ -1634,6 +1634,32 @@ test("a finished card's column depends on what its turn left", async () => {
   expect(f.report).not.toHaveBeenCalled();
 });
 
+test("a workflow can mark a task done by itself, but never one with unmerged changes", async () => {
+  const f = setup();
+  const done = standardLayout.columns.find(({ name }) => name === "Done")!.id;
+  const layout = {
+    ...standardLayout,
+    columns: standardLayout.columns.map((item) =>
+      item.name === "Working" ? { ...item, whenFinished: done } : item,
+    ),
+  };
+  createBoardService(f.db, f.deviceId, f.settings, f.tasks, f.replies).save({ layout, moves: [] });
+  const changed = f.queue(f.projectId);
+  const kept = (await f.session(1)).request.cwd;
+  writeFileSync(join(kept, "a.txt"), "changed\n");
+  await f.finish(changed);
+  await f.settled(changed.id);
+  expect(resolveColumn(layout, f.tasks.get(changed.id)).name).toBe("Review");
+  expect(readFileSync(join(kept, "a.txt"), "utf8")).toBe("changed\n");
+
+  const answered = f.queue(f.projectId);
+  const { cwd } = (await f.session(2)).request;
+  await f.finish(answered, "done");
+  // Its empty worktree goes, as when the user marks a task done.
+  await wait(() => expect(existsSync(cwd)).toBe(false));
+  expect(existsSync(kept)).toBe(true);
+});
+
 test("a turn still finishes when what it left can't be read", async () => {
   const f = setup({ config: { enabled: false } });
   vi.spyOn(f.workspaces, "turnOutcome").mockRejectedValue(new Error("Git failed"));

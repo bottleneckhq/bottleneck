@@ -205,7 +205,9 @@ export function TaskDetail({
     board.busy || !editableDraft,
   );
   const canEdit = task.status !== "working" && task.status !== "queued";
-  const column = resolveColumn(board.layout, task);
+  // Its buttons save an edited draft first, so they follow the project it is moving to.
+  const layout = board.layoutFor(draft.projectId);
+  const column = resolveColumn(layout, task);
   const canChangePreferences = canEdit || !workStarted;
   const canComplete =
     isDraft || task.status === "pending_approval" || task.status === "needs_input";
@@ -227,7 +229,7 @@ export function TaskDetail({
     !merging &&
     workspace?.unmerged === true &&
     ((canComplete && mergeable) || task.status === "done");
-  const buttons = taskButtons(board.layout, task, {
+  const buttons = taskButtons(layout, task, {
     canFinish: offersFinish,
     canMerge: offersMerge || (merging && workspace?.unmerged === true),
     answering: Boolean(execution.answering),
@@ -929,7 +931,7 @@ export function TaskDetail({
     if (canFinish) void (offersOwnMerge ? merge(true) : markDone());
   }
   const markDone = () =>
-    task.conversation ? changeStatus("done") : moveToColumn(board.layout.landing.done, "finish");
+    task.conversation ? changeStatus("done") : moveToColumn(layout.landing.done, "finish");
 
   function canPress({ action }: TaskButton) {
     if (board.busy || merging || finishing) return false;
@@ -966,7 +968,7 @@ export function TaskDetail({
         setFinishingWorktree(isMerging(moved.workspace));
         setWorkspace(moved.workspace);
       } else {
-        const outcome = columnMoveOutcome(board.layout, task, moved.task);
+        const outcome = columnMoveOutcome(layout, task, moved.task);
         if (outcome) publishToast?.(taskToast(outcome));
       }
       if (moved.task.status === "done" && task.status !== "done") onClose("done");
@@ -1158,7 +1160,7 @@ export function TaskDetail({
       ) : (
         <StatusMenu
           status={task.status}
-          layout={board.layout}
+          layout={layout}
           columnId={column.id}
           disabled={board.busy || editsDirty || merging}
           onMove={(id) => void moveToColumn(id)}

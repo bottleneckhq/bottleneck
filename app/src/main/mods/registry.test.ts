@@ -19,6 +19,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { bundledMods } from "../../contract/mod/builtin.js";
 import type { ModManifest } from "../../contract/mod/index.js";
 import { copyableMod, maxModAssetBytes, parseModPackage } from "../../contract/mod/package.js";
+import { uuidv7 } from "#schema";
 import { standardLayout } from "../../shared/board-layout.js";
 import { openDatabase, type Database } from "../db/connection.js";
 import { migrate } from "../db/migrate.js";
@@ -239,18 +240,25 @@ test("allowed mod calls use the validated public API; undeclared calls and versi
   });
 });
 
-test("mods cannot change the board's columns, even when they declare it", async () => {
-  await install("personal", { ...personal, operations: ["board.get", "board.save"] });
-  const save = vi.fn();
-  handlers = { ...handlers, "board.save": save };
+test("mods cannot change the board's workflows, even when they declare it", async () => {
+  const id = uuidv7();
+  const inputs = {
+    "board.save": { layout: standardLayout, moves: [] },
+    "board.assign": { target: { kind: "project", id }, workflowId: null },
+    "board.deleteWorkflow": { id },
+  } as const;
+  const names = Object.keys(inputs) as (keyof typeof inputs)[];
+  await install("personal", { ...personal, operations: ["board.get", ...names] });
+  const change = vi.fn();
+  handlers = { ...handlers, ...Object.fromEntries(names.map((name) => [name, change])) };
   const mods = registry();
   await mods.list();
-  const input = { layout: standardLayout, moves: [] };
-  await expect(mods.invoke(personal.id, request("board.save", input))).resolves.toMatchObject({
-    ok: false,
-    error: { code: "forbidden" },
-  });
-  expect(save).not.toHaveBeenCalled();
+  for (const name of names)
+    await expect(mods.invoke(personal.id, request(name, inputs[name]))).resolves.toMatchObject({
+      ok: false,
+      error: { code: "forbidden" },
+    });
+  expect(change).not.toHaveBeenCalled();
 });
 
 test("mod storage cannot read or overwrite core settings or another mod's keys", async () => {

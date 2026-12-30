@@ -902,6 +902,11 @@ button kbd {
 }
 
 /* A collapsed column, with or without cards. */
+/* The dragged card's workflow doesn't have this column. */
+.refusesCards {
+  opacity: 0.4;
+}
+
 .columnRail {
   flex: 0 0 38px;
   min-width: 0;
@@ -3245,6 +3250,23 @@ button kbd {
 .limitField input[type="number"] {
   flex: none;
   width: 72px;
+}
+
+.groupedProject {
+  padding-left: 28px;
+}
+
+.workflowSummary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  cursor: pointer;
+}
+
+.workflowSummary + .limitField {
+  border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
 }
 
 .agentSearchSelect {

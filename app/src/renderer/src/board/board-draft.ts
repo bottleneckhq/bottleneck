@@ -18,6 +18,7 @@ import {
   findColumn,
   mainButton,
   relocateCards,
+  finishes,
   resolveColumn,
   stackSide,
   tidyStacks,
@@ -25,6 +26,7 @@ import {
   type LayoutIssue,
   type StackSide,
 } from "../../../shared/board-layout";
+import { checkSharedNames, mergeLayouts, type Workflow } from "../../../shared/workflows";
 
 /** Unsaved changes to the board. */
 export interface BoardDraft {
@@ -97,23 +99,59 @@ export function stackColumn(layout: BoardLayout, id: string, side: StackSide | n
   return { ...layout, columns: tidyStacks(columns) };
 }
 
+/** A column of another workflow. */
+export interface SharedColumn {
+  column: BoardColumn;
+  workflow: Workflow;
+}
+
+/** Columns of the other workflows that this one doesn't have, once each. */
+export function columnsToShare(layout: BoardLayout, others: readonly Workflow[]): SharedColumn[] {
+  const found = new Map<string, SharedColumn>();
+  for (const workflow of others)
+    for (const column of workflow.layout.columns)
+      if (!findColumn(layout, column.id) && !found.has(column.id))
+        found.set(column.id, { column, workflow });
+  return [...found.values()];
+}
+
 /**
  * Adds a column after another one, or before the last column. It starts with a button to the next
- * column, so its cards aren't stuck.
+ * column, so its cards aren't stuck. `from` is another workflow's column to use here too. It
+ * goes where it is there, and does the same, except for moves to columns this workflow lacks.
  */
 export function addColumn(
   layout: BoardLayout,
   afterId: string | null,
+  { others = [], from }: { others?: readonly Workflow[]; from?: SharedColumn } = {},
 ): { layout: BoardLayout; id: string } | null {
   if (layout.columns.length >= MAX_BOARD_COLUMNS) return null;
-  const names = new Set(layout.columns.map(({ name }) => name.trim().toLocaleLowerCase()));
+  const names = new Set(
+    [layout, ...others.map((other) => other.layout)].flatMap(({ columns }) =>
+      columns.map(({ name }) => name.trim().toLocaleLowerCase()),
+    ),
+  );
   let name = "New column";
   for (let count = 2; names.has(name.toLocaleLowerCase()); count++) name = `New column ${count}`;
   const last = layout.columns.length - 1;
   const after = layout.columns.findIndex(({ id }) => id === afterId);
-  const index = after < 0 || after >= last ? last : after + 1;
+  const shared = from?.column;
+  const theirs = from?.workflow.layout;
+  const index = theirs
+    ? mergeLayouts([
+        layout,
+        {
+          ...theirs,
+          columns: theirs.columns.filter(
+            (item) => item.id === shared!.id || findColumn(layout, item.id),
+          ),
+        },
+      ]).columns.findIndex((item) => item.id === shared!.id)
+    : after < 0 || after >= last
+      ? last
+      : after + 1;
   const next = layout.columns[index];
-  const id = uuidv7();
+  const id = shared?.id ?? uuidv7();
   const before = layout.columns[index - 1];
   // Between two stacked columns, joining the stack keeps it together.
   const side =
@@ -122,7 +160,10 @@ export function addColumn(
       : before && stackSide(before) === "next"
         ? "next"
         : null;
-  const added: BoardColumn = {
+  const toNext: BoardColumn["buttons"] = next
+    ? [{ label: null, action: next.arrival.action, to: next.id }]
+    : [];
+  let added: BoardColumn = {
     id,
     name,
     tone: "draft",
@@ -130,8 +171,25 @@ export function addColumn(
     stacked: false,
     arrival: { action: "none" },
     whenFinished: null,
-    buttons: next ? [{ label: null, action: next.arrival.action, to: next.id }] : [],
+    buttons: toNext,
   };
+  if (shared) {
+    const { finishRules, needsInputRules, ...rest } = shared;
+    const exists = ({ to }: { to: string }) => to === id || findColumn(layout, to) !== undefined;
+    const kept = {
+      finishRules: finishRules?.filter(exists) ?? [],
+      needsInputRules: needsInputRules?.filter(exists) ?? [],
+    };
+    const buttons = shared.buttons.filter(exists);
+    added = {
+      ...rest,
+      ...(kept.finishRules.length > 0 && { finishRules: kept.finishRules }),
+      ...(kept.needsInputRules.length > 0 && { needsInputRules: kept.needsInputRules }),
+      whenFinished:
+        rest.whenFinished && exists({ to: rest.whenFinished }) ? rest.whenFinished : null,
+      buttons: buttons.length > 0 || finishes(shared) ? buttons : toNext,
+    };
+  }
   const columns = [...layout.columns];
   columns.splice(index, 0, withStackSide(added, side));
   return { layout: { ...layout, columns }, id };
@@ -297,6 +355,7 @@ export function reviewDraft(
   saved: BoardLayout,
   draft: BoardDraft,
   tasks: readonly Pick<Task, "id" | "status" | "placement">[],
+  others: readonly Workflow[] = [],
 ): DraftReview {
   const savedCounts = new Map<string, number>();
   for (const task of tasks) {
@@ -311,5 +370,10 @@ export function reviewDraft(
   const cards = relocateCards(saved, draft.layout, new Map(Object.entries(draft.moves)), tasks);
   const counts = new Map<string, number>();
   for (const { to } of cards.cards) counts.set(to.id, (counts.get(to.id) ?? 0) + 1);
-  return { errors: [...errors, ...cards.errors], warnings, removed, counts };
+  return {
+    errors: [...errors, ...checkSharedNames(draft.layout, others), ...cards.errors],
+    warnings,
+    removed,
+    counts,
+  };
 }

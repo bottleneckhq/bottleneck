@@ -11,7 +11,7 @@ import {
 
 import styles from "../App.module.css";
 import { ChevronIcon, FolderIcon, GeneralIcon, TrashIcon } from "./icons";
-import { moveToGroup, type ProjectGroup } from "./project-groups";
+import { moveToGroup, type ProjectGroup } from "../../../shared/project-groups";
 import { isPlain } from "./shortcuts";
 import { useProjectDrag } from "./use-project-drag";
 

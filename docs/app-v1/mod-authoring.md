@@ -468,7 +468,7 @@ starting, asking, or finishing. Other changes, such as a card move, add only 1 m
 | `projects.diff`      | `{ id, directory?, compare? }`                                                                                      | `{ projectId, branch, files, truncated }`: its folder's diff, by default uncommitted |
 | `projects.diffFile`  | `{ id, path, directory?, compare? }`                                                                                | `{ projectId, file }`: one file of that diff with every unchanged line              |
 | `projects.diffOptions` | `{ id, directory? }`                                                                                                | `{ projectId, branch, branches, commits }` for `compare`                            |
-| `board.get`          | `{}`                                                                                                    | `{ layout, previous, problem }`: the board's columns and rules                      |
+| `board.get`          | `{}`                                                                                                    | `{ layout, previous, problem, workflows, assignments, projectWorkflows }`: columns and rules |
 | `epics.list`         | `{ projectId? }`                                                                                        | `{ epics: Epic[] }`, oldest first. `branch`, if set, is read-only                   |
 | `epics.create`       | `{ projectId, title, body }`                                                                            | `{ epic: Epic }`; General cannot have epics                                         |
 | `epics.update`       | `{ id, title, body }`                                                                                   | `{ epic: Epic }`                                                                    |
@@ -547,11 +547,14 @@ Entity fields:
 - **Provider:** `claude`, `codex`, `grok`, `antigravity`, `opencode`, or `custom`.
 
 Board columns belong to the user and are separate from `status`. Read them with
-`board.get`. A card is in `placement.columnId` when `placement.status` equals the task's
-`status` and that column exists; otherwise it is in `layout.landing[status]`. Don't assume
+`board.get`. Each project can have its own workflow: use the `layout` of the entry in
+`workflows` whose `id` is `projectWorkflows[task.projectId]`, or the top-level `layout` when the
+project isn't in `projectWorkflows`. A card is in `placement.columnId` when `placement.status`
+equals the task's `status` and that layout has the column; otherwise it is in
+`layout.landing[status]`. Workflows share columns, so the same column ID is the same column on the board. Don't assume
 a column's name or that the standard columns exist. Don't work out where a card will go from a
 column's `whenFinished`, `finishRules`, or `needsInputRules`; read its placement once it moves.
-A mod cannot call `board.save`.
+A mod cannot call `board.save`, `board.assign`, or `board.deleteWorkflow`.
 
 Some operations change real work. Setting a task's status to `queued` starts
 an agent. `tasks.move` does what the column's `arrival.action` says: `run` starts an

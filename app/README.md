@@ -137,8 +137,20 @@ closed, check the inbox on your next launch.
 
 ### Customize the board
 
-Open **Settings → Board → Edit board**, or click **⋯** in a column's header. Every
-project uses the same columns. Nothing changes until you save.
+Open **Settings → Board** and select **Edit** beside a workflow, or click **⋯** in a column's
+header. Nothing changes until you save.
+
+A **workflow** has its own columns, rules, and task buttons. To give some projects their own:
+
+1. Select **New workflow** in Settings → Board. It starts as a copy.
+2. Change it, such as removing a review step, then save it.
+3. Choose it for a project group or a project in **Settings → Board**. A project's own choice
+   comes before its group's, and projects without either use **Default**.
+
+**All projects** shows the columns of every workflow in use. A column that several workflows
+have is one column on the board, so its name, color, and visibility are the same in all of them.
+Use **Add column…** to add a column from another workflow. You can drag a card only to columns
+in its own workflow.
 Click **Board** or the Bottleneck logo, or press **⌘1** (**Ctrl+1** on Windows/Linux),
 to return to the board. Reopen **Edit board** to resume unsaved edits.
 
@@ -152,7 +164,8 @@ to return to the board. Reopen **Edit board** to resume unsaved edits.
   elsewhere, depending on whether the task has changes to merge or, for a task without a
   worktree, whether the project folder has uncommitted changes. Rules are checked from the
   top, and the first match wins. The project folder is shared, so its changes can be yours or
-  another task's. The **Separate merges** preset gives tasks with changes to merge their own column.
+  another task's. Sending finished cards to **Done** marks them done, except tasks with unmerged
+  changes, which wait in the default column for finished cards. The **Separate merges** preset gives tasks with changes to merge their own column.
 - **When the agent needs input:** on the column for working cards, rules can separate questions
   and failures, permission requests, and sign-in problems.
 - **Task detail buttons:** up to three per column, shown beside the status above the reply box.
@@ -167,13 +180,13 @@ to return to the board. Reopen **Edit board** to resume unsaved edits.
   card to **Done**. Without a label, a button is named after what it does.
 
 **Workflow map** shows the board’s routes and actions. Select a column to edit its rules. **Board check** blocks saving when
-cards could get stuck, agents could loop, or a task could finish without you. It only
+cards could get stuck, agents could loop, or finished work has nowhere to wait. It only
 warns about an unusual order, and **Arrange by workflow** fixes that. When you remove a
 column with cards, choose where they go. **Undo last save** loads the previous board,
 and presets give you a starting point.
 
 Moving several cards into a column that runs agents asks first. In Task Detail,
-click the task's status, such as **Draft**, to move it to any column. Buttons that can't act yet, such as **Merge** while
+click the task's status, such as **Draft**, to move it to any column in its workflow. Buttons that can't act yet, such as **Merge** while
 the agent works, are left out. When a column has no button that finishes tasks, **Mark done**
 is in the **Task actions** menu, and unmerged work still gets a **Merge** button. The
 [CLI](../cli/README.md) board keeps its own five columns, and tasks that finish in a terminal

@@ -7,7 +7,7 @@ import {
 } from "./agents/catalog.js";
 import { API_VERSION, type DiffComment, type DiffComparison } from "#api";
 
-import { boardLayoutKey, previousBoardLayoutKey } from "../shared/board-layout.js";
+import { isBoardSetting } from "../shared/workflows.js";
 import type { MergeAnswer } from "../shared/ipc.js";
 import { ApiError, type Handlers } from "./ipc/router.js";
 import type { EventsRepository } from "./repositories/events.js";
@@ -78,6 +78,8 @@ export function createHandlers({
       ? {
           "board.get": board.get,
           "board.save": (input: Parameters<BoardService["save"]>[0]) => board.save(input),
+          "board.assign": (input: Parameters<BoardService["assign"]>[0]) => board.assign(input),
+          "board.deleteWorkflow": ({ id }: { id: string }) => board.deleteWorkflow(id),
           "tasks.move": async (input: Parameters<BoardService["move"]>[0]) => {
             try {
               const workspace = await board.move(input, {
@@ -325,7 +327,7 @@ export function createHandlers({
     },
     "settings.get": (input) => ({ setting: settings.get(input) }),
     "settings.update": (input) => {
-      if (input.key === boardLayoutKey || input.key === previousBoardLayoutKey)
+      if (isBoardSetting(input.key))
         throw new ApiError("invalid_input", "Use board.save to change the board's columns.");
       return { setting: settings.update(input) };
     },

@@ -1,5 +1,6 @@
 import {
   BOARD_COLUMN_IDS as ids,
+  DEFAULT_WORKFLOW_ID,
   uuidv7,
   type BoardLayout,
   type ButtonAction,
@@ -16,11 +17,13 @@ import {
   presetLayout,
   standardLayout,
 } from "../../../shared/board-layout";
+import type { Workflow } from "../../../shared/workflows";
 import {
   addButton,
   addColumn,
   addRule,
   changeAction,
+  columnsToShare,
   draftFromPreset,
   moveColumn,
   raiseRule,
@@ -37,7 +40,12 @@ const names = (layout: BoardLayout) => layout.columns.map(({ name }) => name);
 const stacks = (layout: BoardLayout) =>
   columnStacks(layout.columns).map((stack) => stack.map(({ name }) => name));
 const card = (status: TaskStatus) => ({ id: uuidv7(), status });
-const renderEditor = (layout: BoardLayout, initialColumnId: string, replaces = false) =>
+const renderEditor = (
+  layout: BoardLayout,
+  initialColumnId: string,
+  replaces = false,
+  others: readonly Workflow[] = [],
+) =>
   renderToStaticMarkup(
     createElement(BoardEditor, {
       layout,
@@ -46,12 +54,60 @@ const renderEditor = (layout: BoardLayout, initialColumnId: string, replaces = f
       tasks: [],
       initialColumnId,
       busy: false,
+      workflow: { id: DEFAULT_WORKFLOW_ID, name: "Default", isNew: false },
+      others,
+      usedBy: [],
+      onOpen: vi.fn(),
+      onCreate: vi.fn(),
+      onDelete: vi.fn(),
+      onAssign: vi.fn(),
       onSave: vi.fn(),
       onClose: vi.fn(),
     }),
   );
 const mapColumns = (html: string) =>
   [...html.matchAll(/aria-label="Edit ([^"]+)" aria-pressed=/g)].map(([, name]) => name);
+
+describe("sharing columns between workflows", () => {
+  const work = presetLayout("agentReview", uuidv7);
+  const review = work.columns.find(({ name }) => name === "Agent review")!;
+  const others: Workflow[] = [{ id: uuidv7(), name: "Work", layout: work }];
+  const from = { column: review, workflow: others[0]! };
+
+  test("offers the other workflows' columns, with what they do", () => {
+    expect(columnsToShare(standardLayout, others)).toEqual([from]);
+    // It goes where it is in Work, whatever is selected.
+    const added = addColumn(standardLayout, ids.drafts, { others, from })!;
+    expect(names(added.layout)).toEqual(names(work));
+    expect(added.id).toBe(review.id);
+    expect(findColumn(added.layout, review.id)).toEqual(review);
+    expect(checkLayout(added.layout).errors).toEqual([]);
+    expect(columnsToShare(added.layout, others)).toEqual([]);
+  });
+
+  test("drops moves to columns this workflow doesn't have", () => {
+    const small = removeColumn(standardLayout, ids.review);
+    const added = addColumn(small, null, { others, from })!;
+    expect(findColumn(added.layout, review.id)).toMatchObject({
+      whenFinished: null,
+      buttons: [{ action: "finish", to: ids.done }],
+    });
+  });
+
+  test("a new column's name is new to every workflow", () => {
+    const named = addColumn(work, null)!.layout;
+    const added = addColumn(standardLayout, null, { others: [{ ...others[0]!, layout: named }] })!;
+    expect(findColumn(added.layout, added.id)!.name).toBe("New column 2");
+  });
+
+  test("says what is shared, and where the workflow's columns can come from", () => {
+    const html = renderEditor(standardLayout, ids.review, false, others);
+    expect(html).toContain("also change in Work");
+    expect(html).toContain("Agent review (Work)");
+    expect(html).toMatch(/<select[^>]*aria-label="Workflow"/);
+    expect(renderEditor(standardLayout, ids.review)).not.toContain("also change in");
+  });
+});
 
 describe("changing a draft", () => {
   test("a new column goes after the chosen one and already works", () => {
@@ -312,8 +368,8 @@ test("edits an agent column's rules", () => {
   expect(select("Finish rule 1 condition")).toContain('selected="">Has changes to merge</option>');
   const to = select("Where finish rule 1 sends the card");
   expect(to).toContain('selected="">Go to Ready to merge</option>');
-  // Only the user finishes a task.
-  expect(to).not.toContain("Go to Done");
+  // It is marked done there only if nothing is left to merge.
+  expect(to).toContain("Go to Done");
   expect(select("Where other finished cards go")).toContain("default (Review)");
   expect(html).toContain("When the agent needs input");
   const review = renderEditor(layout, ids.review);

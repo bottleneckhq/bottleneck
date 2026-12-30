@@ -4,6 +4,7 @@ import { expect, test, vi } from "vitest";
 import { BOARD_COLUMN_IDS, uuidv7, type BoardLayout, type Task } from "#schema";
 
 import { presetLayout, standardLayout } from "../../../shared/board-layout";
+import { mergeLayouts } from "../../../shared/workflows";
 import { addColumn, moveColumn, updateColumn } from "./board-draft";
 import { Board } from "./Board";
 import { useResumeEstimate } from "./ResumeGauge";
@@ -281,4 +282,24 @@ test("a column that never shows leaves out its cards and their count", () => {
   expect(columnNames(html)).toEqual(["Drafts", "Working", "Needs input", "Review"]);
   expect(html).not.toContain("Show Done");
   expect(html).not.toContain("Shipped");
+});
+
+test("each card is in the column its own workflow puts it in", () => {
+  const work = presetLayout("agentReview", uuidv7);
+  const review = work.columns.find(({ name }) => name === "Agent review")!;
+  const placed = {
+    ...task,
+    status: "pending_approval" as const,
+    placement: { columnId: review.id, status: "pending_approval" as const },
+  };
+  const jobs = { ...placed, id: uuidv7(), projectId: uuidv7(), title: "Job task" };
+  const html = render([{ ...placed, title: "Personal task" }, jobs], {
+    layout: mergeLayouts([standardLayout, work]),
+    layoutFor: (projectId) => (projectId === jobs.projectId ? work : standardLayout),
+  });
+  const column = (name: string) =>
+    new RegExp(`<section[^>]*aria-label="${name}".*?</section>`).exec(html)![0];
+  expect(column("Agent review")).toContain("Job task");
+  expect(column("Agent review")).not.toContain("Personal task");
+  expect(column("Review")).toContain("Personal task");
 });

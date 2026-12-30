@@ -38,11 +38,14 @@ export type {
 
 export {
   BOARD_COLUMN_IDS,
+  DEFAULT_WORKFLOW_ID,
+  DEFAULT_WORKFLOW_NAME,
   MAX_BOARD_COLUMNS,
   MAX_COLUMN_BUTTONS,
   MAX_COLUMN_INSTRUCTIONS_LENGTH,
   MAX_COLUMN_NAME_LENGTH,
   MAX_COLUMN_RULES,
+  MAX_WORKFLOW_NAME_LENGTH,
   boardColumnSchema,
   boardLayoutSchema,
   buttonActionSchema,
@@ -53,6 +56,8 @@ export {
   needsInputConditionSchema,
   needsInputRuleSchema,
   taskPlacementSchema,
+  workflowAssignmentsSchema,
+  workflowNameSchema,
 } from "./board.js";
 export type {
   BoardColumn,
@@ -65,6 +70,7 @@ export type {
   NeedsInputCondition,
   NeedsInputRule,
   TaskPlacement,
+  WorkflowAssignments,
 } from "./board.js";
 
 export {

@@ -1,5 +1,11 @@
 import type { WorkspaceState } from "#api";
-import { BOARD_COLUMN_IDS as ids, uuidv7, type BoardLayout, type Task } from "#schema";
+import {
+  BOARD_COLUMN_IDS as ids,
+  DEFAULT_WORKFLOW_ID,
+  uuidv7,
+  type BoardLayout,
+  type Task,
+} from "#schema";
 import { afterEach, expect, test, vi } from "vitest";
 
 import {
@@ -9,6 +15,7 @@ import {
   standardLayout,
   type TurnOutcome,
 } from "../../shared/board-layout.js";
+import { projectGroupsSetting } from "../../shared/project-groups.js";
 import { openDatabase, type Database } from "../db/connection.js";
 import { migrate } from "../db/migrate.js";
 import { migrations } from "../db/migrations/index.js";
@@ -60,7 +67,12 @@ function setup(layout?: BoardLayout, db = openDatabase(":memory:"), now = Date.n
     { projectId, deviceId, repoPath: "/repo", extraDirectoryPaths: [], updatedAt: at },
   );
   if (layout) board.save({ layout, moves: [] });
-  const columnOf = (task: Task) => resolveColumn(board.get().layout, tasks.get(task.id)).name;
+  const columnOf = (task: Task) => {
+    const { layout: main, workflows, projectWorkflows } = board.get();
+    const id = projectWorkflows[task.projectId];
+    const { layout } = workflows.find((item) => item.id === id) ?? { layout: main };
+    return resolveColumn(layout, tasks.get(task.id)).name;
+  };
   /** Runs a queued task's agent to the end, and returns what it was asked. */
   function runAgent(task: Task, ok = true, outcome?: TurnOutcome, failure = "No") {
     const { run, request } = store.start(tasks.get(task.id));
@@ -69,11 +81,42 @@ function setup(layout?: BoardLayout, db = openDatabase(":memory:"), now = Date.n
     store.finish(run.id, { ok, cancelled: false, message }, false, outcome);
     return { prompt: request.prompt, status: tasks.get(task.id).status };
   }
-  const create = () =>
-    tasks.create({ projectId, title: "Task", body: "Build it", provider: "codex" });
+  const create = (inProject = projectId) =>
+    tasks.create({ projectId: inProject, title: "Task", body: "Build it", provider: "codex" });
+  function addProject(name: string) {
+    const id = uuidv7();
+    const record = { createdAt: at, updatedAt: at, deletedAt: null, deviceId };
+    createProjectsRepository(db).insert(
+      { id, name, defaultBranch: null, ...record },
+      { projectId: id, deviceId, repoPath: "/repo", extraDirectoryPaths: [], updatedAt: at },
+    );
+    return id;
+  }
+  /** Puts projects in a new group. */
+  function group(...projectIds: string[]) {
+    const id = uuidv7();
+    const groups = [{ id, name: "Group", projectIds }];
+    settings.update({ ...projectGroupsSetting, value: { groups } });
+    return id;
+  }
   const kinds = (task: Task) =>
     events.list({ taskId: task.id, limit: 500 }).map(({ kind }) => kind);
-  return { db, board, tasks, settings, replies, store, events, create, columnOf, runAgent, kinds };
+  return {
+    db,
+    board,
+    tasks,
+    settings,
+    replies,
+    store,
+    events,
+    projectId,
+    create,
+    addProject,
+    group,
+    columnOf,
+    runAgent,
+    kinds,
+  };
 }
 
 /** A board with an extra QA column after Review. */
@@ -452,4 +495,147 @@ test("shows the standard board when the saved one can't be read, without replaci
   settings.update({ ...identity, value: { columns: [] } });
   expect(board.get()).toMatchObject({ layout: standardLayout, problem: expect.any(String) });
   expect(settings.get(identity)?.value).toEqual({ columns: [] });
+});
+
+/** A Work workflow with an agent review, used by a group with one project. */
+function setupWork() {
+  const f = setup();
+  const layout = presetLayout("agentReview", uuidv7);
+  const work = { id: uuidv7(), name: "Work" };
+  f.board.save({ layout, moves: [], workflow: work });
+  const workProject = f.addProject("Job");
+  const groupId = f.group(workProject);
+  f.board.assign({ target: { kind: "group", id: groupId }, workflowId: work.id });
+  const review = layout.columns.find(({ name }) => name === "Agent review")!.id;
+  return { ...f, layout, work, workProject, groupId, review };
+}
+
+test("each project's cards follow its own workflow", async () => {
+  const f = setupWork();
+  const [personal, job] = [f.create(), f.create(f.workProject)];
+  for (const task of [personal, job]) f.tasks.update({ id: task.id, status: "queued" });
+  // The job's agent checks its work first. The other one waits for the user right away.
+  expect(f.runAgent(job).status).toBe("queued");
+  expect(f.columnOf(job)).toBe("Agent review");
+  expect(f.runAgent(personal).status).toBe("pending_approval");
+  expect(f.columnOf(personal)).toBe("Review");
+  await expect(f.board.move({ id: personal.id, columnId: f.review })).rejects.toThrow(
+    "“Agent review” isn't in the workflow this task's project uses.",
+  );
+  expect(f.kinds(personal)).not.toContain("task.moved");
+});
+
+test("a project's own workflow comes before its group's", () => {
+  const f = setupWork();
+  const target = { kind: "project", id: f.workProject } as const;
+  const used = () => f.board.get().projectWorkflows;
+  expect(used()).toEqual({ [f.workProject]: f.work.id });
+  f.board.assign({ target, workflowId: DEFAULT_WORKFLOW_ID });
+  expect(used()).toEqual({});
+  const task = f.create(f.workProject);
+  f.tasks.update({ id: task.id, status: "queued" });
+  expect(f.runAgent(task).status).toBe("pending_approval");
+  expect(f.board.assign({ target, workflowId: null }).projectWorkflows).toEqual({
+    [f.workProject]: f.work.id,
+  });
+  // Leaving the group leaves its workflow.
+  f.group();
+  expect(used()).toEqual({});
+  expect(() => f.board.assign({ target, workflowId: uuidv7() })).toThrow("Workflow not found");
+  expect(() =>
+    f.board.assign({ target: { kind: "group", id: uuidv7() }, workflowId: null }),
+  ).toThrow("Project group not found");
+});
+
+test("changing workflow starts no agent, and moves a card only if its column is gone", async () => {
+  const f = setupWork();
+  const target = { kind: "project", id: f.workProject } as const;
+  const [parked, drafted] = [f.create(f.workProject), f.create(f.workProject)];
+  await f.board.move({ id: parked.id, columnId: f.review, action: "none" });
+  const before = f.tasks.list();
+  f.board.assign({ target, workflowId: DEFAULT_WORKFLOW_ID });
+  expect(f.columnOf(parked)).toBe("Drafts");
+  expect(f.columnOf(drafted)).toBe("Drafts");
+  expect(f.tasks.list()).toEqual(before);
+  f.board.assign({ target, workflowId: null });
+  expect(f.columnOf(parked)).toBe("Agent review");
+});
+
+test("editing a workflow leaves the others alone, except for how shared columns look", async () => {
+  const f = setupWork();
+  const own = f.create();
+  const parked = f.create(f.workProject);
+  await f.board.move({ id: parked.id, columnId: f.review, action: "none" });
+  const { id, layout: withVerify } = withQa({ name: "Verify" });
+  f.board.save({ layout: withVerify, moves: [] });
+  const names = (layout: BoardLayout) => layout.columns.map(({ name }) => name);
+  expect(names(f.board.get().workflows[0]!.layout)).toEqual(names(f.layout));
+
+  // Only Work's cards count when it loses a column.
+  await f.board.move({ id: own.id, columnId: id });
+  expect(() => f.board.save({ layout: standardLayout, moves: [], workflow: f.work })).toThrow(
+    "Choose where the cards in “Agent review” go.",
+  );
+  const columns = standardLayout.columns.map((item) =>
+    item.id === ids.review
+      ? { ...item, name: "Check", tone: "queued" as const, buttons: item.buttons.slice(1) }
+      : item,
+  );
+  const saved = f.board.save({
+    layout: { ...standardLayout, columns },
+    moves: [{ from: f.review, to: ids.review }],
+    workflow: { ...f.work, name: "Job" },
+  });
+  expect(f.columnOf(parked)).toBe("Check");
+  expect(f.columnOf(own)).toBe("Verify");
+  expect(saved.workflows).toMatchObject([{ id: f.work.id, name: "Job", previous: f.layout }]);
+  const shared = saved.layout.columns.find((item) => item.id === ids.review)!;
+  expect(shared).toMatchObject({ name: "Check", tone: "queued" });
+  expect(shared.buttons).toHaveLength(2);
+});
+
+test("workflows need their own name, and one column for each column name", () => {
+  const f = setupWork();
+  const add = (name: string, layout = standardLayout) =>
+    f.board.save({ layout, moves: [], workflow: { id: uuidv7(), name } });
+  expect(() => add("work")).toThrow("Another workflow is named “work”");
+  expect(() => add("Default")).toThrow("Another workflow is named “Default”");
+  expect(() => add("Other", presetLayout("agentReview", uuidv7))).toThrow(
+    "The Work workflow already has a “Agent review” column",
+  );
+  expect(f.board.get().workflows).toHaveLength(1);
+  expect(add("Other").workflows.map(({ name }) => name)).toEqual(["Work", "Other"]);
+});
+
+test("deleting a workflow returns its projects to the next choice", async () => {
+  const f = setupWork();
+  const task = f.create(f.workProject);
+  await f.board.move({ id: task.id, columnId: f.review, action: "none" });
+  expect(f.board.deleteWorkflow(f.work.id)).toMatchObject({
+    workflows: [],
+    assignments: { groups: {}, projects: {} },
+    projectWorkflows: {},
+  });
+  expect(f.columnOf(task)).toBe("Drafts");
+  expect(() => f.board.deleteWorkflow(f.work.id)).toThrow("Workflow not found");
+  expect(() => f.board.deleteWorkflow(DEFAULT_WORKFLOW_ID)).toThrow("can't be deleted");
+});
+
+test("a finished task goes to Done only when nothing is left to merge", () => {
+  const columns = standardLayout.columns.map((item) =>
+    item.id === ids.working ? { ...item, whenFinished: ids.done } : item,
+  );
+  const f = setup({ ...standardLayout, columns });
+  const run = (ok: boolean, outcome?: TurnOutcome) => {
+    const task = f.create();
+    f.tasks.update({ id: task.id, status: "queued" });
+    return [f.runAgent(task, ok, outcome).status, f.columnOf(task)];
+  };
+  expect(run(true, { unmerged: false, folderChanged: true })).toEqual(["done", "Done"]);
+  expect(run(true, { unmerged: true, folderChanged: null })).toEqual([
+    "pending_approval",
+    "Review",
+  ]);
+  expect(run(true)).toEqual(["pending_approval", "Review"]);
+  expect(run(false)).toEqual(["needs_input", "Needs input"]);
 });

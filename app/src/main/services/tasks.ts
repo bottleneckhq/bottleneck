@@ -3,10 +3,10 @@ import { taskSchema, uuidv7, type BoardLayout, type Task } from "#schema";
 import type { z } from "zod";
 
 import {
-  boardLayoutKey,
+  findColumn,
+  finishes,
   landingColumnId,
   placeTask,
-  readLayout,
   resolveColumn,
   type TurnOutcome,
 } from "../../shared/board-layout.js";
@@ -21,6 +21,7 @@ import { createProjectsRepository } from "../repositories/projects.js";
 import { createTasksRepository } from "../repositories/tasks.js";
 import { createRunsRepository } from "../repositories/runs.js";
 import { createSettingsRepository } from "../repositories/settings.js";
+import { createWorkflowsRepository } from "../repositories/workflows.js";
 import { assignTaskAgent } from "./agent-assignment.js";
 import type { AttachmentsService } from "./attachments.js";
 import { isExternal } from "./external-runs.js";
@@ -71,6 +72,7 @@ export function createTasksService(
   const events = createEventsRepository(db);
   const runs = createRunsRepository(db);
   const savedSettings = createSettingsRepository(db);
+  const workflows = createWorkflowsRepository(db);
   const settings = createSettingsService(db, deviceId, now);
 
   function hasAssignment(id: string): boolean {
@@ -139,24 +141,23 @@ export function createTasksService(
     });
   }
 
-  function boardLayout(): BoardLayout {
-    const saved = savedSettings.find({ scope: "app", projectId: null, key: boardLayoutKey });
-    return readLayout(saved?.deletedAt === null ? saved.value : null).layout;
-  }
-
-  /** Moves the card along with a status change, following the board's rules. */
+  /**
+   * Moves the card along with a status change, following its workflow's rules. A finished card sent
+   * to a column for done tasks is marked done, unless it has unmerged changes or they couldn't be
+   * checked. Marking it done would delete those, so it waits for the user.
+   */
   function withColumn(previous: Task, next: Task, outcome?: TurnOutcome): Task {
     if (previous.status === next.status || next.conversation) return next;
-    const layout = boardLayout();
+    const layout = workflows.layoutFor(next.projectId);
     const from = resolveColumn(layout, previous);
-    return placeTask(
-      layout,
-      next,
-      landingColumnId(layout, from, next.status, {
-        reason: next.needsInputReason,
-        outcome,
-      }),
-    );
+    const to = landingColumnId(layout, from, next.status, {
+      reason: next.needsInputReason,
+      outcome,
+    });
+    if (next.status !== "pending_approval" || !finishes(findColumn(layout, to)))
+      return placeTask(layout, next, to);
+    if (outcome?.unmerged === false) return placeTask(layout, { ...next, status: "done" }, to);
+    return placeTask(layout, next, layout.landing.pending_approval);
   }
 
   /** A task's own settings are saved under its project, so they move with the task. */
@@ -397,7 +398,10 @@ export function createTasksService(
       data: { from: string; by: "user" | "agent"; ran: boolean },
     ): Task {
       const previous = requireTask(id);
-      const next = touch(previous, placeTask(boardLayout(), previous, columnId));
+      const next = touch(
+        previous,
+        placeTask(workflows.layoutFor(previous.projectId), previous, columnId),
+      );
       return commit(next, "task.moved", "Card moved", { ...data, to: columnId });
     },
     /**

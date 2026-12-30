@@ -1,8 +1,11 @@
 import {
+  DEFAULT_WORKFLOW_ID,
+  DEFAULT_WORKFLOW_NAME,
   MAX_BOARD_COLUMNS,
   MAX_COLUMN_BUTTONS,
   MAX_COLUMN_INSTRUCTIONS_LENGTH,
   MAX_COLUMN_NAME_LENGTH,
+  MAX_WORKFLOW_NAME_LENGTH,
   taskStatuses,
   uuidv7,
   type BoardColumn,
@@ -10,7 +13,7 @@ import {
   type ButtonAction,
   type Task,
 } from "#schema";
-import { useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import app from "../App.module.css";
 import {
@@ -21,6 +24,8 @@ import {
   conditionLabels,
   describeButton,
   findColumn,
+  finishColumnIds,
+  finishes,
   keepsRunningCards,
   landingLabels,
   layoutPresets,
@@ -30,6 +35,7 @@ import {
   type LayoutIssue,
   type StackSide,
 } from "../../../shared/board-layout";
+import { shareColumns, type Workflow } from "../../../shared/workflows";
 import {
   addButton,
   addColumn,
@@ -37,6 +43,7 @@ import {
   buttonTargets,
   changeAction,
   chooseMainButton,
+  columnsToShare,
   draftFromPreset,
   moveButton,
   moveColumn,
@@ -49,6 +56,7 @@ import {
   updateColumn,
   type BoardDraft,
   type ColumnRules,
+  type SharedColumn,
 } from "./board-draft";
 import styles from "./BoardEditor.module.css";
 import { workflowRoutes } from "./board-workflow";
@@ -79,7 +87,7 @@ const buttonActionLabels: [ButtonAction, string][] = [
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const countCards = (count: number) => `${count} ${count === 1 ? "card" : "cards"}`;
 
-/** Changes the board's columns and rules. Nothing applies until the user saves. */
+/** Changes a workflow's columns and rules. Nothing applies until the user saves. */
 export function BoardEditor({
   layout: saved,
   previous,
@@ -87,21 +95,47 @@ export function BoardEditor({
   tasks,
   initialColumnId,
   busy,
+  workflow,
+  others,
+  usedBy,
+  onOpen,
+  onCreate,
+  onDelete,
+  onAssign,
+  onDirtyChange,
   onSave,
   onClose,
 }: {
   layout: BoardLayout;
   /** The layout before the last save, if any. */
   previous: BoardLayout | null;
-  /** The saved layout can't be read, so saving even an unchanged board helps. */
+  /** The saved layout can't be read or doesn't exist yet, so saving it unchanged helps. */
   replaces: boolean;
+  /** The tasks that follow this workflow. */
   tasks: readonly Task[];
   initialColumnId: string | null;
   busy: boolean;
-  onSave: (layout: BoardLayout, moves: { from: string; to: string }[]) => Promise<void>;
+  workflow: { id: string; name: string; isNew: boolean };
+  /** Every other saved workflow. */
+  others: readonly Workflow[];
+  /** The groups and projects set to use this workflow. */
+  usedBy: readonly string[];
+  /** Opens another workflow, dropping this one's changes. */
+  onOpen: (id: string) => void;
+  /** Starts a new workflow from this one's saved columns. */
+  onCreate: () => void;
+  onDelete: () => Promise<void>;
+  onAssign: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
+  onSave: (
+    layout: BoardLayout,
+    moves: { from: string; to: string }[],
+    name: string,
+  ) => Promise<void>;
   onClose: () => void;
 }) {
   const [draft, setDraft] = useState<BoardDraft>({ layout: saved, moves: {} });
+  const [name, setName] = useState(workflow.name);
   const [chosenId, setChosenId] = useState(initialColumnId);
   const [dropIndex, setDropIndex] = useState<number | null>(null);
   const [buttonDropIndex, setButtonDropIndex] = useState<number | null>(null);
@@ -113,7 +147,10 @@ export function BoardEditor({
 
   const { layout } = draft;
   const cards = useMemo(() => tasks.filter((task) => !task.conversation), [tasks]);
-  const review = useMemo(() => reviewDraft(saved, draft, cards), [saved, draft, cards]);
+  const review = useMemo(
+    () => reviewDraft(saved, draft, cards, others),
+    [saved, draft, cards, others],
+  );
   const routes = useMemo(() => workflowRoutes(layout), [layout]);
   const selected = findColumn(layout, chosenId) ?? layout.columns[0]!;
   const outgoing = routes.filter(({ from }) => from === selected.id);
@@ -122,7 +159,19 @@ export function BoardEditor({
   const columnBefore = layout.columns[selectedIndex - 1];
   const columnAfter = layout.columns[selectedIndex + 1];
   const selectedVisibility = columnVisibility(selected.show, review.counts.get(selected.id) ?? 0);
-  const dirty = !same(layout, saved);
+  const isDefault = workflow.id === DEFAULT_WORKFLOW_ID;
+  const dirty = !same(layout, saved) || name.trim() !== workflow.name;
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+  }, [dirty, onDirtyChange]);
+  const nameProblem = !name.trim()
+    ? "Name this workflow."
+    : others.some((other) => other.name.toLocaleLowerCase() === name.trim().toLocaleLowerCase())
+      ? `Another workflow is named “${name.trim()}”. Choose a different name.`
+      : null;
+  const sharedWith = others.filter((other) => findColumn(other.layout, selected.id));
+  const shareable = columnsToShare(layout, others);
   const disabled = busy || saving;
   const arranged = useMemo(() => arrangeByWorkflow(layout), [layout]);
 
@@ -149,15 +198,34 @@ export function BoardEditor({
     setChosenId(null);
   }
 
-  function add() {
-    const added = addColumn(layout, chosenId);
+  /** Adds a new column, or one from another workflow. */
+  function add(from?: SharedColumn) {
+    const added = addColumn(layout, chosenId, { others, ...(from && { from }) });
     if (!added) return;
     change(added.layout);
     setChosenId(added.id);
   }
 
+  const discards = () => !dirty || window.confirm("Discard your changes to this workflow?");
   function close() {
-    if (!dirty || window.confirm("Discard your changes to the board?")) onClose();
+    if (discards()) onClose();
+  }
+
+  async function remove() {
+    if (
+      !window.confirm(
+        `Delete the ${workflow.name} workflow? Its projects go back to their group's workflow or ${DEFAULT_WORKFLOW_NAME}, and cards in columns those don't have move to the column for their status.`,
+      )
+    )
+      return;
+    setError(null);
+    setSaving(true);
+    try {
+      await onDelete();
+    } catch (reason) {
+      setError(errorMessage(reason));
+      setSaving(false);
+    }
   }
 
   async function save() {
@@ -167,7 +235,7 @@ export function BoardEditor({
     if (
       added.length > 0 &&
       !window.confirm(
-        `Save this board anyway?\n\n${added.map(({ message }) => `• ${message}`).join("\n")}`,
+        `Save this workflow anyway?\n\n${added.map(({ message }) => `• ${message}`).join("\n")}`,
       )
     )
       return;
@@ -179,6 +247,7 @@ export function BoardEditor({
         Object.entries(draft.moves)
           .filter(([from, to]) => to && !findColumn(layout, from))
           .map(([from, to]) => ({ from, to })),
+        name.trim(),
       );
       onClose();
     } catch (reason) {
@@ -188,6 +257,10 @@ export function BoardEditor({
     }
   }
 
+  const full = layout.columns.length >= MAX_BOARD_COLUMNS;
+  const addTitle = full
+    ? `A workflow can have ${MAX_BOARD_COLUMNS} columns`
+    : "Add a column to this workflow, after the selected one";
   const options = () =>
     layout.columns.map(({ id, name }) => (
       <option key={id} value={id}>
@@ -197,12 +270,71 @@ export function BoardEditor({
 
   const agentFinishesHere =
     selected.id === layout.landing.working || keepsRunningCards(layout, selected);
-  const blocked = review.errors.length > 0;
+  const finishesTasks =
+    agentFinishesHere &&
+    finishColumnIds(layout, selected).some((id) => finishes(findColumn(layout, id)));
+  const blocked = review.errors.length > 0 || nameProblem !== null;
 
   return (
     <div className={styles.editor} aria-label="Board editor" role="region">
       <header className={styles.toolbar}>
         <h2>Edit board</h2>
+        <select
+          className={styles.preset}
+          aria-label="Workflow"
+          title="Each workflow has its own columns, rules, and buttons"
+          value={workflow.id}
+          disabled={disabled}
+          onChange={(event) => {
+            if (discards()) onOpen(event.target.value);
+          }}
+        >
+          {[...others, workflow]
+            .sort(
+              (a, b) =>
+                Number(b.id === DEFAULT_WORKFLOW_ID) - Number(a.id === DEFAULT_WORKFLOW_ID) ||
+                a.id.localeCompare(b.id),
+            )
+            .map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+        </select>
+        {!isDefault && (
+          <input
+            className={styles.workflowName}
+            aria-label="Workflow name"
+            value={name}
+            maxLength={MAX_WORKFLOW_NAME_LENGTH}
+            disabled={disabled}
+            onChange={(event) => setName(event.target.value)}
+          />
+        )}
+        {!workflow.isNew && (
+          <button
+            type="button"
+            disabled={disabled}
+            title={`Start a new workflow as a copy of ${workflow.name}`}
+            onClick={() => {
+              if (discards()) onCreate();
+            }}
+          >
+            <PlusIcon /> New workflow
+          </button>
+        )}
+        {!isDefault && !workflow.isNew && (
+          <button
+            type="button"
+            className={app.iconButton}
+            aria-label={`Delete the ${workflow.name} workflow`}
+            title="Delete workflow"
+            disabled={disabled}
+            onClick={() => void remove()}
+          >
+            <TrashIcon />
+          </button>
+        )}
         <select
           className={styles.preset}
           aria-label="Start from a preset"
@@ -212,7 +344,9 @@ export function BoardEditor({
             const preset = layoutPresets.find(({ id }) => id === event.target.value);
             if (!preset) return;
             if (dirty && !window.confirm(`Replace your changes with ${preset.name}?`)) return;
-            replace(draftFromPreset(saved, presetLayout(preset.id, uuidv7), cards));
+            replace(
+              draftFromPreset(saved, shareColumns(presetLayout(preset.id, uuidv7), others), cards),
+            );
           }}
         >
           <option value="">Start from a preset…</option>
@@ -235,18 +369,33 @@ export function BoardEditor({
             Undo last save
           </button>
         )}
-        <button
-          type="button"
-          disabled={disabled || layout.columns.length >= MAX_BOARD_COLUMNS}
-          title={
-            layout.columns.length >= MAX_BOARD_COLUMNS
-              ? `A board can have ${MAX_BOARD_COLUMNS} columns`
-              : "Add a column after the selected one"
-          }
-          onClick={add}
-        >
-          <PlusIcon /> Add column
-        </button>
+        {shareable.length === 0 ? (
+          <button type="button" disabled={disabled || full} title={addTitle} onClick={() => add()}>
+            <PlusIcon /> Add column
+          </button>
+        ) : (
+          <select
+            className={styles.preset}
+            aria-label="Add column"
+            title={addTitle}
+            value=""
+            disabled={disabled || full}
+            onChange={(event) => {
+              const { value } = event.target;
+              if (value) add(shareable.find(({ column }) => column.id === value));
+            }}
+          >
+            <option value="">Add column…</option>
+            <option value="new">New column</option>
+            <optgroup label="From another workflow">
+              {shareable.map(({ column, workflow: source }) => (
+                <option key={column.id} value={column.id}>
+                  {column.name} ({source.name})
+                </option>
+              ))}
+            </optgroup>
+          </select>
+        )}
         <span className={styles.spacer} />
         <button type="button" disabled={saving} onClick={close}>
           Cancel
@@ -398,6 +547,13 @@ export function BoardEditor({
             </label>
           </div>
 
+          {sharedWith.length > 0 && (
+            <small>
+              Its name, color, and visibility also change in{" "}
+              {new Intl.ListFormat("en").format(sharedWith.map((other) => other.name))}, because the
+              board shows it as one column. Everything else is only for this workflow.
+            </small>
+          )}
           {selectedVisibility === "absent" && (
             <div className={styles.visibility}>
               <small>
@@ -519,6 +675,14 @@ export function BoardEditor({
                   The first rule that matches decides. Tasks without a worktree have nothing to
                   merge. The project folder&apos;s changes can be anyone&apos;s, and only count for
                   those tasks.
+                </small>
+              )}
+              {finishesTasks && (
+                <small>
+                  Tasks with unmerged changes aren&apos;t marked done. They wait in{" "}
+                  {findColumn(layout, layout.landing.pending_approval)?.name ??
+                    "a column that isn't set"}
+                  , the default for finished cards.
                 </small>
               )}
               <AddRule layout={layout} column={selected} list="finishRules" onChange={change} />
@@ -719,6 +883,23 @@ export function BoardEditor({
         </fieldset>
 
         <div className={styles.side}>
+          <section className={styles.panel} aria-label="Used by">
+            <h3>Used by</h3>
+            <small>
+              {workflow.isNew
+                ? "Nothing yet. After you save, choose the projects and groups that use it."
+                : isDefault
+                  ? "Every project that has no other workflow."
+                  : usedBy.length > 0
+                    ? new Intl.ListFormat("en").format(usedBy)
+                    : "Nothing yet."}
+            </small>
+            {others.length > 0 && !workflow.isNew && (
+              <button type="button" disabled={disabled} onClick={onAssign}>
+                Choose projects…
+              </button>
+            )}
+          </section>
           {review.removed.length > 0 && (
             <section className={styles.panel} aria-label="Cards from removed columns">
               <h3>Cards from removed columns</h3>
@@ -749,6 +930,7 @@ export function BoardEditor({
           <section className={styles.panel} aria-label="Board check">
             <h3>{blocked ? "Fix before saving" : "Board check"}</h3>
             <div role="status">
+              {nameProblem && <p>{nameProblem}</p>}
               {!blocked && review.warnings.length === 0 && (
                 <p className={styles.good}>Every card has a way to Done, and no agent can loop.</p>
               )}
@@ -882,10 +1064,14 @@ function RuleRows({ layout, column, list, name, onChange }: RulesProps & { name:
           onChange={(event) => setRule({ to: event.target.value })}
         >
           {layout.columns
-            // Only the user finishes a task. A column that changed since shows as a problem to fix.
-            .filter((item) => item.arrival.action !== "finish" || item.id === rule.to)
+            // A task that needs input isn't done. A column that changed since shows as a problem.
+            .filter((item) => list === "finishRules" || !finishes(item) || item.id === rule.to)
             .map((item) => (
-              <option key={item.id} value={item.id} disabled={item.arrival.action === "finish"}>
+              <option
+                key={item.id}
+                value={item.id}
+                disabled={list === "needsInputRules" && finishes(item)}
+              >
                 {item.id === column.id ? "Stay here" : `Go to ${item.name || "Unnamed"}`}
               </option>
             ))}

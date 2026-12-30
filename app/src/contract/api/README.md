@@ -146,16 +146,28 @@ project ID. A missing setting returns `{ setting: null }`, distinct from an
 existing setting whose `value` is JSON null. Updates preserve the setting's
 identity and origin device, and commit the value and outbox entry together.
 
-`board.get({})` returns the board's `layout`, the `previous` one for undoing the last
-save, and a `problem` when the saved layout can't be read, in which case `layout` is the
-standard board. `board.save({ layout, moves })` replaces it and returns the same fields.
-`moves` says where the cards of each removed column go. It rejects a layout that would
-strand cards, loop agents, or finish tasks without the user. Saving never starts or stops
-an agent. Mods cannot call it, and `settings.update` rejects the layout's keys.
+`board.get({})` returns the Default workflow's `layout`, the `previous` one for undoing the
+last save, and a `problem` when the saved layout can't be read, in which case `layout` is the
+standard board. `workflows` has the same fields for every other workflow, with its `id` and
+`name`. `projectWorkflows` maps each project to the workflow it uses; projects that aren't in it
+use Default. `assignments` is what the user chose for projects and groups.
+
+These three operations return the same fields as `board.get`. None starts or stops an agent, and
+mods can't call them. `settings.update` rejects the settings they write.
+
+- `board.save({ layout, moves, workflow? })` replaces the Default workflow's layout, or that of
+  `workflow: { id, name }`, which is added if its ID is new. `moves` says where the cards of each
+  removed column go. It rejects a layout that would strand cards or loop agents. A column's
+  name, `tone`, and `show` change in every workflow that has it.
+- `board.assign({ target: { kind, id }, workflowId })` chooses the workflow of a `project` or
+  `group`. Null clears the choice.
+- `board.deleteWorkflow({ id })` deletes a workflow other than Default, and every choice of it.
+
 A column's optional `finishRules` and `needsInputRules` send cards to different columns when
 their agent stops. See [board columns](../../../../docs/app-v1/data-architecture.md#board-columns).
 
-`tasks.move({ id, columnId, discardUnmerged? })` moves a card to a column and does what
+`tasks.move({ id, columnId, discardUnmerged? })` moves a card to a column of its project's
+workflow and does what
 that column does when a card arrives: nothing, run the agent, finish the task, or stop
 the agent. It returns the task, and the state of the merge it started or null. A card
 with work to merge stays where it is. Finishing a task whose unmerged work would be

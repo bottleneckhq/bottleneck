@@ -1,5 +1,6 @@
 import type { Operations, WorkspaceState } from "#api";
 import {
+  DEFAULT_WORKFLOW_ID,
   GENERAL_PROJECT_ID,
   type BoardLayout,
   type ButtonAction,
@@ -48,7 +49,7 @@ import {
   projectGroupsValue,
   readProjectGroups,
   type ProjectGroup,
-} from "./project-groups";
+} from "../../../shared/project-groups";
 import { errorMessage, isExternalRun } from "./task-display";
 import { lastPermissionModesKey } from "../../../shared/permission-modes";
 import { createAgentWatch } from "../toasts/agent-watch";
@@ -88,12 +89,16 @@ const collapsePreviousTurnsSetting = {
 } as const;
 
 type SavedBoard = z.output<Operations["board.get"]["output"]>;
+type SaveInput = z.input<Operations["board.save"]["input"]>;
 
 export function useBoard(publishToast: PublishToast) {
   const [columns, setColumns] = useState<SavedBoard>({
     layout: standardLayout,
     previous: null,
     problem: null,
+    workflows: [],
+    assignments: { groups: {}, projects: {} },
+    projectWorkflows: {},
   });
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectGroups, setProjectGroups] = useState<ProjectGroup[]>([]);
@@ -286,6 +291,13 @@ export function useBoard(publishToast: PublishToast) {
     });
   }
 
+  const workflowOf = (projectId: string) =>
+    columns.projectWorkflows[projectId] ?? DEFAULT_WORKFLOW_ID;
+
+  /** The columns and rules of a project's workflow, which its tasks follow. */
+  const layoutFor = (projectId: string): BoardLayout =>
+    columns.workflows.find(({ id }) => id === workflowOf(projectId))?.layout ?? columns.layout;
+
   const acceptMove = (result: { task: Task }) => acceptTask(result, true);
 
   function acceptEpic({ epic }: { epic: Epic }) {
@@ -312,8 +324,9 @@ export function useBoard(publishToast: PublishToast) {
     async function readOutcome(workspace: WorkspaceState) {
       const { task: saved } = await api.call("tasks.get", { id: task.id });
       if (!mounted.current) return;
-      const column = resolveColumn(columns.layout, saved);
-      const moved = moves && column.id !== resolveColumn(columns.layout, task).id;
+      const layout = layoutFor(task.projectId);
+      const column = resolveColumn(layout, saved);
+      const moved = moves && column.id !== resolveColumn(layout, task).id;
       return mergeOutcome(task, saved, workspace, moved ? column.name : undefined);
     }
     if (isMerging(state)) {
@@ -366,6 +379,8 @@ export function useBoard(publishToast: PublishToast) {
 
   return {
     ...columns,
+    workflowOf,
+    layoutFor,
     projects,
     projectGroups,
     tasks,
@@ -428,9 +443,20 @@ export function useBoard(publishToast: PublishToast) {
       return state;
     },
     moveTask,
-    saveLayout: async (layout: BoardLayout, moves: { from: string; to: string }[]) => {
-      await mutate(() => api.call("board.save", { layout, moves }), setColumns);
+    /** Saves a workflow: Default, or the one in `workflow`, which is added if it is new. */
+    saveLayout: async (input: SaveInput) => {
+      await mutate(() => api.call("board.save", input), setColumns);
       await refresh().catch(() => {});
+    },
+    /** Chooses a project's or group's workflow, or with null stops choosing one. */
+    assignWorkflow: async (
+      target: { kind: "project" | "group"; id: string },
+      id: string | null,
+    ) => {
+      await mutate(() => api.call("board.assign", { target, workflowId: id }), setColumns);
+    },
+    deleteWorkflow: async (id: string) => {
+      await mutate(() => api.call("board.deleteWorkflow", { id }), setColumns);
     },
     respondTask: async (input: z.input<Operations["tasks.respond"]["input"]>) =>
       (await mutate(() => api.call("tasks.respond", input), acceptMove)).task,
@@ -466,6 +492,8 @@ export function useBoard(publishToast: PublishToast) {
           }),
         ({ setting }) => setProjectGroups(readProjectGroups(setting.value)),
       );
+      // A group can have its own workflow, so its projects' columns can change with it.
+      await refresh().catch(() => {});
     },
     saveWarmCacheIndicators: async (value: boolean) => {
       await mutate(

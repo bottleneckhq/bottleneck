@@ -2,7 +2,12 @@ import type { BoardColumn, BoardLayout, Project, Task, TaskStatus } from "#schem
 import { useState } from "react";
 
 import styles from "../App.module.css";
-import { columnStacks, columnVisibility, resolveColumn } from "../../../shared/board-layout";
+import {
+  columnStacks,
+  columnVisibility,
+  findColumn,
+  resolveColumn,
+} from "../../../shared/board-layout";
 import type { TaskActivityPreview } from "./activity-preview";
 import { noCards, selectCard } from "./card-selection";
 import { BoltIcon, CloseIcon, MoreIcon } from "./icons";
@@ -17,6 +22,7 @@ const agentStatuses: ReadonlySet<TaskStatus> = new Set(["queued", "working", "ne
 
 export function Board({
   layout,
+  layoutFor = () => layout,
   tasks,
   projects,
   epicTitles,
@@ -33,7 +39,10 @@ export function Board({
   onCreate,
   onEditColumn,
 }: {
+  /** The columns to show, from every workflow in view. */
   layout: BoardLayout;
+  /** The layout that a project's cards follow. */
+  layoutFor?: (projectId: string) => BoardLayout;
   tasks: Task[];
   projects: Project[];
   /** Epic titles by epic id. */
@@ -66,7 +75,15 @@ export function Board({
   if (selectedTasks.length !== selectedCards.size)
     setSelection({ ...selection, ids: new Set(selectedTasks.map(({ id }) => id)) });
 
-  const columnIds = new Map(tasks.map((task) => [task.id, resolveColumn(layout, task).id]));
+  const columnIds = new Map(
+    tasks.map((task) => [task.id, resolveColumn(layoutFor(task.projectId), task).id]),
+  );
+  /** Whether every card being dragged has this column in its workflow. */
+  const accepts = (columnId: string) =>
+    tasks.every(
+      ({ id, projectId }) =>
+        !dragSource?.ids.has(id) || findColumn(layoutFor(projectId), columnId) !== undefined,
+    );
 
   function clearDrag() {
     setDropTarget(null);
@@ -116,9 +133,15 @@ export function Board({
     if (visibility === "absent") return null;
     const collapsible = columnVisibility(item.show, items.length) === "collapsed";
     const isStart = item.id === layout.landing.draft;
+    const refuses = dragSource && !accepts(item.id) ? styles.refusesCards : "";
     const dropHandlers = {
       onDragOver: (event: React.DragEvent) => {
-        if (!busy && dragSource && event.dataTransfer.types.includes(taskDragType)) {
+        if (
+          !busy &&
+          dragSource &&
+          accepts(item.id) &&
+          event.dataTransfer.types.includes(taskDragType)
+        ) {
           event.preventDefault();
           event.dataTransfer.dropEffect = "move";
           setDropTarget(item.id);
@@ -135,7 +158,7 @@ export function Board({
         if (!dragSource || event.dataTransfer.getData(taskDragType) !== dragSource.id) return;
         event.preventDefault();
         clearDrag();
-        if (busy) return;
+        if (busy || !accepts(item.id)) return;
         const moving = tasks.filter(
           (task) => dragSource.ids.has(task.id) && columnIds.get(task.id) !== item.id,
         );
@@ -150,7 +173,7 @@ export function Board({
       return (
         <section
           key={item.id}
-          className={`${styles.column} ${styles.columnRail} ${dropTarget === item.id ? styles.dropTarget : ""}`}
+          className={`${styles.column} ${styles.columnRail} ${dropTarget === item.id ? styles.dropTarget : refuses}`}
           aria-label={item.name}
           data-status={item.tone}
           {...dropHandlers}
@@ -171,7 +194,7 @@ export function Board({
     return (
       <section
         key={item.id}
-        className={`${styles.column} ${dropTarget === item.id ? styles.dropTarget : ""}`}
+        className={`${styles.column} ${dropTarget === item.id ? styles.dropTarget : refuses}`}
         aria-label={item.name}
         data-status={item.tone}
         {...dropHandlers}
@@ -228,7 +251,7 @@ export function Board({
         <div className={styles.cards}>
           {items.map((task) => {
             const workspace = cardWorkspaces?.get(task.id);
-            const inLanding = layout.landing[task.status] === item.id;
+            const inLanding = layoutFor(task.projectId).landing[task.status] === item.id;
             return (
               <div
                 key={task.id}

@@ -1,7 +1,14 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { BOARD_COLUMN_IDS as ids, uuidv7, type Project, type Task, type TaskStatus } from "#schema";
+import {
+  BOARD_COLUMN_IDS as ids,
+  DEFAULT_WORKFLOW_ID,
+  uuidv7,
+  type Project,
+  type Task,
+  type TaskStatus,
+} from "#schema";
 
 import { standardLayout } from "../../../shared/board-layout";
 import { moveButton, updateColumn } from "./board-draft";
@@ -66,6 +73,13 @@ const board: BoardState = {
   moveTask: vi.fn(async () => ({ task, workspace: null })),
   saveLayout: vi.fn(async () => {}),
   layout: standardLayout,
+  workflows: [],
+  assignments: { groups: {}, projects: {} },
+  projectWorkflows: {},
+  workflowOf: () => DEFAULT_WORKFLOW_ID,
+  layoutFor: () => standardLayout,
+  assignWorkflow: vi.fn(async () => {}),
+  deleteWorkflow: vi.fn(async () => {}),
   previous: null,
   problem: null,
   archiveTask: vi.fn(async () => task),
@@ -99,7 +113,7 @@ function render(
         ...changes,
       },
       project,
-      board: { ...board, defaults, layout },
+      board: { ...board, defaults, layoutFor: () => layout },
       onOpenFile: () => {},
       onClose: vi.fn(),
       onOpenProject: vi.fn(),

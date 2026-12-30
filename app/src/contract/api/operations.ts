@@ -14,6 +14,8 @@ import {
   taskSchema,
   taskStatusSchema,
   uuidV7Schema,
+  workflowAssignmentsSchema,
+  workflowNameSchema,
 } from "#schema";
 import { z } from "zod";
 
@@ -95,12 +97,23 @@ function checkSettingScope(
   }
 }
 
-const boardStateSchema = z.object({
+const savedLayout = {
   layout: boardLayoutSchema,
   /** The layout before the last save, for undoing it; null before the first save. */
   previous: boardLayoutSchema.nullable(),
   /** Why the saved layout can't be used, in which case `layout` is the standard one. */
   problem: z.string().nullable(),
+};
+
+const boardStateSchema = z.object({
+  /** The Default workflow, which projects use unless they or their group have another. */
+  ...savedLayout,
+  /** The other workflows, oldest first. Columns with the same ID are one column on the board. */
+  workflows: z.array(z.object({ id: uuidV7Schema, name: workflowNameSchema, ...savedLayout })),
+  /** What the user chose. A choice can be the Default workflow. */
+  assignments: workflowAssignmentsSchema,
+  /** The workflow each project uses once its group is considered. The rest use Default. */
+  projectWorkflows: z.record(uuidV7Schema, uuidV7Schema),
 });
 
 const usageWindow = z.object({
@@ -393,11 +406,12 @@ export const operations = {
       }),
     z.object({ task: taskSchema }),
   ),
-  /** The board's columns and rules, shared by every project. */
+  /** Every workflow's columns and rules, and which projects use them. */
   "board.get": operation("board.get", z.object({}), boardStateSchema),
   /**
-   * Replaces the board's columns and rules. Rejects a layout that would strand cards or run agents
-   * in a loop. Cards stay in their columns and no agent starts. Mods cannot call it.
+   * Replaces a workflow's columns and rules. Rejects a layout that would strand cards or run agents
+   * in a loop. Cards stay in their columns and no agent starts. A column's name, tone, and `show`
+   * change in every workflow that has it. Mods cannot call it.
    */
   "board.save": operation(
     "board.save",
@@ -405,9 +419,26 @@ export const operations = {
       layout: boardLayoutSchema,
       /** Where the cards of each removed column go. Required when it has cards. */
       moves: z.array(z.object({ from: uuidV7Schema, to: uuidV7Schema })),
+      /** Leave out for the Default workflow. A new ID adds a workflow. */
+      workflow: z.exactOptional(z.object({ id: uuidV7Schema, name: workflowNameSchema })),
     }),
     boardStateSchema,
   ),
+  /**
+   * Chooses a project's or group's workflow; null goes back to the project's group, or to Default.
+   * No agent starts or stops. A card whose column the workflow lacks shows in the column for its
+   * status. Mods cannot call it.
+   */
+  "board.assign": operation(
+    "board.assign",
+    z.object({
+      target: z.object({ kind: z.enum(["project", "group"]), id: uuidV7Schema }),
+      workflowId: uuidV7Schema.nullable(),
+    }),
+    boardStateSchema,
+  ),
+  /** Deletes a workflow other than Default, and every choice of it. Mods cannot call it. */
+  "board.deleteWorkflow": operation("board.deleteWorkflow", idInput, boardStateSchema),
   /** Lists tasks, without the agent conversation. */
   "tasks.list": operation(
     "tasks.list",

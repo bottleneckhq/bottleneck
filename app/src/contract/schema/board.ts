@@ -18,6 +18,11 @@ export const BOARD_COLUMN_IDS = {
   done: "01a15bc1-f400-7000-8000-000000000006",
 } as const;
 
+/** The workflow of projects that have no other. Its layout is the `board.layout` setting. */
+export const DEFAULT_WORKFLOW_ID = "01a15bc1-f400-7000-8000-000000000010";
+export const DEFAULT_WORKFLOW_NAME = "Default";
+
+export const MAX_WORKFLOW_NAME_LENGTH = 30;
 export const MAX_BOARD_COLUMNS = 12;
 export const MAX_COLUMN_BUTTONS = 3;
 export const MAX_COLUMN_RULES = 8;
@@ -140,6 +145,19 @@ export const boardLayoutSchema = z.looseObject({
 });
 
 export type BoardLayout = z.infer<typeof boardLayoutSchema>;
+
+export const workflowNameSchema = z.string().trim().min(1).max(MAX_WORKFLOW_NAME_LENGTH);
+
+/**
+ * The workflow that each project or group of projects uses, by ID. A project's own choice comes
+ * before its group's.
+ */
+export const workflowAssignmentsSchema = z.object({
+  groups: z.record(uuidV7Schema, uuidV7Schema),
+  projects: z.record(uuidV7Schema, uuidV7Schema),
+});
+
+export type WorkflowAssignments = z.infer<typeof workflowAssignmentsSchema>;
 
 /**
  * Where a card was put. It counts only while the task still has `status`, so a program that

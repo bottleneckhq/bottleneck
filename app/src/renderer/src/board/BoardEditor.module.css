@@ -27,6 +27,10 @@
   width: auto;
 }
 
+.workflowName {
+  width: 150px;
+}
+
 .spacer {
   flex: 1;
 }

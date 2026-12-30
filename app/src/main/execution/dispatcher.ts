@@ -225,6 +225,9 @@ export function createDispatcher(
           processes.delete(id);
           // A task deleted or marked done while its agent ran can be cleaned up now.
           const status = store.tasks.get(process.taskId)?.status;
+          // Its workflow can mark a task done by itself, but only one that left nothing to merge.
+          if (status === "done" && process.outcome?.unmerged === false)
+            workspaces?.discard(process.taskId);
           if (workspaces && (!status || status === "done")) void workspaces.sweep();
         } else if (
           (stopping ||

@@ -1,5 +1,11 @@
 import type { Operations, WorkspaceState } from "#api";
-import { boardLayoutSchema, uuidv7, type BoardLayout, type Task } from "#schema";
+import {
+  DEFAULT_WORKFLOW_ID,
+  DEFAULT_WORKFLOW_NAME,
+  uuidv7,
+  type BoardLayout,
+  type Task,
+} from "#schema";
 import type { z } from "zod";
 
 import {
@@ -10,16 +16,22 @@ import {
   keepsRunningCards,
   needsInputColumnIds,
   previousBoardLayoutKey,
-  readLayout,
   relocateCards,
   resolveColumn,
-  upgradeLayout,
 } from "../../shared/board-layout.js";
+import {
+  checkSharedNames,
+  withSharedLooks,
+  workflowAssignmentsKey,
+  workflowKey,
+} from "../../shared/workflows.js";
 import { discardsWork, isMergeable, unmergedWorkError } from "../../shared/worktrees.js";
 import { transaction, type Database } from "../db/connection.js";
 import { ApiError } from "../ipc/router.js";
 import { createEventsRepository } from "../repositories/events.js";
+import { createProjectsRepository } from "../repositories/projects.js";
 import { createRunsRepository } from "../repositories/runs.js";
+import { createWorkflowsRepository } from "../repositories/workflows.js";
 import type { SettingsService } from "./settings.js";
 import type { TaskRepliesService } from "./task-replies.js";
 import type { TasksService } from "./tasks.js";
@@ -43,7 +55,7 @@ interface MoveContext {
 
 const setting = (key: string) => ({ scope: "app", projectId: null, key }) as const;
 
-/** Owns the board's columns, and what happens when a card arrives in one. */
+/** Owns the workflows, and what happens when a card arrives in a column. */
 export function createBoardService(
   db: Database,
   deviceId: string,
@@ -54,7 +66,9 @@ export function createBoardService(
 ) {
   const runs = createRunsRepository(db);
   const events = createEventsRepository(db);
-  const read = () => readLayout(settings.get(setting(boardLayoutKey))?.value);
+  const projects = createProjectsRepository(db);
+  const workflows = createWorkflowsRepository(db);
+  const layoutOf = (task: Task) => workflows.layoutFor(task.projectId);
 
   const hasStarted = (id: string) =>
     runs.list({ taskId: id }).some((run) => run.timing.startedAt !== null);
@@ -98,37 +112,122 @@ export function createBoardService(
     );
   }
 
-  const state = () => {
-    const { layout, problem } = read();
-    const previous = boardLayoutSchema.safeParse(
-      upgradeLayout(settings.get(setting(previousBoardLayoutKey))?.value),
-    );
-    return { layout, previous: previous.success ? previous.data : null, problem };
-  };
+  function state(): z.output<Operations["board.get"]["output"]> {
+    const resolve = workflows.resolver();
+    return {
+      ...workflows.main(),
+      workflows: workflows.list(),
+      assignments: workflows.assignments(),
+      projectWorkflows: Object.fromEntries(
+        projects
+          .list()
+          .map(({ id }) => [id, resolve(id)] as const)
+          .filter(([, workflow]) => workflow !== DEFAULT_WORKFLOW_ID),
+      ),
+    };
+  }
 
-  function save({ layout, moves }: Input<"board.save">) {
+  /** Writes one workflow. `previous` is the layout to offer for undoing it. */
+  function write(id: string, name: string, layout: BoardLayout, previous: BoardLayout | null) {
+    if (id !== DEFAULT_WORKFLOW_ID) {
+      settings.update({
+        ...setting(workflowKey(id)),
+        value: { name, layout: toJson(layout), previous: previous && toJson(previous) },
+      });
+      return;
+    }
+    if (previous) settings.update({ ...setting(previousBoardLayoutKey), value: toJson(previous) });
+    settings.update({ ...setting(boardLayoutKey), value: toJson(layout) });
+  }
+
+  function save({ layout, moves, workflow }: Input<"board.save">) {
     transaction(db, () => {
-      const current = read().layout;
+      const id = workflow?.id ?? DEFAULT_WORKFLOW_ID;
+      const isDefault = id === DEFAULT_WORKFLOW_ID;
+      const name = isDefault ? DEFAULT_WORKFLOW_NAME : workflow!.name;
+      const main = { id: DEFAULT_WORKFLOW_ID, name: DEFAULT_WORKFLOW_NAME, ...workflows.main() };
+      const saved = [main, ...workflows.list()];
+      const current = saved.find((item) => item.id === id);
+      const others = saved.filter((item) => item !== current);
+      const resolve = workflows.resolver();
       const cards = relocateCards(
-        current,
+        current?.layout ?? layout,
         layout,
         new Map(moves.map(({ from, to }) => [from, to])),
-        tasks.list().filter((task) => !task.conversation),
+        current
+          ? tasks.list().filter((task) => !task.conversation && resolve(task.projectId) === id)
+          : [],
       );
-      const errors = [...checkLayout(layout).errors, ...cards.errors];
-      if (errors.length > 0)
-        throw new ApiError("invalid_input", errors.map(({ message }) => message).join("\n"));
-      if (JSON.stringify(current) !== JSON.stringify(layout))
-        settings.update({ ...setting(previousBoardLayoutKey), value: toJson(current) });
-      settings.update({ ...setting(boardLayoutKey), value: toJson(layout) });
+      const errors = [
+        ...checkLayout(layout).errors,
+        // One that can't be read shows the standard board, whose names it isn't using.
+        ...checkSharedNames(
+          layout,
+          others.filter(({ problem }) => !problem),
+        ),
+        ...cards.errors,
+      ].map(({ message }) => message);
+      if (others.some((item) => item.name.toLocaleLowerCase() === name.toLocaleLowerCase()))
+        errors.unshift(`Another workflow is named “${name}”. Choose a different name.`);
+      if (errors.length > 0) throw new ApiError("invalid_input", errors.join("\n"));
+      const changed = current && JSON.stringify(current.layout) !== JSON.stringify(layout);
+      write(id, name, layout, changed ? current.layout : (current?.previous ?? null));
       for (const { task, to } of cards.cards) tasks.relocate(task, layout, to.id);
+      // A column looks the same in every workflow, because the board shows it once.
+      for (const other of others) {
+        const next = withSharedLooks(other.layout, layout);
+        if (!other.problem && JSON.stringify(next) !== JSON.stringify(other.layout))
+          write(other.id, other.name, next, other.previous);
+      }
+    });
+    return state();
+  }
+
+  function assign({ target, workflowId }: Input<"board.assign">) {
+    transaction(db, () => {
+      const { kind, id } = target;
+      const project = kind === "project" ? projects.get(id) : null;
+      if (kind === "project" && (!project || project.deletedAt !== null))
+        throw new ApiError("not_found", "Project not found");
+      if (kind === "group" && !workflows.groups().some((group) => group.id === id))
+        throw new ApiError("not_found", "Project group not found");
+      if (
+        workflowId !== null &&
+        workflowId !== DEFAULT_WORKFLOW_ID &&
+        !workflows.list().some((item) => item.id === workflowId)
+      )
+        throw new ApiError("not_found", "Workflow not found");
+      const { groups, projects: chosen } = workflows.assignments();
+      const value = { groups: { ...groups }, projects: { ...chosen } };
+      const list = kind === "project" ? value.projects : value.groups;
+      if (workflowId === null) delete list[id];
+      else list[id] = workflowId;
+      settings.update({ ...setting(workflowAssignmentsKey), value });
+    });
+    return state();
+  }
+
+  function deleteWorkflow(id: string) {
+    transaction(db, () => {
+      if (id === DEFAULT_WORKFLOW_ID)
+        throw new ApiError("invalid_input", "The Default workflow can't be deleted.");
+      if (!workflows.list().some((item) => item.id === id))
+        throw new ApiError("not_found", "Workflow not found");
+      const { groups, projects: chosen } = workflows.assignments();
+      const without = (list: Record<string, string>) =>
+        Object.fromEntries(Object.entries(list).filter(([, workflow]) => workflow !== id));
+      settings.update({
+        ...setting(workflowAssignmentsKey),
+        value: { groups: without(groups), projects: without(chosen) },
+      });
+      settings.remove(workflowKey(id));
     });
     return state();
   }
 
   /** Puts a card where its button sends it, once its merge ends. The board can have changed since. */
   function land(id: string, from: string, columnId: string) {
-    const { layout } = read();
+    const layout = layoutOf(tasks.get(id));
     const to = findColumn(layout, columnId);
     const status = to?.arrival.action === "finish" ? "done" : "pending_approval";
     if (tasks.get(id).status !== status) tasks.update({ id, status });
@@ -146,9 +245,19 @@ export function createBoardService(
   ): Promise<WorkspaceState | null> {
     const task = tasks.get(id);
     if (task.conversation) throw new ApiError("invalid_input", "This task isn't on the board.");
-    const { layout } = read();
+    const layout = layoutOf(task);
     const to = findColumn(layout, columnId);
-    if (!to) throw new ApiError("not_found", "That column is no longer on the board.");
+    if (!to) {
+      const elsewhere = [workflows.main(), ...workflows.list()]
+        .map((item) => findColumn(item.layout, columnId))
+        .find(Boolean);
+      throw new ApiError(
+        "not_found",
+        elsewhere
+          ? `“${elsewhere.name}” isn't in the workflow this task's project uses.`
+          : "That column is no longer on the board.",
+      );
+    }
     const from = resolveColumn(layout, task);
     const action = chosen ?? to.arrival.action;
     if (from.id === to.id && action !== "merge") return null;
@@ -244,7 +353,7 @@ export function createBoardService(
    */
   function agentFinished(before: Task, after: Task): void {
     if (after.conversation) return;
-    const { layout } = read();
+    const layout = layoutOf(after);
     const from = resolveColumn(layout, before);
     const to = resolveColumn(layout, after);
     if (from.id === to.id || to.arrival.action !== "run") return;
@@ -268,7 +377,7 @@ export function createBoardService(
     }
   }
 
-  return { get: state, save, move, agentFinished };
+  return { get: state, save, assign, deleteWorkflow, move, agentFinished };
 }
 
 /** Settings hold plain JSON. */

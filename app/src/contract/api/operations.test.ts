@@ -92,6 +92,15 @@ const attachment = {
   kind: "attachment",
   eventId: null,
 };
+const board = {
+  layout,
+  previous: null,
+  problem: null,
+  workflows: [{ id, name: "Work", layout, previous: null, problem: null }],
+  assignments: { groups: { [id]: id }, projects: {} },
+  projectWorkflows: { [id]: id },
+};
+
 const examples = {
   "attachments.create": {
     input: { filename: "screenshot.png", dataUrl: "data:image/png;base64,AAAA" },
@@ -255,11 +264,16 @@ const examples = {
     input: { message: "What needs me today?", provider: "claude", context: "new" },
     output: { task: { ...task, conversation: {} } },
   },
-  "board.get": { input: {}, output: { layout, previous: null, problem: null } },
+  "board.get": { input: {}, output: board },
   "board.save": {
-    input: { layout, moves: [{ from: id, to: column.id }] },
-    output: { layout, previous: layout, problem: null },
+    input: { layout, moves: [{ from: id, to: column.id }], workflow: { id, name: "Work" } },
+    output: { ...board, previous: layout },
   },
+  "board.assign": {
+    input: { target: { kind: "group", id }, workflowId: null },
+    output: board,
+  },
+  "board.deleteWorkflow": { input: { id }, output: board },
   "tasks.list": { input: { projectId: id, status: "queued" }, output: { tasks: [task] } },
   "tasks.get": { input: { id }, output: { task } },
   "tasks.create": { input: { projectId: id, title: "Fix CI", body: "" }, output: { task } },

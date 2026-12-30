@@ -148,15 +148,20 @@ export function readLayout(value: unknown): { layout: BoardLayout; problem: stri
 export const findColumn = (layout: BoardLayout, id: string | null) =>
   layout.columns.find((item) => item.id === id);
 
+/** Whether a column holds done cards. */
+export const finishes = (item: BoardColumn | undefined) => item?.arrival.action === "finish";
+
 /** The column a card is in. */
 export function resolveColumn(
   layout: BoardLayout,
   task: Pick<Task, "status" | "placement">,
 ): BoardColumn {
-  const placed =
+  const chosen =
     task.placement?.status === task.status
       ? findColumn(layout, task.placement.columnId)
       : undefined;
+  // Workflows can disagree on whether a column finishes tasks, and its project can change workflow.
+  const placed = chosen && finishes(chosen) === (task.status === "done") ? chosen : undefined;
   return placed ?? findColumn(layout, layout.landing[task.status]) ?? layout.columns[0]!;
 }
 
@@ -251,6 +256,9 @@ export function finishColumnIds(layout: BoardLayout, item: BoardColumn): string[
   const checksMerge = (unmerged: boolean) =>
     rules.some(({ when }) => when.kind === "merge" && when.unmerged === unmerged);
   if (!checksMerge(true) || !checksMerge(false)) next.push(finishedColumnId(layout, item));
+  // Cards that can't be finished without losing work wait there instead.
+  if (next.some((id) => finishes(findColumn(layout, id))))
+    next.push(layout.landing.pending_approval);
   return [...new Set(next)];
 }
 
@@ -472,7 +480,7 @@ export function checkLayout(layout: BoardLayout): LayoutCheck {
   const { columns, landing } = layout;
   const fail = (columnId: string | null, message: string) => errors.push({ columnId, message });
   const warn = (columnId: string | null, message: string) => warnings.push({ columnId, message });
-  const isFinish = (id: string | null) => findColumn(layout, id)?.arrival.action === "finish";
+  const isFinish = (id: string | null) => finishes(findColumn(layout, id));
 
   const parsed = boardLayoutSchema.safeParse(layout);
   const names = new Set<string>();
@@ -534,15 +542,12 @@ export function checkLayout(layout: BoardLayout): LayoutCheck {
       if (status !== "done" && isFinish(landing[status]))
         fail(
           null,
-          `${landingLabels[status]} can't go to ${quote(findColumn(layout, landing[status])!.name)}. Only you can finish a task.`,
+          status === "pending_approval"
+            ? `${landingLabels[status]} need a default column that isn't ${quote(findColumn(layout, landing[status])!.name)}, because ones with unmerged changes wait there for you. A column that runs agents can still send the rest to ${quote(findColumn(layout, landing[status])!.name)}.`
+            : `${landingLabels[status]} can't go to ${quote(findColumn(layout, landing[status])!.name)}, which is only for done tasks.`,
         );
     for (const item of columns) {
       const { finish, needsInput } = rulesOf(item);
-      if ([item.whenFinished, ...finish.map(({ to }) => to)].some(isFinish))
-        fail(
-          item.id,
-          `${quote(item.name)} can't finish tasks by itself. Send finished cards somewhere you can check them.`,
-        );
       const stopped = needsInput.find(({ to }) => isFinish(to));
       if (stopped)
         fail(
@@ -746,6 +751,8 @@ export function describeColumn(layout: BoardLayout, item: BoardColumn): string {
           ? "The card stays here when the agent finishes."
           : `When the agent finishes, the card goes to ${name(finished)}.`,
       );
+    if (finishColumnIds(layout, item).some((id) => finishes(findColumn(layout, id))))
+      parts.push(`Tasks with unmerged changes wait in ${name(landing.pending_approval)}.`);
     if (item.id === landing.working && item.needsInputRules?.length)
       parts.push(
         `When the agent needs input: ${routes(item.needsInputRules, landing.needs_input)}.`,

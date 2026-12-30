@@ -52,7 +52,8 @@ export function SettingsDialog({
   page: SettingsPage;
   onPageChange: (page: SettingsPage) => void;
   onOpenDocumentation: (() => Promise<void>) | undefined;
-  onEditBoard: () => void;
+  /** Opens a workflow, or with `create` a new copy of it. */
+  onEditBoard: (workflowId: string, create: boolean) => void;
   onClose: () => void;
 }) {
   const [openingDocumentation, setOpeningDocumentation] = useState(false);
@@ -127,7 +128,7 @@ export function SettingsDialog({
         >
           <h3 className={styles.settingsPageTitle}>{settingsPages[pageIndex]?.[1]}</h3>
           {page === "general" && <GeneralSettings board={board} />}
-          {page === "board" && <BoardSettings layout={board.layout} onEdit={onEditBoard} />}
+          {page === "board" && <BoardSettings board={board} onEdit={onEditBoard} />}
           {page === "projects" && <ProjectsSettings />}
           {page === "agents" && <AgentsSettings board={board} />}
           {page === "appearance" && <Appearance theme={theme} />}
