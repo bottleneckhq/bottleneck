@@ -2790,6 +2790,21 @@ button kbd {
   font-weight: var(--title-weight);
 }
 
+.toastActions {
+  margin: 0 18px 18px;
+}
+
+.toastActions h4 {
+  margin: 0 0 8px;
+  font-size: inherit;
+}
+
+.toastActions ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 .tab {
   margin-bottom: -1px;
   padding: 8px 10px;

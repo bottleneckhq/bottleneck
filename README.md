@@ -56,8 +56,9 @@ mark it read and go to its task.
 Toasts tell you when an agent finishes or needs you. Click a single-task toast to
 open the task, or ⌘-click (Ctrl-click on Windows/Linux) to open it in a new
 workspace tab named after the task.
-In **Settings → Notifications**, set how long toasts stay on screen and optionally
-turn on system alerts while the app is in the background.
+In **Settings → Notifications**, see which actions show an in-app toast, set how
+long toasts stay on screen, and optionally turn on system alerts while the app is
+in the background.
 After a long break, Bot continues a large conversation in a fresh session with its recent
 messages, which uses less than resending everything. Choose Keep full context to resend it, or
 New topic to start fresh at any time.
