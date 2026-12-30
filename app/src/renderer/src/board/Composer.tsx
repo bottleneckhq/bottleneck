@@ -118,7 +118,8 @@ export function Composer({
     worktreeDefault !== null && (worktreeDefault.git || worktreeDefault.enabled || worktreeEnabled);
   const worktreeToggles = worktreeShown && (worktreeDefault.git || worktreeEnabled);
   const projectBranch = useProjectBranch(draft.projectId);
-  const branch = (worktreeEnabled && epicBranch) || projectBranch;
+  const defaultBranch = projects.find(({ id }) => id === draft.projectId)?.defaultBranch;
+  const branch = (worktreeEnabled && (epicBranch || defaultBranch)) || projectBranch;
   function chooseMode(mode: string) {
     // A mode belongs to the agent shown, but choosing one leaves the agent unassigned.
     changeDraft({

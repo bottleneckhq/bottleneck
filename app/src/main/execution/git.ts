@@ -1104,16 +1104,33 @@ export const namedBranchCommit = async (folder: string, name: string) =>
   (await comparableCommit(folder, name)) ?? (await commitOf(folder, `refs/remotes/origin/${name}`));
 
 /**
- * The commit of a repository's default branch, whatever is checked out: the one its remote names,
- * or else `main` or `master`. Null when it has none of them.
+ * The local branch for a name `namedBranchCommit` accepts, created from the remote's copy when
+ * there is none. `origin/main` means the local `main`. Null when the repository has no such branch.
  */
-export async function defaultBranchCommit(folder: string): Promise<string | null> {
+export async function ensureLocalBranch(folder: string, name: string): Promise<string | null> {
+  if (await branchCommit(folder, name)) return name;
+  const commit = await namedBranchCommit(folder, name);
+  if (!commit) return null;
+  const local = (await commitOf(folder, `refs/remotes/${name}`))
+    ? name.slice(name.indexOf("/") + 1)
+    : name;
+  await ensureBranch(folder, local, commit);
+  return local;
+}
+
+/**
+ * A repository's default branch, whatever is checked out: the one its remote names, or else `main`
+ * or `master`. Null when it has none of them.
+ */
+export async function repositoryDefault(
+  folder: string,
+): Promise<{ name: string; commit: string } | null> {
   const prefix = "refs/remotes/origin/";
   const { code, stdout } = await tryGit(folder, ["symbolic-ref", "--quiet", `${prefix}HEAD`]);
   const remote = code === 0 && stdout.startsWith(prefix) ? stdout.trim().slice(prefix.length) : "";
   for (const name of [remote, "main", "master"]) {
     const commit = name && (await namedBranchCommit(folder, name));
-    if (commit) return commit;
+    if (commit) return { name, commit };
   }
   return null;
 }

@@ -73,9 +73,9 @@ Bottleneck does not merge the epic's branch into another one; use Git when the e
 
 A new epic branch starts from each directory's own default branch, whatever is checked out there:
 
-1. The **Default branch** in Project Settings, for the project folder. An extra directory that is
-   also a project's folder uses that project's setting. If the named branch doesn't exist,
-   Bottleneck says so and creates nothing.
+1. The [default branch](worktrees.md#default-branches) set for that directory in Project Settings.
+   Without one, a directory that is also another project's folder uses that project's setting. If
+   the named branch doesn't exist, Bottleneck says so and creates nothing.
 2. The default branch of the `origin` remote, as recorded in `origin/HEAD`.
 3. `main`, or else `master`.
 4. The checked-out branch, only if there is none of these.

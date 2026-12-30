@@ -54,6 +54,12 @@ export type WorktreeSetup = {
   checkCommand: string;
 };
 
+/** An extra directory's settings. The project folder's default branch is `Project.defaultBranch`. */
+export type DirectoryConfig = WorktreeSetup & {
+  /** Where its new epic branches and tasks start, instead of the repository's own. May be empty. */
+  defaultBranch: string;
+};
+
 /** The project folder's setup, and each extra directory's by its folder name, such as `api`. */
 export interface WorktreeConfig extends WorktreeSetup {
   conventionalCommits: boolean;
@@ -62,7 +68,7 @@ export interface WorktreeConfig extends WorktreeSetup {
   /** Suggests a name when an epic gets a branch, such as `epic/{title}`. Empty suggests none. */
   epicBranchPattern: string;
   enabled: boolean;
-  directories: Record<string, WorktreeSetup>;
+  directories: Record<string, DirectoryConfig>;
 }
 
 const defaultSetup: WorktreeSetup = { copyFiles: [], setupCommand: "", checkCommand: "" };
@@ -78,16 +84,18 @@ export const defaultWorktreeConfig: WorktreeConfig = {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
+const readText = (fields: Record<string, unknown>, key: string) =>
+  typeof fields[key] === "string" ? fields[key].trim() : "";
+
 function readSetup(fields: Record<string, unknown>): WorktreeSetup {
-  const text = (key: string) => (typeof fields[key] === "string" ? fields[key].trim() : "");
   return {
     copyFiles: Array.isArray(fields["copyFiles"])
       ? fields["copyFiles"].flatMap((path) =>
           typeof path === "string" && path.trim() ? [path.trim()] : [],
         )
       : [],
-    setupCommand: text("setupCommand"),
-    checkCommand: text("checkCommand"),
+    setupCommand: readText(fields, "setupCommand"),
+    checkCommand: readText(fields, "checkCommand"),
   };
 }
 
@@ -143,7 +151,9 @@ export function readWorktreeConfig(value: unknown): WorktreeConfig {
     ...readSetup(value),
     directories: Object.fromEntries(
       Object.entries(directories).flatMap(([name, setup]) =>
-        isRecord(setup) ? [[name, readSetup(setup)]] : [],
+        isRecord(setup)
+          ? [[name, { ...readSetup(setup), defaultBranch: readText(setup, "defaultBranch") }]]
+          : [],
       ),
     ),
   };
@@ -156,3 +166,8 @@ export function worktreeSetup(config: WorktreeConfig, directory?: string): Workt
     ? config.directories[directory]!
     : defaultSetup;
 }
+
+/** The default branch set for an extra directory, by its folder name, or null to use Git's. */
+export const directoryBranch = (config: WorktreeConfig, directory: string): string | null =>
+  (Object.hasOwn(config.directories, directory) && config.directories[directory]!.defaultBranch) ||
+  null;

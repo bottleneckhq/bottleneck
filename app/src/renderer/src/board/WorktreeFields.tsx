@@ -11,13 +11,16 @@ export interface SetupForm extends Omit<WorktreeSetup, "copyFiles"> {
   /** One path per line, kept as typed. */
   copyFiles: string;
 }
+export interface DirectoryForm extends SetupForm {
+  defaultBranch: string;
+}
 export interface WorktreeForm extends SetupForm {
   conventionalCommits: boolean;
   conventionalBranches: boolean;
   epicBranchPattern: string;
   enabled: boolean;
-  /** Extra directories' setup by folder name, including ones no longer in the project. */
-  directories: Record<string, SetupForm>;
+  /** Extra directories' settings by folder name, including ones no longer in the project. */
+  directories: Record<string, DirectoryForm>;
 }
 
 const setupForm = ({ copyFiles, setupCommand, checkCommand }: WorktreeSetup): SetupForm => ({
@@ -30,7 +33,22 @@ const setupValue = ({ copyFiles, setupCommand, checkCommand }: SetupForm) => ({
   setupCommand,
   checkCommand,
 });
-const emptySetup = setupForm(worktreeSetup(readWorktreeConfig(null)));
+const emptyDirectory: DirectoryForm = {
+  ...setupForm(worktreeSetup(readWorktreeConfig(null))),
+  defaultBranch: "",
+};
+
+export const directoryForm = (form: WorktreeForm, name: string): DirectoryForm =>
+  Object.hasOwn(form.directories, name) ? form.directories[name]! : emptyDirectory;
+
+export const changeDirectory = (
+  form: WorktreeForm,
+  name: string,
+  change: Partial<DirectoryForm>,
+): WorktreeForm => ({
+  ...form,
+  directories: { ...form.directories, [name]: { ...directoryForm(form, name), ...change } },
+});
 
 export function worktreeForm(value: unknown): WorktreeForm {
   const config = readWorktreeConfig(value);
@@ -41,7 +59,10 @@ export function worktreeForm(value: unknown): WorktreeForm {
     enabled: config.enabled,
     ...setupForm(config),
     directories: Object.fromEntries(
-      Object.entries(config.directories).map(([name, setup]) => [name, setupForm(setup)]),
+      Object.entries(config.directories).map(([name, setup]) => [
+        name,
+        { ...setupForm(setup), defaultBranch: setup.defaultBranch },
+      ]),
     ),
   };
 }
@@ -54,7 +75,10 @@ export const worktreeConfig = (form: WorktreeForm): WorktreeConfig =>
     enabled: form.enabled,
     ...setupValue(form),
     directories: Object.fromEntries(
-      Object.entries(form.directories).map(([name, setup]) => [name, setupValue(setup)]),
+      Object.entries(form.directories).map(([name, setup]) => [
+        name,
+        { ...setupValue(setup), defaultBranch: setup.defaultBranch },
+      ]),
     ),
   });
 
@@ -155,10 +179,8 @@ export function WorktreeFields({
               key={name}
               title={`Worktree setup for ${name}`}
               folder={name}
-              value={Object.hasOwn(value.directories, name) ? value.directories[name]! : emptySetup}
-              onChange={(setup) =>
-                onChange({ ...value, directories: { ...value.directories, [name]: setup } })
-              }
+              value={directoryForm(value, name)}
+              onChange={(setup) => onChange(changeDirectory(value, name, setup))}
             />
           ))}
         </>

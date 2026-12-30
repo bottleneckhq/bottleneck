@@ -14,6 +14,7 @@ import {
   readWorktreeConfig,
   worktreeConfigKey,
 } from "../../../shared/worktrees";
+import { DefaultBranchFields } from "./DefaultBranchFields";
 import { WorktreeFields, worktreeConfig, worktreeForm, type WorktreeForm } from "./WorktreeFields";
 
 /** Adds a project, or edits `project` and its paths on this device. */
@@ -39,6 +40,10 @@ export function ProjectDialog({
   const [plainFolder, setPlainFolder] = useState<string | null>(null);
   /** Extra directories known not to get their own worktree. */
   const [sharedPaths, setSharedPaths] = useState<string[]>([]);
+  /** Each saved folder's default branch in Git, by path. */
+  const [detectedBranches, setDetectedBranches] = useState<ReadonlyMap<string, string | null>>(
+    () => new Map(),
+  );
   const [agentsPerProject, setAgentsPerProject] = useState<number | null>(null);
   const [picking, setPicking] = useState(false);
   const [loadingDefaults, setLoadingDefaults] = useState(project === undefined);
@@ -80,6 +85,9 @@ export function ProjectDialog({
         setExtraPaths(paths.extraDirectoryPaths);
         setSharedPaths(
           paths.extraDirectoryPaths.filter((path) => !paths.worktreeDirectoryPaths.includes(path)),
+        );
+        setDetectedBranches(
+          new Map(paths.defaultBranches.map(({ path, detected }) => [path, detected])),
         );
         if (!paths.git) setPlainFolder(paths.repoPath);
       })
@@ -169,6 +177,8 @@ export function ProjectDialog({
       setError(errorMessage(reason));
     }
   }
+  const plain = plainFolder !== null && plainFolder === repoPath;
+  const worktreePaths = extraPaths.filter((path) => !sharedPaths.includes(path));
   return (
     <Modal title={project ? "Project Settings" : "Add project"} busy={busy} onClose={onClose}>
       <form
@@ -239,24 +249,24 @@ export function ProjectDialog({
               Add directories…
             </button>
           </div>
+          {!plain && !loadingPaths && (
+            <DefaultBranchFields
+              repoPath={repoPath}
+              directoryPaths={worktreePaths}
+              detected={detectedBranches}
+              defaultBranch={defaultBranch}
+              worktrees={worktrees}
+              onDefaultBranch={setDefaultBranch}
+              onWorktrees={setWorktrees}
+            />
+          )}
           <WorktreeFields
             value={worktrees}
-            directories={extraPaths.filter((path) => !sharedPaths.includes(path)).map(folderName)}
-            unavailable={plainFolder !== null && plainFolder === repoPath}
+            directories={worktreePaths.map(folderName)}
+            unavailable={plain}
             agentsPerProject={agentsPerProject}
             onChange={setWorktrees}
           />
-          <details className={styles.advanced}>
-            <summary>More options</summary>
-            <label>
-              Default branch
-              <input
-                value={defaultBranch}
-                onChange={(event) => setDefaultBranch(event.target.value)}
-                placeholder="Repository default"
-              />
-            </label>
-          </details>
         </fieldset>
         {error && (
           <p role="alert" className={styles.error}>

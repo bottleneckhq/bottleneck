@@ -15,6 +15,7 @@ import {
 import type { TurnOutcome } from "../../shared/board-layout.js";
 import {
   canMergeWorktree,
+  directoryBranch,
   readWorktreeConfig,
   slug,
   taskBranchPrefix,
@@ -23,7 +24,12 @@ import {
   worktreeSetup,
   type WorktreeConfig,
 } from "../../shared/worktrees.js";
-import type { LocalEdits, MergeAnswer, MergeDirectory } from "../../shared/ipc.js";
+import type {
+  DirectoryDefaultBranch,
+  LocalEdits,
+  MergeAnswer,
+  MergeDirectory,
+} from "../../shared/ipc.js";
 import { inside } from "../agents/boundary.js";
 import { transaction, type Database } from "../db/connection.js";
 import { ApiError } from "../ipc/router.js";
@@ -48,9 +54,9 @@ import {
   commitAll,
   copyIgnored,
   createTargetBranch,
-  defaultBranchCommit,
   editsInTheWay,
   ensureBranch,
+  ensureLocalBranch,
   hasChanges,
   hasRepository,
   hasUncommitted,
@@ -64,6 +70,7 @@ import {
   mergeTips,
   moveChanges,
   namedBranchCommit,
+  repositoryDefault,
   openConflicts,
   previewConflicts,
   previewEdits,
@@ -469,6 +476,11 @@ export function createWorkspaces({
   function epicBranch(task: Task): string | null {
     return (task.epicId && epics.get(task.epicId)?.branch) || null;
   }
+  /** The default branch this project's settings give its folder or an extra directory, if any. */
+  const projectDefault = (projectId: string, directory?: string): string | null =>
+    directory === undefined
+      ? (projects.get(projectId)?.defaultBranch ?? null)
+      : directoryBranch(config(projectId), directory);
   /** What the task's next worktree starts from: its own selection, or else its epic's branch. */
   const chosenTarget = (task: Task, directory?: string) =>
     nextTarget(task, directory) ?? epicBranch(task);
@@ -668,13 +680,20 @@ export function createWorkspaces({
     const checkout = await readCheckout(folder, source === null ? undefined : basename(source));
     let { branch: baseBranch, commit: baseCommit } = checkout;
     // Prefer an explicit selection, then the epic's branch. Otherwise replies continue from the
-    // last merge target.
+    // last merge target, and new tasks start from the default branch in the project's settings.
     const merged = latest(task.id, source);
     const selected = nextTarget(task, source === null ? undefined : basename(source));
     const shared = selected ? null : epicBranch(task);
     // It can be missing here: the directory was added since, or the branch was deleted in Git.
-    if (shared) await ensureEpicBranch(folder, shared);
-    const targetBranch = selected ?? shared ?? merged?.artifact.baseBranch;
+    if (shared) await ensureEpicBranch(task.projectId, folder, shared);
+    const preset =
+      selected || shared || merged
+        ? null
+        : projectDefault(task.projectId, source === null ? undefined : basename(source));
+    const fallback = preset && (await ensureLocalBranch(folder, preset));
+    if (preset && !fallback)
+      throw new Error(missingDefault(folder, preset, projects.get(task.projectId)?.name ?? ""));
+    const targetBranch = selected ?? shared ?? merged?.artifact.baseBranch ?? fallback;
     const target = targetBranch && (await branchCommit(folder, targetBranch));
     if (selected && !target) throw new Error(`There is no local branch named ${selected}.`);
     if (target && targetBranch) [baseBranch, baseCommit] = [targetBranch, target];
@@ -1402,7 +1421,7 @@ export function createWorkspaces({
       branch: project?.artifact.branchName ?? null,
       targetBranch:
         directories.find(({ directory }) => directory === null)?.targetBranch ??
-        (worktree ? chosenTarget(task) : null),
+        (worktree ? (chosenTarget(task) ?? projectDefault(task.projectId)) : null),
       phase:
         active === "preparing" || active === "merging" || active === "checking"
           ? active
@@ -1533,7 +1552,7 @@ export function createWorkspaces({
     const workspace = worktree || directory !== undefined ? find(taskId, directory) : null;
     if (!workspace) {
       if (worktree) {
-        const branch = chosenTarget(task);
+        const branch = chosenTarget(task) ?? projectDefault(task.projectId);
         if (branch) return { branch };
       }
       const found = await projectSource(task.projectId);
@@ -1757,6 +1776,7 @@ export function createWorkspaces({
           open?.artifact.baseBranch ??
           chosenTarget(task, directory) ??
           workspace?.artifact.baseBranch ??
+          projectDefault(task.projectId, directory) ??
           (await checkedOutBranch(folder));
         if (target !== from)
           throw new ApiError(
@@ -2037,7 +2057,7 @@ export function createWorkspaces({
           "invalid_input",
           `${basename(folder)} already has a branch named ${branch}. Choose another name.`,
         );
-      const commit = current || exists ? null : await epicBase(folder);
+      const commit = current || exists ? null : await epicBase(projectId, folder);
       steps.push({ folder, exists, commit });
     }
     const undo: (() => Promise<void>)[] = [];
@@ -2064,33 +2084,57 @@ export function createWorkspaces({
     }
   }
 
-  /**
-   * Where a new epic branch starts: the directory's default branch, not what it has checked out.
-   * A project's setting names its own folder's, even where that folder is an extra directory.
-   */
-  async function epicBase(folder: string): Promise<string> {
-    const project = projects
+  const missingDefault = (folder: string, branch: string, projectName: string) =>
+    `${basename(folder)} has no branch named ${branch}, which is the default branch in ${projectName}’s settings. Correct it there, then try again.`;
+  /** The default branch another project's settings give a folder, where it is that project's own. */
+  const ownerDefault = (projectId: string, folder: string) =>
+    projects
       .list()
       .find(
         ({ id, defaultBranch }) =>
-          defaultBranch !== null && projects.getLocal(id, deviceId)?.repoPath === folder,
+          id !== projectId &&
+          defaultBranch !== null &&
+          projects.getLocal(id, deviceId)?.repoPath === folder,
       );
-    if (project?.defaultBranch) {
-      const commit = await namedBranchCommit(folder, project.defaultBranch);
+  /** The default branch this project's settings give a folder, if it is one of the project's. */
+  function folderDefault(projectId: string, folder: string): string | null {
+    const local = projects.getLocal(projectId, deviceId);
+    if (local?.repoPath === folder) return projectDefault(projectId);
+    return local?.extraDirectoryPaths.includes(folder)
+      ? projectDefault(projectId, basename(folder))
+      : null;
+  }
+  /**
+   * Where a new epic branch starts: the directory's default branch, not what it has checked out.
+   * This project's setting for it wins, then that of a project whose own folder it is, then Git's.
+   */
+  async function epicBase(projectId: string, folder: string): Promise<string> {
+    const own = folderDefault(projectId, folder);
+    const project = own ? projects.get(projectId) : ownerDefault(projectId, folder);
+    const branch = own ?? project?.defaultBranch;
+    if (project && branch) {
+      const commit = await namedBranchCommit(folder, branch);
       if (commit) return commit;
-      throw new ApiError(
-        "invalid_input",
-        `${basename(folder)} has no branch named ${project.defaultBranch}, which is the default branch in ${project.name}’s settings. Correct it there, then try again.`,
-      );
+      throw new ApiError("invalid_input", missingDefault(folder, branch, project.name));
     }
     // Without a recognizable default, the checked-out branch is all there is to go by.
     return (
-      (await defaultBranchCommit(folder)) ?? (await readCheckout(folder, basename(folder))).commit
+      (await repositoryDefault(folder))?.commit ??
+      (await readCheckout(folder, basename(folder))).commit
     );
   }
-  async function ensureEpicBranch(folder: string, branch: string): Promise<void> {
+  /** The name of the branch `epicBase` uses when this project's settings have none. */
+  const detectedBranch = async (projectId: string, folder: string): Promise<string | null> =>
+    ownerDefault(projectId, folder)?.defaultBranch ??
+    (await repositoryDefault(folder))?.name ??
+    (await checkedOutBranch(folder));
+  async function ensureEpicBranch(
+    projectId: string,
+    folder: string,
+    branch: string,
+  ): Promise<void> {
     if (!(await branchCommit(folder, branch)))
-      await ensureBranch(folder, branch, await epicBase(folder));
+      await ensureBranch(folder, branch, await epicBase(projectId, folder));
   }
 
   async function projectRepositories(projectId: string): Promise<Map<string, string>> {
@@ -2204,7 +2248,7 @@ export function createWorkspaces({
       try {
         const folder = originalFolder(workspace);
         // Its repository can lack the branch, as when a worktree is made.
-        await ensureEpicBranch(folder, branch);
+        await ensureEpicBranch(workspace.projectId, folder, branch);
         await retarget(taskId, branch, false, directory, true);
       } catch (error) {
         if (stopping) return;
@@ -2396,6 +2440,21 @@ export function createWorkspaces({
     /** The project's extra directories that get their own worktree in a task that uses one. */
     worktreeDirectories: async (projectId: string): Promise<string[]> =>
       (await survey(projectId, [])).sources,
+    /** The default branch of the project's folder and of each of these extra directories. */
+    defaultBranches(
+      projectId: string,
+      directories: readonly string[],
+    ): Promise<DirectoryDefaultBranch[]> {
+      const chosen = (path: string, directory?: string) =>
+        detectedBranch(projectId, path)
+          // One unreadable folder must not hide the others.
+          .catch(() => null)
+          .then((detected) => ({ path, chosen: projectDefault(projectId, directory), detected }));
+      return Promise.all([
+        chosen(projectFolder(projectId)),
+        ...directories.map((path) => chosen(path, basename(path))),
+      ]);
+    },
     /** What replaces the project's extra directories, or null to use them as they are. */
     extraFolders: (taskId: string): ExtraFolders | null => extraFolders.get(taskId) ?? null,
     needsPreparing(task: Task): boolean {

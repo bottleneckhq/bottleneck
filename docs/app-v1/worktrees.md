@@ -31,8 +31,9 @@ started in the folder.
 ## Lifecycle
 
 1. **Prepare.** When a queued task gets a slot, Bottleneck creates
-   `bottleneck/<title>-<id>`, or a [conventional name](#project-settings), from the branch the project folder has checked out,
-   or from [its epic's branch](epics.md#a-branch-for-the-epic) if it has one,
+   `bottleneck/<title>-<id>`, or a [conventional name](#project-settings), from [its epic's branch](epics.md#a-branch-for-the-epic) if it has one,
+   or else the [default branch](#default-branches) set for the project folder, or else the branch
+   the folder has checked out,
    copies the listed ignored files, and runs the setup command. The task holds
    its slot and stays Queued. Uncommitted changes in the project folder are not
    included, and activity says so. If setup fails, the worktree is removed and
@@ -242,7 +243,8 @@ Bottleneck has no undo for a merge; use `git revert` to drop one.
 In a worktree task, each of the project's extra directories in Git gets a worktree
 too, whether or not the agent changes it. They are beside the project folder's
 worktree, so `../api` leads to the task's copy when the original folders are
-siblings. All use the same branch name, each from the branch its own folder has
+siblings. All use the same branch name, each from its own directory's
+[default branch](#default-branches) if you set one, or else the branch its folder has
 checked out.
 
 - A folder outside Git stays shared, as does a second checkout of a repository the
@@ -273,6 +275,24 @@ stays Unmerged. Merge then lands only the rest. If you reply instead, the landed
 directories get a fresh worktree from their target. Bottleneck does not roll back what
 landed.
 
+## Default branches
+
+Project Settings has a **Default branch** field for the project folder and for each extra
+directory in Git that gets its own worktree. An empty field shows the default Bottleneck found,
+such as `develop (default)`, using the [same order as epic branches](epics.md#where-the-branch-starts).
+The project page shows the branch that applies to each directory. A folder you just added shows its
+default after you save.
+
+Enter a branch to override it for that directory in this project only:
+
+- New epic branches start from it.
+- New worktree tasks without an epic start from it and merge into it, whatever is checked out. If
+  only the remote has the branch, Bottleneck creates the local one from it. If neither does, the
+  task moves to Needs input. You can still pick another target for one task.
+
+With the field empty, new epic branches use the default shown, and tasks without an epic use the
+branch the folder has checked out. Existing worktrees and replies to merged tasks keep their target.
+
 ## Project settings
 
 **Use conventional names for task branches** names new ones `<type>/<title>-<id>`, such as
@@ -283,7 +303,8 @@ Conventional Commits type, such as `docs:`, decides it. Existing task branches k
 **Epic branch name** is the name suggested for [an epic's branch](epics.md#a-branch-for-the-epic).
 
 Each extra directory in Git has its own **Worktree setup for** section with the same
-fields. It is saved by folder name, so renaming the folder means entering it again.
+fields. It is saved by folder name, along with the directory's default branch, so renaming the
+folder means entering both again.
 Setup commands run for extra directories first, then the project folder.
 
 | Field                 | Use                                                                                                                     |

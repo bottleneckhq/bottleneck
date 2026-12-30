@@ -2608,3 +2608,55 @@ test("a new epic branch starts from the default branch in the project's settings
   await f.workspaces.setEpicBranch(epic.id, "epic/x");
   expect(log(f.repo, "epic/x")).toEqual(["Next", "Initial"]);
 });
+
+test("each directory's own default branch applies to epics and to tasks without one", async () => {
+  const f = setup({ config: { directories: { api: { defaultBranch: "main" } } } });
+  const api = addDirectory(f, "api");
+  // The remote's default has a commit that main lacks, and is checked out.
+  git(api, "switch", "--quiet", "-c", "develop");
+  git(api, "commit", "--quiet", "--allow-empty", "-m", "Unreleased");
+  git(api, "update-ref", "refs/remotes/origin/develop", "develop");
+  git(api, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/develop");
+  expect(await f.workspaces.defaultBranches(f.projectId, [api])).toEqual([
+    { path: f.repo, chosen: null, detected: "develop" },
+    { path: api, chosen: "main", detected: "develop" },
+  ]);
+
+  await f.workspaces.setEpicBranch(f.epic(f.projectId).id, "epic/x");
+  expect(log(api, "epic/x")).toEqual(["Initial"]);
+
+  const task = f.queue(f.projectId);
+  const { cwd } = (await f.session(1)).request;
+  expect(f.workspaces.state(task.id).directories.map((entry) => entry.targetBranch)).toEqual([
+    "develop",
+    "main",
+  ]);
+  writeFileSync(join(cwd, "..", "api", "README.md"), "agent\n");
+  await f.finish(task);
+  await f.handlers["tasks.merge"]!({ id: task.id });
+  await f.landed(task.id);
+  expect(log(api, "main")).toEqual(["Fix the login", "Initial"]);
+  expect(log(api, "develop")).toEqual(["Unreleased", "Initial"]);
+});
+
+test("a task starts from the project's default branch, made from the remote's if needed", async () => {
+  const f = setup();
+  const setDefault = (name: string) =>
+    f.db.prepare("UPDATE projects SET default_branch = ? WHERE id = ?").run(name, f.projectId);
+  setDefault("gone");
+  const refused = f.queue(f.projectId);
+  await wait(() => expect(f.tasks.get(refused.id).status).toBe("needs_input"));
+  expect(f.messages(refused.id).join("\n")).toMatch(/repo has no branch named gone.*My Repo/);
+
+  git(f.repo, "update-ref", "refs/remotes/origin/main", "develop");
+  git(f.repo, "commit", "--quiet", "--allow-empty", "-m", "Later");
+  setDefault("origin/main");
+  const draft = f.tasks.create({ projectId: f.projectId, title: "Draft", body: "" });
+  expect(f.target(draft)).toBe("origin/main");
+  const task = f.queue(f.projectId);
+  await f.session(1);
+  expect(f.target(task)).toBe("main");
+  expect(log(f.repo, "main")).toEqual(["Initial"]);
+  expect(git(f.repo, "branch", "--show-current")).toBe("develop");
+  await f.finish(task);
+});

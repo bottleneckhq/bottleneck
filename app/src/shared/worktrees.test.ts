@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 
 import {
   defaultWorktreeConfig,
+  directoryBranch,
   epicBranchName,
   epicBranchPatternError,
   readWorktreeConfig,
@@ -42,4 +43,12 @@ test("names epic branches from a pattern that contains the title", () => {
   for (const pattern of ["epic", "bottleneck/{title}", "my epic/{title}", "/{title}", "a..{title}"])
     expect(epicBranchPatternError(pattern)).not.toBeNull();
   expect(readWorktreeConfig({ epicBranchPattern: "epic" }).epicBranchPattern).toBe("");
+});
+
+test("reads each extra directory's default branch by its folder name", () => {
+  const config = readWorktreeConfig({
+    directories: { api: { defaultBranch: " main " }, web: { setupCommand: "make" } },
+  });
+  expect(directoryBranch(config, "api")).toBe("main");
+  for (const name of ["web", "docs", "toString"]) expect(directoryBranch(config, name)).toBeNull();
 });

@@ -83,6 +83,7 @@ beforeEach(() => {
     {
       folder: (id) => (id === taskId ? worktree : null),
       worktreeDirectories: async () => [],
+      defaultBranches: async () => [],
       createBranch,
       setEpicBranch,
     },
@@ -326,6 +327,7 @@ test("project paths say whether the folder is a Git repository", async () => {
     extraDirectoryPaths: [],
     git: false,
     worktreeDirectoryPaths: [],
+    defaultBranches: [],
   });
 });
 

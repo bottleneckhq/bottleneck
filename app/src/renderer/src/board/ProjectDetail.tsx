@@ -70,6 +70,12 @@ export function ProjectDetail({
     };
   }, [project.id, project.updatedAt]);
 
+  const branchOf = (path: string | undefined) => {
+    const found = paths?.defaultBranches.find((entry) => entry.path === path);
+    if (found?.chosen) return found.chosen;
+    return found?.detected ? `${found.detected} (default)` : null;
+  };
+
   return (
     <section className={styles.detail} aria-label={`${project.name} project`}>
       <div className={styles.detailScroll}>
@@ -125,7 +131,9 @@ export function ProjectDetail({
               {project.id !== GENERAL_PROJECT_ID && (
                 <div>
                   <dt>Default branch</dt>
-                  <dd>{project.defaultBranch ?? "Repository default"}</dd>
+                  <dd>
+                    {branchOf(paths?.repoPath) ?? project.defaultBranch ?? "Repository default"}
+                  </dd>
                 </div>
               )}
             </dl>
@@ -135,11 +143,15 @@ export function ProjectDetail({
             <section className={styles.projectCard}>
               <h3>Additional directories</h3>
               <ul className={styles.projectDirectories}>
-                {paths.extraDirectoryPaths.map((directory) => (
-                  <li key={directory}>
-                    <code className={styles.projectPath}>{directory}</code>
-                  </li>
-                ))}
+                {paths.extraDirectoryPaths.map((directory) => {
+                  const branch = branchOf(directory);
+                  return (
+                    <li key={directory}>
+                      <code className={styles.projectPath}>{directory}</code>
+                      {branch && <div className={styles.help}>Default branch: {branch}</div>}
+                    </li>
+                  );
+                })}
               </ul>
             </section>
           )}

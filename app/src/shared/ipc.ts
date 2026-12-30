@@ -97,6 +97,16 @@ export interface ProjectPaths {
    * Git repository the project doesn't already have.
    */
   worktreeDirectoryPaths: string[];
+  /** The project folder's default branch, then each of `worktreeDirectoryPaths`'. Empty outside Git. */
+  defaultBranches: DirectoryDefaultBranch[];
+}
+
+export interface DirectoryDefaultBranch {
+  path: string;
+  /** The branch set in this project's settings, or null. */
+  chosen: string | null;
+  /** What applies when none is set, read from Git. Null when it can't be read. */
+  detected: string | null;
 }
 
 export interface ClaudeCacheEstimate {

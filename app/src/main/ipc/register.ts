@@ -85,7 +85,10 @@ export function registerIpc(
   isTrustedUrl: (url: string) => boolean,
   projects: Pick<ProjectsService, "localPaths" | "lastRepoPath">,
   tasks: Pick<TasksService, "get">,
-  workspaces: Pick<Workspaces, "folder" | "worktreeDirectories" | "createBranch" | "setEpicBranch">,
+  workspaces: Pick<
+    Workspaces,
+    "folder" | "worktreeDirectories" | "defaultBranches" | "createBranch" | "setEpicBranch"
+  >,
   merges: Pick<MergeConfirmation, "answer" | "cancel">,
   resumeEstimate: (taskId: string, provider: ResumeProvider) => Promise<ResumeEstimate | null>,
   switchOptions: (request: SwitchOptionsRequest) => Promise<SwitchOptions | null>,
@@ -138,7 +141,10 @@ export function registerIpc(
         // A folder that has been moved or deleted must not hide the project's settings.
         workspaces.worktreeDirectories(projectId).catch(() => []),
       ]);
-      return { ...paths, git, worktreeDirectoryPaths };
+      const defaultBranches = git
+        ? await workspaces.defaultBranches(projectId, worktreeDirectoryPaths)
+        : [];
+      return { ...paths, git, worktreeDirectoryPaths, defaultBranches };
     },
   );
   ipcMain.handle(RESUME_CHANNEL, async (event, taskId: unknown, provider: unknown) => {
