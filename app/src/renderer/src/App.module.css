@@ -3604,18 +3604,26 @@ button kbd {
   color: var(--text-dim);
 }
 
-.inboxList section + section {
-  margin-top: 6px;
-  padding-top: 6px;
-  border-top: 1px solid var(--border);
+.inboxSections {
+  display: flex;
+  border-bottom: 1px solid var(--border);
 }
 
-.inboxList .statusMenuHeading {
-  padding-block: 8px;
+.inboxSections button {
+  flex: 1;
+  padding: 9px 4px;
+  border: 0;
+  border-radius: 0;
+  color: var(--text-dim);
+  background: transparent;
+  font-size: 11px;
+  font-weight: 600;
+  outline-offset: -3px;
 }
 
-.inboxList .statusMenuHeading::before {
-  content: none;
+.inboxSections button[aria-pressed="true"] {
+  color: var(--text);
+  box-shadow: inset 0 -2px var(--accent);
 }
 
 .inboxList .statusMenuTask {

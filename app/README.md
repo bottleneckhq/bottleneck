@@ -124,9 +124,10 @@ reports any individual failures. Notifications pause while hovered, focused, or
 behind a dialog.
 
 Open **Inbox** next to Settings to catch up across projects. The badge counts
-unread items. Current requests appear above run history, including results from
-the CLI. Select an item to open its task and mark it read. **Mark all read** also
-covers older runs below the fold. Reading a request never approves or dismisses it.
+unread items. **Needs attention** shows current requests, reviews, and failures.
+**Run history** shows past results, including earlier runs of the same task
+and runs from the CLI. Select an item to open its task and mark it read. **Mark all read** covers
+both sections, including older runs. Reading a request never approves or dismisses it.
 Select **Unread** to see unread items or **All** to return to the full inbox.
 
 In **Settings → Notifications**, turn on **System notifications** to receive

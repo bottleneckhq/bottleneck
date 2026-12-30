@@ -26,6 +26,7 @@ export function Inbox({
   );
   const [read, setRead] = useState<Set<string> | null>(null);
   const [historyLimit, setHistoryLimit] = useState(pageSize);
+  const [section, setSection] = useState<"attention" | "history" | null>(null);
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -49,6 +50,12 @@ export function Inbox({
     };
   }, []);
 
+  function filter(onlyUnread: boolean) {
+    setUnreadOnly(onlyUnread);
+    if (onlyUnread && !group.some((item) => !read?.has(item.id))) setSection(null);
+    else setSection(active ? "attention" : "history");
+  }
+
   async function markRead(itemId?: string) {
     if (!read || saving || (itemId && read.has(itemId))) return;
     const next = new Set(read);
@@ -69,6 +76,10 @@ export function Inbox({
   const unreadItems = items.filter((item) => !read?.has(item.id));
   const unread = unreadItems.length;
   const visible = unreadOnly ? unreadItems : items;
+  const attention = visible.filter((item) => item.active);
+  const history = visible.filter((item) => !item.active);
+  const active = section ? section === "attention" : attention.length > 0 || !history.length;
+  const group = active ? attention : history;
   const label = `Inbox · ${unread} unread`;
   const projects = new Map(board.projects.map((project) => [project.id, project.name]));
   return (
@@ -104,15 +115,16 @@ export function Inbox({
           setOpenedAt(event.newState === "open" ? Date.now() : null);
           setHistoryLimit(pageSize);
           setUnreadOnly(false);
+          setSection(null);
         }}
       >
         <div className={styles.inboxHeader}>
           <strong>Inbox</strong>
           <div role="group" aria-label="Filter inbox" className={styles.inboxFilter}>
-            <button type="button" aria-pressed={!unreadOnly} onClick={() => setUnreadOnly(false)}>
+            <button type="button" aria-pressed={!unreadOnly} onClick={() => filter(false)}>
               All
             </button>
-            <button type="button" aria-pressed={unreadOnly} onClick={() => setUnreadOnly(true)}>
+            <button type="button" aria-pressed={unreadOnly} onClick={() => filter(true)}>
               Unread <span>{unread}</span>
             </button>
           </div>
@@ -124,74 +136,71 @@ export function Inbox({
             Mark all read
           </button>
         </div>
-        <div className={styles.inboxList}>
+        <div className={styles.inboxSections} role="group" aria-label="Inbox sections">
+          <button type="button" aria-pressed={active} onClick={() => setSection("attention")}>
+            Needs attention <span className={styles.menuCount}>{attention.length}</span>
+          </button>
+          <button type="button" aria-pressed={!active} onClick={() => setSection("history")}>
+            Run history <span className={styles.menuCount}>{history.length}</span>
+          </button>
+        </div>
+        <div className={styles.inboxList} key={String(active) + String(unreadOnly)}>
           {error && (
             <p role="alert" className={styles.error}>
               {error}
             </p>
           )}
-          {!visible.length && (
+          {!group.length && (
             <p role="status" className={styles.inboxEmpty}>
-              {unreadOnly ? "You’re all caught up." : "No requests or run results yet."}
+              {active
+                ? unreadOnly
+                  ? "No unread requests."
+                  : "Nothing needs your attention."
+                : unreadOnly
+                  ? "No unread run results."
+                  : "No past run results yet."}
             </p>
           )}
-          {openedAt !== null &&
-            [true, false].map((active) => {
-              const group = visible.filter((item) => item.active === active);
-              const heading = active ? "Needs attention" : "Run history";
-              return (
-                group.length > 0 && (
-                  <section key={heading} aria-label={heading}>
-                    <h3
-                      className={styles.statusMenuHeading}
-                      data-status={active ? "needs_input" : "pending_approval"}
-                    >
-                      {heading}
-                      <span className={styles.menuCount}>{group.length}</span>
-                    </h3>
-                    {(active ? group : group.slice(0, historyLimit)).map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        className={styles.statusMenuTask}
-                        {...taskIdMenuProps(item.task.id)}
-                        disabled={saving}
-                        onClick={() => {
-                          menu.current?.hidePopover();
-                          if (onSelect(item.task.id)) void markRead(item.id);
-                        }}
-                      >
-                        <span className={styles.statusMenuTitle} title={item.task.title}>
-                          {!read?.has(item.id) && (
-                            <span className={styles.inboxDot} role="img" aria-label="Unread" />
-                          )}
-                          {item.task.title}
-                        </span>
-                        <span className={styles.statusMenuMeta}>
-                          <span>
-                            {item.label} · {projects.get(item.task.projectId) ?? "Project"}
-                          </span>
-                          <time
-                            dateTime={new Date(item.time).toISOString()}
-                            title={new Date(item.time).toLocaleString()}
-                          >
-                            {formatAgo(item.time, openedAt)}
-                          </time>
-                        </span>
-                      </button>
-                    ))}
-                    {!active && group.length > historyLimit && (
-                      <button
-                        type="button"
-                        onClick={() => setHistoryLimit((limit) => limit + pageSize)}
-                      >
-                        Show older runs
-                      </button>
+          {openedAt !== null && (
+            <>
+              {(active ? group : group.slice(0, historyLimit)).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={styles.statusMenuTask}
+                  {...taskIdMenuProps(item.task.id)}
+                  disabled={saving}
+                  onClick={() => {
+                    menu.current?.hidePopover();
+                    if (onSelect(item.task.id)) void markRead(item.id);
+                  }}
+                >
+                  <span className={styles.statusMenuTitle} title={item.task.title}>
+                    {!read?.has(item.id) && (
+                      <span className={styles.inboxDot} role="img" aria-label="Unread" />
                     )}
-                  </section>
-                )
-              );
-            })}
+                    {item.task.title}
+                  </span>
+                  <span className={styles.statusMenuMeta}>
+                    <span>
+                      {item.label} · {projects.get(item.task.projectId) ?? "Project"}
+                    </span>
+                    <time
+                      dateTime={new Date(item.time).toISOString()}
+                      title={new Date(item.time).toLocaleString()}
+                    >
+                      {formatAgo(item.time, openedAt)}
+                    </time>
+                  </span>
+                </button>
+              ))}
+              {!active && group.length > historyLimit && (
+                <button type="button" onClick={() => setHistoryLimit((limit) => limit + pageSize)}>
+                  Show older runs
+                </button>
+              )}
+            </>
+          )}
         </div>
       </div>
     </div>
