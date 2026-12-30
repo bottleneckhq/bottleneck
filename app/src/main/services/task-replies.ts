@@ -1,4 +1,4 @@
-import type { DiffComment } from "#api";
+import type { Citation, DiffComment } from "#api";
 import { uuidv7, type Event } from "#schema";
 
 import { transaction, type Database } from "../db/connection.js";
@@ -24,16 +24,18 @@ export function createTaskRepliesService(
         message,
         attachments: uploads = [],
         comments = [],
+        citations = [],
       }: {
         id: string;
         message: string;
         attachments?: { id: string; filename: string }[];
         comments?: DiffComment[];
+        citations?: Citation[];
       },
       data: Event["data"] = {},
     ) {
       const body = message.trim();
-      if (!body && uploads.length === 0 && comments.length === 0)
+      if (!body && uploads.length === 0 && comments.length === 0 && citations.length === 0)
         throw new ApiError("invalid_input", "Enter a reply before sending.");
       if (uploads.length > 0 && !attachments)
         throw new ApiError("not_implemented", "Image attachments are not available.");
@@ -58,7 +60,11 @@ export function createTaskRepliesService(
           runId: null,
           kind: "user.message",
           message: body,
-          data: comments.length > 0 ? { ...data, comments } : data,
+          data: {
+            ...data,
+            ...(comments.length > 0 && { comments }),
+            ...(citations.length > 0 && { citations }),
+          },
           createdAt: timestamp,
           updatedAt: timestamp,
           deletedAt: null,

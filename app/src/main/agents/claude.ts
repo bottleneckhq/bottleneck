@@ -48,6 +48,24 @@ export function resolveClaudeExecutable(env = claudeEnvironment()): string {
 /** Full Access is Claude's Bypass permissions without Bottleneck's sandbox or host boundary. */
 const nativeMode = (mode: string) => (modeSandboxed(mode) ? mode : "bypassPermissions");
 
+/** A side question isn't planning anything, so Plan mode would only get in the way of an answer. */
+const startingMode = (request: SessionRequest) =>
+  request.permissionMode ?? (request.sandbox === "read-only" && !request.aside ? "plan" : "manual");
+
+/** What a side question may use. Bash is also limited by the sandbox and Claude's own checks. */
+const asideTools = new Set([
+  "Bash",
+  "Glob",
+  "Grep",
+  "LS",
+  "LSP",
+  "NotebookRead",
+  "Read",
+  "ToolSearch",
+  "WebFetch",
+  "WebSearch",
+]);
+
 /** A run with its own memory must not also read or write Claude's. */
 function sessionEnvironment(request: SessionRequest, fullAccess: boolean): NodeJS.ProcessEnv {
   const env = modeEnvironment(claudeEnvironment(), fullAccess);
@@ -69,7 +87,7 @@ export function claudeArgs(request: SessionRequest): string[] {
     "--permission-prompt-tool",
     "stdio",
     "--permission-mode",
-    nativeMode(request.permissionMode ?? (request.sandbox === "read-only" ? "plan" : "manual")),
+    nativeMode(startingMode(request)),
     "--settings",
     JSON.stringify({
       disableAllHooks: false,
@@ -93,8 +111,9 @@ export function claudeArgs(request: SessionRequest): string[] {
     }),
   ];
   // Plan keeps Claude's native tools; the sandbox and host hook block source writes.
-  if (request.sandbox !== "read-only") {
+  if (request.sandbox !== "read-only" || request.aside)
     for (const directory of request.extraDirectories) args.push("--add-dir", directory);
+  if (request.sandbox !== "read-only") {
     // Claude refuses a live switch to bypassPermissions unless launch offered it.
     args.push("--allow-dangerously-skip-permissions");
   }
@@ -105,6 +124,8 @@ export function claudeArgs(request: SessionRequest): string[] {
   // Claude records its system prompt when a session starts, so on resume this waits for compaction.
   if (request.instructions) args.push("--append-system-prompt", request.instructions);
   if (request.resumeSessionId) args.push("--resume", request.resumeSessionId);
+  if (request.forkAt || request.copySession) args.push("--fork-session");
+  if (request.forkAt) args.push("--resume-session-at", request.forkAt);
   return args;
 }
 
@@ -146,7 +167,7 @@ export const claudeAdapter: AgentAdapter = {
       throw new Error(
         "Claude's required sandbox is unavailable on native Windows. Use a supported environment.",
       );
-    let mode = request.permissionMode ?? (request.sandbox === "read-only" ? "plan" : "manual");
+    let mode = startingMode(request);
     let ready = false;
     let finalMessage = "";
     let compacted = false;
@@ -284,20 +305,22 @@ export const claudeAdapter: AgentAdapter = {
               ? "Context compaction does not require tools."
               : request.noTools
                 ? "Answer from the conversation without tools."
-                : tool === "EnterPlanMode"
-                  ? "Bottleneck sets Plan mode. Ask the user to switch this task to Plan mode."
-                  : tool === "ExitPlanMode" && mode !== "plan"
-                    ? "This task is not in Plan mode."
-                    : modeSandboxed(mode) &&
-                        ((unsandboxed && (mode === "plan" || tool !== "Bash")) ||
-                          (path && credentialPaths().some((root) => inside(path, root))) ||
-                          (fileWrite &&
-                            !planFile &&
-                            (!path ||
-                              mode === "plan" ||
-                              !roots.some((root) => inside(path, root)))))
-                      ? "Bottleneck keeps this action outside the permitted sandbox boundary."
-                      : "";
+                : request.aside && (unsandboxed || !asideTools.has(tool))
+                  ? "A side question can only read. Answer with what you can find that way."
+                  : tool === "EnterPlanMode"
+                    ? "Bottleneck sets Plan mode. Ask the user to switch this task to Plan mode."
+                    : tool === "ExitPlanMode" && mode !== "plan"
+                      ? "This task is not in Plan mode."
+                      : modeSandboxed(mode) &&
+                          ((unsandboxed && (mode === "plan" || tool !== "Bash")) ||
+                            (path && credentialPaths().some((root) => inside(path, root))) ||
+                            (fileWrite &&
+                              !planFile &&
+                              (!path ||
+                                mode === "plan" ||
+                                !roots.some((root) => inside(path, root)))))
+                        ? "Bottleneck keeps this action outside the permitted sandbox boundary."
+                        : "";
             // Hooks run before Claude's own mode checks, so Auto and Bypass cannot skip this ask.
             if (!reason && unsandboxed && modeSandboxed(mode)) {
               respond(await reviewUnsandboxed(id, args));
@@ -325,6 +348,15 @@ export const claudeAdapter: AgentAdapter = {
           }
           const args = record(input["input"]);
           const tool = string(input["tool_name"]);
+          if (request.aside) {
+            // Claude only asks when it can't tell that a command just reads.
+            respond({
+              behavior: "deny",
+              message:
+                "Nobody can approve this in a side question. Use Read, or one simple command that only reads, such as grep or git log, without substitutions or pipes.",
+            });
+            return;
+          }
           if (tool === "ExitPlanMode" && mode === "plan" && request.proposal === "required") {
             respond({
               behavior: "deny",
@@ -405,7 +437,9 @@ export const claudeAdapter: AgentAdapter = {
         }
         if (event["type"] === "system" && event["subtype"] === "init") {
           const sessionId = string(event["session_id"]);
-          if (request.resumeSessionId && sessionId !== request.resumeSessionId)
+          // A copy gets its own ID.
+          const copies = Boolean(request.forkAt || request.copySession);
+          if (!copies && request.resumeSessionId && sessionId !== request.resumeSessionId)
             throw new Error("Claude did not resume the requested session.");
           if (
             event["permissionMode"] &&
@@ -422,6 +456,8 @@ export const claudeAdapter: AgentAdapter = {
               message:
                 "This Claude version did not offer plan approval. Switch this task out of Plan mode yourself when the plan is ready.",
             });
+          if (copies && sessionId === request.resumeSessionId)
+            throw new Error("Claude did not copy the session. Update Claude Code and try again.");
           activeSession = sessionId;
           const model = string(event["model"]).trim();
           if (sessionId)
@@ -593,7 +629,7 @@ export const claudeAdapter: AgentAdapter = {
         }
         controls.send({
           type: "user",
-          session_id: request.resumeSessionId ?? "",
+          session_id: request.forkAt || request.copySession ? "" : (request.resumeSessionId ?? ""),
           uuid: promptId,
           message: { role: "user", content: request.compact ? "/compact" : claudeContent(request) },
           parent_tool_use_id: null,

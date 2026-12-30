@@ -1,6 +1,7 @@
 import type { Event, Run } from "#schema";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
+import { maxSideQuote } from "../../../shared/side-chats";
 import styles from "../App.module.css";
 import {
   formatDuration,
@@ -13,7 +14,10 @@ import {
   type ActivityTurn,
   type TaskActivityRow,
 } from "./activity-events";
+import { CitationCards, citationCount, eventCitations } from "./Citations";
 import { CommentCards, commentCount, eventComments } from "./DiffComments";
+import { CopyResponseButton } from "./CopyResponseButton";
+import { ForkIcon, SideQuestionIcon } from "./icons";
 import type { OpenFileLink } from "./links";
 import { Markdown } from "./Markdown";
 import detail from "./TaskDetail.module.css";
@@ -24,6 +28,20 @@ type RunTiming = Pick<Run, "id" | "timing">;
 interface TimelineContext {
   imagesFor: (eventId: string | null) => ReactNode;
   openFile: OpenFileLink;
+  /** Forks from a response to a message. Returns nothing for one that can't be forked. */
+  forkFrom?: ((response: Event, prompt: string) => (() => void) | undefined) | undefined;
+  /** Whether text selected in a response can be cited in a reply. */
+  citable?: ((response: Event) => boolean) | undefined;
+  sideChats?: TimelineSideChats | undefined;
+}
+
+/** Side questions asked beside this conversation, which only the timeline links to. */
+export interface TimelineSideChats {
+  /** Starts one about a response. Returns nothing for a response that can't have one. */
+  askAbout: (response: Event) => ((quote: string | null) => void) | undefined;
+  open: (chatId: string) => void;
+  /** What to show beside a question that has no answer. */
+  status: (chatId: string) => string | null;
 }
 
 /** A message that starts a turn: the task's original prompt, which has no event, or a reply. */
@@ -76,7 +94,18 @@ export function TaskActivityTimeline({
               <Extras key={event.id} event={event} {...context} />
             ))}
             {rows.map((row) => (
-              <Row key={rowKey(row)} row={row} openFile={context.openFile} />
+              <Row
+                key={rowKey(row)}
+                row={row}
+                openFile={context.openFile}
+                citable={row.type === "event" && Boolean(context.citable?.(row.event))}
+                sideChats={context.sideChats}
+                onFork={
+                  row.type === "event"
+                    ? context.forkFrom?.(row.event, messages.at(-1)?.text ?? "")
+                    : undefined
+                }
+              />
             ))}
           </>
         );
@@ -183,6 +212,10 @@ function Prompts({ messages, latest }: { messages: Message[]; latest: boolean })
     (total, { event }) => total + (event ? eventComments(event).length : 0),
     0,
   );
+  const citations = messages.reduce(
+    (total, { event }) => total + (event ? eventCitations(event).length : 0),
+    0,
+  );
   const slot = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const text = messages.map((message) => message.text).join("\n");
@@ -206,7 +239,7 @@ function Prompts({ messages, latest }: { messages: Message[]; latest: boolean })
     const observer = new ResizeObserver(measure);
     observer.observe(boxElement);
     return () => observer.disconnect();
-  }, [text, comments]);
+  }, [text, comments, citations]);
   return (
     <div ref={slot} className={detail.promptSlot}>
       <div
@@ -225,17 +258,23 @@ function Prompts({ messages, latest }: { messages: Message[]; latest: boolean })
             <span className={styles.help}>{commentCount(comments)}</span>
           </Entry>
         )}
+        {citations > 0 && (
+          <Entry>
+            <span className={styles.help}>{citationCount(citations)}</span>
+          </Entry>
+        )}
       </div>
     </div>
   );
 }
 
-/** What came with a message: images, and comments on the diff. */
+/** What came with a message: images, citations, and comments on the diff. */
 function Extras({ event, imagesFor }: TimelineContext & { event: Event | null }) {
   const comments = event ? eventComments(event) : [];
   return (
     <div className={detail.extras}>
       {imagesFor(event?.id ?? null)}
+      <CitationCards citations={event ? eventCitations(event) : []} />
       <CommentCards comments={comments} />
     </div>
   );
@@ -297,7 +336,19 @@ function rowKey(row: TaskActivityRow): string {
   return row.type === "event" ? row.event.id : row.events[0].id;
 }
 
-function Row({ row, openFile }: { row: TaskActivityRow; openFile: OpenFileLink }) {
+function Row({
+  row,
+  openFile,
+  citable,
+  sideChats,
+  onFork,
+}: {
+  row: TaskActivityRow;
+  openFile: OpenFileLink;
+  citable: boolean;
+  sideChats?: TimelineSideChats | undefined;
+  onFork?: (() => void) | undefined;
+}) {
   if (
     row.type === "event" &&
     (row.event.kind === "user.message" || row.event.kind === "user.answer")
@@ -306,6 +357,10 @@ function Row({ row, openFile }: { row: TaskActivityRow; openFile: OpenFileLink }
   if (row.type !== "work") {
     const ended = row.type === "event" && row.event.kind === "run.exited";
     if (ended && !row.event.message) return null;
+    if (row.type === "event" && row.event.kind === "side.question")
+      return <SideQuestionRow event={row.event} sideChats={sideChats} />;
+    const onAsk = row.type === "event" ? sideChats?.askAbout(row.event) : undefined;
+    const response = row.type === "event" && isResponse(row.event.kind) ? row.event.message : null;
     return (
       <Entry
         {...(ended && {
@@ -313,7 +368,38 @@ function Row({ row, openFile }: { row: TaskActivityRow; openFile: OpenFileLink }
           title: `Finished ${fullTime(row.event.createdAt)}`,
         })}
       >
-        <Step step={row} openFile={openFile} />
+        <Step step={row} openFile={openFile} citable={citable} />
+        {response && (
+          <div className={detail.responseActions}>
+            <CopyResponseButton text={response} />
+            {onAsk && (
+              <button
+                type="button"
+                className={`${styles.iconButton} ${detail.responseAction}`}
+                aria-label="Ask a side question"
+                title="Ask a side question about this response, or the part you selected"
+                // Pressing the button must not clear the selection it asks about.
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={(event) =>
+                  onAsk(selectedText(event.currentTarget.closest(`.${detail.what}`)))
+                }
+              >
+                <SideQuestionIcon />
+              </button>
+            )}
+            {onFork && (
+              <button
+                type="button"
+                className={`${styles.iconButton} ${detail.responseAction}`}
+                aria-label="Fork as a new task"
+                title="Fork as a new task"
+                onClick={onFork}
+              >
+                <ForkIcon />
+              </button>
+            )}
+          </div>
+        )}
       </Entry>
     );
   }
@@ -338,8 +424,52 @@ function Row({ row, openFile }: { row: TaskActivityRow; openFile: OpenFileLink }
   );
 }
 
-function Step({ step, openFile }: { step: ActivityStep; openFile: OpenFileLink }) {
-  if (step.type === "event") return <ActivityEvent event={step.event} openFile={openFile} />;
+/** The text selected within an element, or null when the selection is empty or goes outside it. */
+function selectedText(element: Element | null): string | null {
+  const selection = window.getSelection();
+  if (!element || !selection?.rangeCount) return null;
+  const range = selection.getRangeAt(0);
+  if (!element.contains(range.commonAncestorContainer)) return null;
+  return selection.toString().trim().slice(0, maxSideQuote) || null;
+}
+
+/** Where a side question was asked. Its answer is only in the side panel. */
+function SideQuestionRow({
+  event,
+  sideChats,
+}: {
+  event: Event;
+  sideChats: TimelineSideChats | undefined;
+}) {
+  const status = sideChats?.status(event.id);
+  return (
+    <Entry when={<Time at={event.createdAt} />} title={fullTime(event.createdAt)}>
+      <button
+        type="button"
+        className={detail.sideQuestion}
+        title="Open this side question"
+        disabled={!sideChats}
+        onClick={() => sideChats?.open(event.id)}
+      >
+        <SideQuestionIcon />
+        <span>{event.message}</span>
+        {status && <em>{status}</em>}
+      </button>
+    </Entry>
+  );
+}
+
+function Step({
+  step,
+  openFile,
+  citable = false,
+}: {
+  step: ActivityStep;
+  openFile: OpenFileLink;
+  citable?: boolean;
+}) {
+  if (step.type === "event")
+    return <ActivityEvent event={step.event} openFile={openFile} citable={citable} />;
   const count = step.events.length;
   if (step.type === "worktrees")
     return (
@@ -350,7 +480,7 @@ function Step({ step, openFile }: { step: ActivityStep; openFile: OpenFileLink }
         <ol>
           {step.events.map((event) => (
             <li key={event.id}>
-              <ActivityEvent event={event} openFile={openFile} />
+              <ActivityEvent event={event} openFile={openFile} citable={false} />
             </li>
           ))}
         </ol>
@@ -375,10 +505,21 @@ function Step({ step, openFile }: { step: ActivityStep; openFile: OpenFileLink }
   );
 }
 
-function ActivityEvent({ event, openFile }: { event: Event; openFile: OpenFileLink }) {
+function ActivityEvent({
+  event,
+  openFile,
+  citable,
+}: {
+  event: Event;
+  openFile: OpenFileLink;
+  citable: boolean;
+}) {
   if (isResponse(event.kind) && event.message)
     return (
-      <div className={`${styles.markdown} ${detail.response}`}>
+      <div
+        className={`${styles.markdown} ${detail.response}`}
+        data-citable={citable ? "" : undefined}
+      >
         <Markdown text={event.message} onOpenFile={openFile} />
       </div>
     );
@@ -392,8 +533,18 @@ function ActivityEvent({ event, openFile }: { event: Event; openFile: OpenFileLi
         </div>
       </details>
     );
-  if (event.kind === "agent.context_fresh" || event.kind === "agent.switched")
-    return <p className={detail.divider}>{text}</p>;
+  if (
+    event.kind === "agent.context_fresh" ||
+    event.kind === "agent.switched" ||
+    event.kind === "agent.forked"
+  )
+    return (
+      <p className={detail.divider}>
+        <span>
+          <ReferenceText text={text} />
+        </span>
+      </p>
+    );
   return (
     <p className={eventStyle(event.kind)} title={event.kind === "agent.files" ? text : undefined}>
       {text}

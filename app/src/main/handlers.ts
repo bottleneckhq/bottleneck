@@ -5,7 +5,7 @@ import {
   type AgentCatalog,
   type DiscoverableProvider,
 } from "./agents/catalog.js";
-import { API_VERSION, type DiffComment, type DiffComparison } from "#api";
+import { API_VERSION, type Citation, type DiffComment, type DiffComparison } from "#api";
 
 import { isBoardSetting } from "../shared/workflows.js";
 import type { MergeAnswer } from "../shared/ipc.js";
@@ -279,7 +279,11 @@ export function createHandlers({
     "projects.update": async (input) => ({ project: await projects.update(input) }),
     "tasks.list": (input) => ({ tasks: tasks.list(input).filter((task) => !task.conversation) }),
     "tasks.get": ({ id }) => ({ task: tasks.get(id) }),
-    "tasks.create": (input) => ({ task: tasks.create(input) }),
+    "tasks.create": (input) => {
+      const task = tasks.create(input);
+      workspaces?.inheritChoice(task);
+      return { task };
+    },
     "tasks.update": (input) => {
       if (
         (input.status === "working" || input.status === "queued") &&
@@ -313,6 +317,7 @@ export function createHandlers({
             message: string;
             attachments?: { id: string; filename: string }[];
             comments?: DiffComment[];
+            citations?: Citation[];
           }) => {
             const task = replies.submit(input);
             onTasksChanged?.();

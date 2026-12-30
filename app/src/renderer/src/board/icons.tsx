@@ -344,3 +344,25 @@ export function TaskIcon() {
     </Icon>
   );
 }
+
+/** Lucide's git-fork (ISC, https://lucide.dev). */
+export function ForkIcon() {
+  return (
+    <Icon>
+      <circle cx="12" cy="18" r="3" />
+      <circle cx="6" cy="6" r="3" />
+      <circle cx="18" cy="6" r="3" />
+      <path d="M18 9v2a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V9M12 12v3" />
+    </Icon>
+  );
+}
+
+/** Lucide's message-circle-question-mark (ISC, https://lucide.dev). */
+export function SideQuestionIcon() {
+  return (
+    <Icon>
+      <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" />
+      <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3M12 17h.01" />
+    </Icon>
+  );
+}

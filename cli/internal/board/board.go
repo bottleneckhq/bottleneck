@@ -462,6 +462,9 @@ func (m *model) prepare(t *store.Task) (folder string, args []string, err error)
 	if t.Run.Active() && t.Run.SessionID == "" {
 		return "", nil, errors.New("the agent is still starting. Try again in a moment")
 	}
+	if t.Forked && t.Run.SessionID == "" {
+		return "", nil, errors.New("start this fork in the desktop app, which gives it the conversation it came from")
+	}
 	provider := t.Provider
 	if t.Run.Provider != "" {
 		if provider != "" && provider != t.Run.Provider {
@@ -555,9 +558,11 @@ func (m *model) startTask(t *store.Task) {
 	}
 }
 
-// Some modes depend on the desktop app's sandbox and permission handler.
+// Some modes depend on the desktop app's sandbox and permission handler, and only
+// it can copy the conversation a fork starts from.
 func (m *model) queueDesktopDraft(t *store.Task) bool {
-	if !m.editable(t) || t.PermissionMode == "" || len(agent.ModeOptions(t.Provider, t.PermissionMode)) > 0 {
+	needsMode := t.PermissionMode != "" && len(agent.ModeOptions(t.Provider, t.PermissionMode)) == 0
+	if !m.editable(t) || !needsMode && !t.Forked {
 		return false
 	}
 	if m.check(m.store.Tx(func(c *store.Conn) error {

@@ -27,6 +27,7 @@ import {
   READ_JOURNAL_CHANNEL,
   SAVE_JOURNAL_CHANNEL,
   SEARCH_TASKS_CHANNEL,
+  SIDE_CHAT_CHANNEL,
   type JournalSave,
   type ResumeEstimate,
   type ResumeProvider,
@@ -40,6 +41,11 @@ import {
   type FilesScope,
 } from "../../shared/files.js";
 import { canPreviewFile, isMarkdown, listFiles, readDocument, saveDocument } from "../files.js";
+import {
+  sideChatRequestSchema,
+  type SideChat,
+  type SideChatRequest,
+} from "../../shared/side-chats.js";
 import { searchAgentSchema } from "../../shared/agent-search.js";
 import type { SwitchOptions, SwitchOptionsRequest } from "../../shared/agent-switch.js";
 import { delegateEpics, type DelegateRequest } from "../../shared/delegation.js";
@@ -109,6 +115,7 @@ export function registerIpc(
   delegate: (request: DelegateRequest) => Promise<void>,
   journalPath: string,
   searchTasks: (request: SearchTasksRequest) => Promise<string[]>,
+  sideChat: (request: SideChatRequest) => SideChat[],
 ): void {
   const trusted = (event: IpcMainInvokeEvent) =>
     isTrustedAppSender(event.sender.id, event.senderFrame, window.webContents.id, isTrustedUrl);
@@ -288,5 +295,10 @@ export function registerIpc(
   ipcMain.handle(SEARCH_TASKS_CHANNEL, async (event, request: unknown): Promise<string[]> => {
     if (!trusted(event)) throw new Error("Agent search is only available in Bottleneck's window");
     return searchTasks(searchTasksRequest.parse(request));
+  });
+  ipcMain.handle(SIDE_CHAT_CHANNEL, (event, request: unknown): SideChat[] => {
+    if (!trusted(event))
+      throw new Error("Side questions are only available in Bottleneck's window");
+    return sideChat(sideChatRequestSchema.parse(request));
   });
 }

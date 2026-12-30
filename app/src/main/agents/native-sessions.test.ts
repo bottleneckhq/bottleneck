@@ -72,7 +72,7 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
  }
  if(m.method==='initialize') {protocol=args.includes('app-server')?'codex':'grok';send({id:m.id,result:{protocolVersion:1,agentCapabilities:{loadSession:true}}});return;}
  if(m.method==='initialized')return;
- if(m.method==='thread/start'||m.method==='thread/resume') {fs.writeFileSync('thread.json',line);send({id:m.id,result:{thread:{id:'thread'},model:m.params.model||'fixture-model',sandbox:{type:m.params.model==='unsafe'?'dangerFullAccess':m.params.sandbox==='read-only'?'readOnly':'workspaceWrite'},approvalPolicy:m.params.approvalPolicy}});return;}
+ if(m.method==='thread/start'||m.method==='thread/resume'||m.method==='thread/fork') {fs.writeFileSync('thread.json',line);send({id:m.id,result:{thread:{id:'thread'},model:m.params.model||'fixture-model',sandbox:{type:m.params.model==='unsafe'?'dangerFullAccess':m.params.sandbox==='read-only'?'readOnly':'workspaceWrite'},approvalPolicy:m.params.approvalPolicy}});return;}
  if(m.method==='thread/compact/start'){
   send({id:m.id,result:{}});
   send({method:'item/started',params:{threadId:m.params.threadId,item:{type:'contextCompaction'}}});
@@ -244,6 +244,60 @@ test.each([undefined, "thread"])(
     expect(await run()).not.toHaveProperty("developerInstructions");
   },
 );
+
+test("Codex forks a thread up to a turn", async () => {
+  const f = request("codex", "proposed-plan");
+  const fork = { ...f.input, forkAt: "turn-1" };
+  const start = (resumeSessionId: string) =>
+    codexSessionAdapter.start({ ...fork, resumeSessionId }, vi.fn()).done;
+  expect(await start("original")).toMatchObject({ ok: true });
+  expect(JSON.parse(await readFile(join(root, "thread.json"), "utf8"))).toMatchObject({
+    method: "thread/fork",
+    params: { threadId: "original", lastTurnId: "turn-1", cwd: root },
+  });
+  // Continuing the original would add the fork's messages to it.
+  expect(await start("thread")).toMatchObject({ ok: false });
+});
+
+test("Claude can't write files or ask for approval in a side question", async () => {
+  const f = request("claude");
+  const ask = vi.fn(async () => ({ decision: "allow" as const }));
+  const session = claudeAdapter.start(
+    { ...f.input, permissionMode: "manual", aside: true, permissions: { ...f.permissions, ask } },
+    vi.fn(),
+  );
+  expect(await session.done).toMatchObject({ ok: false });
+  expect(ask).not.toHaveBeenCalled();
+});
+
+test("Codex copies a whole thread for a side question, read-only and outside Plan mode", async () => {
+  const f = request("codex", "proposed-plan");
+  // Without a chosen mode, the sandbox decides it.
+  delete f.input.permissionMode;
+  const start = (resumeSessionId: string) =>
+    codexSessionAdapter.start(
+      { ...f.input, sandbox: "read-only", aside: true, copySession: true, resumeSessionId },
+      vi.fn(),
+    ).done;
+  expect(await start("original")).toMatchObject({ ok: true });
+  const thread = JSON.parse(await readFile(join(root, "thread.json"), "utf8"));
+  expect(thread).toMatchObject({
+    method: "thread/fork",
+    params: { threadId: "original", sandbox: "read-only" },
+  });
+  // Codex refuses to cut at a turn that is still running, but copies what it has done.
+  expect(thread.params).not.toHaveProperty("lastTurnId");
+  expect(await start("thread")).toMatchObject({ ok: false });
+});
+
+test("Claude refuses a fork that continues the original session", async () => {
+  const { input } = request("claude");
+  const session = claudeAdapter.start(
+    { ...input, resumeSessionId: "claude-session", forkAt: "message" },
+    vi.fn(),
+  );
+  expect(await session.done).toMatchObject({ ok: false });
+});
 
 test("a run with its own memory turns off the provider's", async () => {
   // Someone may launch the app with this already set.

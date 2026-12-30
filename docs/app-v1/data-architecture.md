@@ -88,6 +88,8 @@ in `extra`; `tasks.list` and the CLI leave it out. `ui.agentSeenAt` records the 
 `0010-agent-switch.ts` changes no tables. It raises the minimum compatible migration to
 10, because an earlier CLI sets a task back to its first agent when it queues it. Update
 the app and CLI together.
+`0011-task-forks.ts` also changes no tables. It raises the minimum to 11, because an earlier app
+or CLI would start a forked task without the conversation it came from.
 Do not rewrite applied migrations: add the next numbered migration when a
 reviewed storage change needs one.
 
@@ -325,9 +327,17 @@ re-queues it like any idle task. Pending replies
 on Working/Queued tasks wait; after a successful turn, waiting messages cause
 another queued turn. Failed work requires an explicit retry.
 
+Selecting text in a response offers Cite, which adds the passage to the unsent
+reply with an optional comment. A selection is turned back into Markdown, so task
+references and links keep their targets. The sent `user.message` event keeps them
+in `data.citations`, and the agent reads them as quotes after the message.
+Antigravity's responses can't be cited, since the text could reach another agent.
+The CLI's task history shows only a reply's message, not its citations.
+
 Task references use `bottleneck-task#<uuid>`, with the task's full UUIDv7. Task
 Detail and the **Copy task link** context menu item copy this form. Prompts, replies, and agent messages keep the reference
-as text. The shell turns references into links, including inline code references
+as text. The copy button under an agent response copies its Markdown source, so
+links and references still work when pasted. The shell turns references into links, including inline code references
 and Markdown links with a task reference as the destination. The default link
 label and the tooltip of Task Detail's copy button show the same six-digit number derived
 from the UUID. Custom Markdown link text takes precedence. Links use the full
@@ -431,6 +441,68 @@ openings, then lose the tasks with the oldest activity. Nothing is stored, so th
 requests don't appear in the app's usage. The app setting `search.agent` holds
 `{ provider, model }`, read by the renderer: a null provider turns agent search off, a null model uses the
 provider's smallest, and no value follows the default agent. Hidden agents never search.
+
+### Forking a conversation
+
+The fork button under a completed response, in Task Detail or the Bot pane, asks for a title and
+project, then creates a draft with `tasks.create`. The draft's prompt is empty: it is the next
+message in the conversation. `forkedFrom` holds the original task's ID and the ID of the
+response's `run.exited` event, in `extra`. The main process accepts only completed responses.
+In either reply box, choose `/fork` from the shortcut menu or send it on its own to open
+the same dialog for the latest forkable response in the loaded conversation.
+
+The conversation is copied when the draft's first turn starts, not when it is created:
+
+- **Kept everything.** Claude and Codex copy the original session up to that response, including
+  tool output, into a new session. The original is never changed. `agents/fork-point.ts` finds
+  where to cut in the provider's own log, from the time the response finished. The run has
+  no session ID until the copy reports its own, so a failed start copies again. The first message
+  also names the folder to work in, and tells a copy of Bot's session that it is now a task's
+  agent. A slash command is sent without that note.
+- **Recent messages.** This is used when the session is on another device, its log is gone, Claude has
+  compacted it since, or the draft has another agent. The prompt holds the original request, up to
+  12,000 characters of messages before the response, the whole response, and the draft's prompt. Tool output is left
+  out. Images sent before the response are included. Grok always starts this way.
+  OpenCode and Antigravity refuse, because they shouldn't be sent replayed history.
+
+`agent.forked` records which one happened, shown as a divider. Later turns resume the fork's own
+session. A fork can be forked.
+
+The draft keeps the tags, agent, model, effort, and whether the original uses a worktree. It
+doesn't copy the permission mode or epic. Forks of OpenCode tasks go to the default agent, or
+Claude if the default can't take them. Antigravity's responses have no fork button.
+[Task worktrees](worktrees.md#lifecycle) covers what a fork's worktree starts from. The CLI queues
+forked drafts for the desktop app instead of starting them.
+
+### Side questions
+
+A reply that starts with `/btw` or `/side`, or the button under a completed response, asks a
+question beside the conversation in Task Detail or the Bot pane. The task's agent never sees it.
+Asking works while a turn runs or waits on the user. It uses no execution slot, creates no run, and
+doesn't change the task's status, activity time, or next prompt. `execution/side-chats.ts` runs
+them, and the shell reaches it over desktop IPC, which mods can't call.
+
+A chat is a question and its follow-ups, stored as events with no run ID:
+
+- `side.question` holds the question, and in `data` the agent, any response it is about, and any
+  text selected from it. A follow-up's `chatId` is the ID of the chat's first question.
+- `side.answer` or `side.failed` holds the outcome, with `questionId`, the chat's own provider
+  session, and whether the agent had only recent messages. A question with neither, once the app
+  has restarted, is shown as failed.
+
+Code that reads a conversation picks events by kind, so handoffs, forks, and the CLI's
+`tasks --history` leave these out. Keep it that way when adding a query.
+
+Claude and Codex answer from a copy of the task's session with its model and effort. From the
+button, the copy ends at that response, as for a fork. From `/btw`, it is the whole session,
+including what a running turn has done so far. Follow-ups continue the copy. When there is no
+session to copy, and always for Grok, the agent gets the recent messages described above, without
+images. The default agent answers for OpenCode, and Antigravity has no side questions.
+
+The agent can read files but not change them, since the task's turn may be working in the same
+folder. Codex uses its read-only sandbox. For Claude, the sandbox blocks writes and Bottleneck
+refuses every tool except those that read, search, or run shell commands. Anything that needs
+approval is refused. "Add to reply" puts a question and its answer in the unsent reply.
 
 ### Bot's sessions
 
@@ -584,7 +656,7 @@ worktree is ready. Past worktree artifacts keep their merge history.
 | `tasks.<taskId>.permissionMode` | Project; `{ provider, mode }` stores a native mode preference. It carries no filesystem/network grants. Approving a Claude plan saves the mode chosen for implementation. Choosing a mode never assigns the task's agent: an unassigned task still resolves its agent, model, and effort when queued, and applies the saved mode only if it resolves to the saved provider. A different provider does not inherit the saved identifier. Moving an unstarted task copies this setting and `tasks.<taskId>.execution` to its new project. With no new setting, a legacy read-only setting selects Plan; otherwise the provider's initial mode is used. |
 | `ui.taskComposer`               | App; persisted unsent composer prompt, project, epic, and agent choices; cleared after successful creation. Agent fields the user has not changed (dropdown or `#`), tracked per field in `chosen`, only preview defaults and are created as unassigned nulls. An epic without an `id` is created along with the task                                                                                                                                                                                                                                                                                                                                |
 | `ui.taskComposer.lastProject`   | App; project from the last task successfully created in New task, retained after clearing the unsent prompt                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `ui.taskReply.<taskId>`         | App; unsent task detail reply `{ body, attachments, comments }`, autosaved while typing and null once sent or cleared. Every open view of the task shares it. `comments` are about lines of the task's diff; a mod that declares `comments` can change them through the shell                                                                                                                                                                                                                                                                                                                                                                        |
+| `ui.taskReply.<taskId>`         | App; unsent task detail reply `{ body, attachments, comments, citations }`, autosaved while typing and null once sent or cleared. Every open view of the task shares it. `comments` are about lines of the task's diff; a mod that declares `comments` can change them through the shell                                                                                                                                                                                                                                                                                                                                                                        |
 | `appearance.theme`              | App; current theme preferences                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `board.layout`                  | App; the Default workflow's columns, their rules, and the column for each status. Missing means the standard board. Written only by the board service. |
 | `board.previousLayout`          | App; the Default workflow's layout before its last save, for **Undo last save**. Written only by `board.save`. |

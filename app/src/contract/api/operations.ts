@@ -10,6 +10,7 @@ import {
   runSchema,
   settingSchema,
   settingScopeSchema,
+  taskForkSchema,
   taskNeedsInputReasonSchema,
   taskSchema,
   taskStatusSchema,
@@ -19,6 +20,7 @@ import {
 } from "#schema";
 import { z } from "zod";
 
+import { citationSchema, MAX_CITATIONS } from "./citations.js";
 import { diffCommentSchema, MAX_COMMENTS } from "./comments.js";
 import { API_VERSION } from "./version.js";
 import { executionStateSchema, questionAnswersSchema } from "./execution.js";
@@ -399,11 +401,14 @@ export const operations = {
         ...runPreferenceInput,
         attachments: attachmentsInput,
         context: z.exactOptional(z.enum(["new", "full"])),
+        /** Passages of earlier responses that the message is about. */
+        citations: z.exactOptional(z.array(citationSchema).max(MAX_CITATIONS)),
       })
-      .refine(({ message, attachments }) => message !== "" || Boolean(attachments?.length), {
-        path: ["message"],
-        message: "Enter a message or attach an image",
-      }),
+      .refine(
+        ({ message, attachments, citations }) =>
+          message !== "" || Boolean(attachments?.length) || Boolean(citations?.length),
+        { path: ["message"], message: "Enter a message, attach an image, or cite a response" },
+      ),
     z.object({ task: taskSchema }),
   ),
   /** Every workflow's columns and rules, and which projects use them. */
@@ -466,6 +471,11 @@ export const operations = {
       ...runPreferenceInput,
       tags: tagsInput,
       attachments: attachmentsInput,
+      /**
+       * Continues another task's conversation from a completed response, in a copy of its session
+       * when the agent allows. `body` is the next message, and may be empty.
+       */
+      forkedFrom: z.exactOptional(taskForkSchema),
     }),
     z.object({
       task: taskSchema,
@@ -526,11 +536,19 @@ export const operations = {
         attachments: attachmentsInput,
         /** Comments on lines of the task's diff, in the order the message can refer to them. */
         comments: z.exactOptional(z.array(diffCommentSchema).max(MAX_COMMENTS)),
+        /** Passages of earlier responses that the reply is about. */
+        citations: z.exactOptional(z.array(citationSchema).max(MAX_CITATIONS)),
       })
       .refine(
-        ({ message, attachments, comments }) =>
-          message !== "" || Boolean(attachments?.length) || Boolean(comments?.length),
-        { path: ["message"], message: "Enter a reply, attach an image, or add a comment" },
+        ({ message, attachments, comments, citations }) =>
+          message !== "" ||
+          Boolean(attachments?.length) ||
+          Boolean(comments?.length) ||
+          Boolean(citations?.length),
+        {
+          path: ["message"],
+          message: "Enter a reply, attach an image, add a comment, or cite a response",
+        },
       ),
     z.object({ task: taskSchema }),
   ),

@@ -2065,6 +2065,53 @@ button kbd {
 .commentCards pre > [data-sign="-"] {
   color: var(--danger);
 }
+/* Passages of earlier responses that a reply cites */
+.citationChips {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 132px;
+  margin: 0 0 6px;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.citationChips > li {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 6px;
+  padding: 4px 6px 4px 8px;
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  font-size: 11.5px;
+}
+.citationChips blockquote {
+  margin: 0;
+  overflow: hidden;
+  color: var(--text-dim);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.citationChips input {
+  grid-column: 1;
+  min-width: 0;
+}
+.citationChips button {
+  grid-area: 1 / 2 / span 2;
+}
+.citationSummary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.citationExcerpt {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .dropTarget {
   outline: 2px dashed var(--accent);
   outline-offset: -2px;

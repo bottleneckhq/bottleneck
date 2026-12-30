@@ -1,4 +1,4 @@
-import { MAX_COMMENTS, type BottleneckClient } from "#api";
+import { MAX_COMMENTS, citationSchema, type BottleneckClient, type Citation } from "#api";
 
 import {
   replyCommentSchema,
@@ -8,12 +8,16 @@ import {
 import { readUploads, replyDraftKeyPrefix, type Upload } from "../../../shared/prompt-drafts.js";
 import { createDraftAutosave } from "./composer-draft.js";
 
+/** A cited passage waiting in an unsent reply. */
+export type ReplyCitation = Citation & { id: string };
+
 /** A reply the user has not sent yet. */
 export interface ReplyDraft {
   body: string;
   attachments: Upload[];
   /** Comments on the task's diff, numbered in this order. */
   comments: ReplyComment[];
+  citations: ReplyCitation[];
 }
 
 export interface ReplyDraftState extends ReplyDraft {
@@ -21,24 +25,45 @@ export interface ReplyDraftState extends ReplyDraft {
   error: unknown;
 }
 
-const empty: ReplyDraftState = { body: "", attachments: [], comments: [], error: null };
+const empty: ReplyDraftState = {
+  body: "",
+  attachments: [],
+  comments: [],
+  citations: [],
+  error: null,
+};
 
 const identity = (taskId: string) =>
   ({ scope: "app", projectId: null, key: `${replyDraftKeyPrefix}${taskId}` }) as const;
 
-export function hasReplyContent({ body, attachments, comments }: ReplyDraft): boolean {
-  return Boolean(body.trim()) || attachments.length > 0 || comments.length > 0;
+export function hasReplyContent({ body, attachments, comments, citations }: ReplyDraft): boolean {
+  return (
+    Boolean(body.trim()) || attachments.length > 0 || comments.length > 0 || citations.length > 0
+  );
+}
+
+function readCitations(value: unknown): ReplyCitation[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    const citation = citationSchema.safeParse(item).data;
+    const id = (item as { id?: unknown } | null)?.id;
+    if (!citation || typeof id !== "string") return [];
+    // A comment is kept as typed; trimming it here would eat a trailing space.
+    const { comment } = item as { comment?: string };
+    return [{ ...citation, ...(comment !== undefined && { comment }), id }];
+  });
 }
 
 function readReply(value: unknown): ReplyDraft {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return empty;
-  const { body, attachments, comments } = value as Record<string, unknown>;
+  const { body, attachments, comments, citations } = value as Record<string, unknown>;
   return {
     body: typeof body === "string" ? body : "",
     attachments: readUploads(attachments),
     comments: Array.isArray(comments)
       ? comments.flatMap((comment) => replyCommentSchema.safeParse(comment).data ?? [])
       : [],
+    citations: readCitations(citations),
   };
 }
 
@@ -94,8 +119,9 @@ export function createReplyDrafts(client: BottleneckClient) {
   }
 
   function update(taskId: string, edit: (current: ReplyDraft) => Partial<ReplyDraft>) {
-    const { body, attachments, comments } = get(taskId);
-    const next = { body, attachments, comments, ...edit({ body, attachments, comments }) };
+    const { body, attachments, comments, citations } = get(taskId);
+    const current = { body, attachments, comments, citations };
+    const next = { ...current, ...edit(current) };
     set(taskId, next);
     autosave(taskId).schedule(next);
     // A sent or cleared reply must not come back if the app stops before the debounce ends.

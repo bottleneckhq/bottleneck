@@ -1150,6 +1150,10 @@ export async function repositoryDefault(
   return null;
 }
 
+/** Whether a full commit ID is still in the repository, even if no branch has it. */
+export const hasCommit = async (folder: string, commit: string) =>
+  (await commitOf(folder, commit)) === commit;
+
 /** Where two commits' histories split, or null when they share none. */
 export async function mergeBase(folder: string, a: string, b: string): Promise<string | null> {
   const { code, stdout } = await tryGit(folder, ["merge-base", a, b]);

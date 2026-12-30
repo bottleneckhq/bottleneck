@@ -1,3 +1,4 @@
+import { MAX_CITATIONS } from "#api";
 import type { SwitchContext } from "#api";
 import {
   agentProviderSchema,
@@ -47,6 +48,7 @@ import { TaskActivity, type ContextUsage } from "./TaskActivity";
 import type { TaskFilePreview } from "./links";
 import { CopyReferenceButton } from "./CopyReferenceButton";
 import { StatusBadge } from "./StatusBadge";
+import { ReferenceText } from "./TaskReferences";
 import { StatusMenu } from "./StatusMenu";
 import { useTaskIdMenuProps } from "./TaskIdMenu";
 import { MoreIcon, OpenInNewIcon } from "./icons";
@@ -55,13 +57,17 @@ import { Modal } from "./Modal";
 import { TaskTitle } from "./TaskTitle";
 import { TagFields } from "./TaskTags";
 import { AgentSummary, StopButton, TaskReply } from "./TaskReply";
+import { focusCitation } from "./Citations";
 import { EffortChangeNotice, ResumeGauge, useResumeEstimate } from "./ResumeGauge";
 import { SwitchContextFields, SwitchContextLine, useSwitchOptions } from "./SwitchContext";
 import { api } from "../api";
+import { sideQuestion } from "../../../shared/side-chats";
+import { formatTaskReference } from "../../../shared/task-references";
 import { PromptInput } from "./PromptInput";
 import {
   compactCommand,
   delegateCommand,
+  sideQuestionCommand,
   epicCommand,
   toggleWorktreeCommand,
   type PromptCommand,
@@ -85,8 +91,10 @@ import { editedEpic, type ComposerDraft, type ComposerEpic } from "./composer-dr
 import { DelegateDialog, delegateDirections } from "./DelegateDialog";
 import { AttachmentList, useImageAttachments } from "./Attachments";
 import type { Upload } from "./image-attachments";
+import { useForkCommand } from "./fork-task";
 import { hasReplyContent } from "./reply-draft";
 import { useReplyDraft } from "./use-reply-draft";
+import { useSideChats } from "./use-side-chats";
 import {
   PermissionModePicker,
   TaskPermissionStatus,
@@ -148,7 +156,12 @@ export function TaskDetail({
   const [addingTag, setAddingTag] = useState(false);
   // Saved as the user types, so closing the task never discards it.
   const { draft: replyDraft, update: updateReply } = useReplyDraft(task.id);
-  const { body: reply, attachments: replyImages, comments: replyComments } = replyDraft;
+  const {
+    body: reply,
+    attachments: replyImages,
+    comments: replyComments,
+    citations: replyCitations,
+  } = replyDraft;
   const sending = useRef(false);
   // State, not a ref: an effect left from an earlier render would see it beside an older task and
   // worktree, and clear it before the task is done.
@@ -341,10 +354,16 @@ export function TaskDetail({
           },
         ]
       : [];
+  const sideChats = useSideChats(task.id, active, lastRun, board.defaults);
+  const { command: forkCommand, setPoint: setForkPoint } = useForkCommand(
+    task.id,
+    Boolean(execution.answering),
+  );
   // /compact runs at once from the reply, the same as sending it on its own.
   const replyRules = {
     ...promptRules,
     commands: [
+      ...(lastRun && lastRun.provider !== "antigravity" ? [sideQuestionCommand] : []),
       ...(canCompact && !compactionPending
         ? [
             {
@@ -356,6 +375,7 @@ export function TaskDetail({
             },
           ]
         : []),
+      ...(forkCommand ? [forkCommand] : []),
       ...(canDelegate
         ? [
             {
@@ -764,10 +784,11 @@ export function TaskDetail({
     return {
       ...(replyImages.length > 0 && { attachments: replyImages }),
       ...(replyComments.length > 0 && { comments: replyComments }),
+      ...(replyCitations.length > 0 && { citations: replyCitations }),
     };
   }
   /**
-   * Text typed, images attached, and comments added or edited while the reply was sending stay
+   * Text typed, images attached, and comments or citations added or edited while the reply was sending stay
    * for the next one.
    */
   function clearSent(includingExtras: boolean) {
@@ -775,10 +796,16 @@ export function TaskDetail({
     const sentComments = new Map(
       includingExtras ? replyComments.map(({ id, text }) => [id, text]) : [],
     );
+    const sentCitations = new Map(
+      includingExtras ? replyCitations.map(({ id, comment }) => [id, comment]) : [],
+    );
     updateReply((current) => ({
       body: current.body === reply ? "" : current.body,
       attachments: current.attachments.filter((image) => !sent.has(image.id)),
       comments: current.comments.filter(({ id, text }) => sentComments.get(id) !== text),
+      citations: current.citations.filter(
+        ({ id, comment }) => !sentCitations.has(id) || sentCitations.get(id) !== comment,
+      ),
     }));
   }
 
@@ -835,6 +862,31 @@ export function TaskDetail({
   async function sendReply() {
     const answering = execution.answering;
     if (board.busy || sending.current || editableDraft) return;
+    const question = sideQuestion(reply);
+    if (question !== null) {
+      sending.current = true;
+      setError(null);
+      try {
+        await sideChats.askFromReply(question);
+        // Images and comments stay for the next reply to the task.
+        clearSent(false);
+      } catch (reason) {
+        setError(errorMessage(reason));
+      } finally {
+        sending.current = false;
+      }
+      return;
+    }
+    if (reply.trim().toLowerCase() === "/fork" && !answering) {
+      if (forkCommand) {
+        setError(null);
+        clearSent(false);
+        forkCommand.open?.();
+      } else {
+        setError("No completed response is available to fork.");
+      }
+      return;
+    }
     if (reply.trim() === "/compact" && (!answering || answering.chosenAll)) {
       await compactContext(true);
       return;
@@ -1080,7 +1132,9 @@ export function TaskDetail({
           else void save("queued");
         } else if (
           reply.trim() ||
-          (execution.answering ? execution.answering.chosenAll : replyComments.length > 0)
+          (execution.answering
+            ? execution.answering.chosenAll
+            : replyComments.length > 0 || replyCitations.length > 0)
         ) {
           event.preventDefault();
           event.stopImmediatePropagation();
@@ -1429,11 +1483,26 @@ export function TaskDetail({
           {...images.handlers}
           className={`${detail.editor} ${images.dragging ? styles.dropTarget : ""}`}
         >
+          {task.forkedFrom && (
+            <p className={`${styles.help} ${detail.forkedFrom}`}>
+              Forked from{" "}
+              {board.tasks.some(({ id }) => id === task.forkedFrom?.taskId) ? (
+                <ReferenceText text={formatTaskReference(task.forkedFrom.taskId)} />
+              ) : (
+                "an earlier conversation"
+              )}
+              . The agent starts with that conversation, so write only what to do next.
+            </p>
+          )}
           <PromptInput
             inputClassName={detail.prompt}
             ariaLabel="Task prompt"
             label={false}
-            placeholder="Describe the work to do. Paste or drop images to attach them."
+            placeholder={
+              task.forkedFrom
+                ? "Write your next message. Paste or drop images to attach them."
+                : "Describe the work to do. Paste or drop images to attach them."
+            }
             rows={8}
             value={draft}
             disabled={board.busy}
@@ -1470,8 +1539,26 @@ export function TaskDetail({
         onOriginalImageCount={setOriginalImageCount}
         onContextUsage={setContextUsage}
         fold={board.collapsePreviousTurns}
+        onForkPoint={setForkPoint}
         active={active}
         compacting={compactionPending}
+        onCite={
+          editableDraft || replyCitations.length >= MAX_CITATIONS
+            ? undefined
+            : (excerpt) => {
+                const id = crypto.randomUUID();
+                updateReply((current) => ({
+                  citations: [...current.citations, { id, excerpt }],
+                }));
+                focusCitation(id);
+              }
+        }
+        sideChats={sideChats}
+        onAddToReply={(text) =>
+          updateReply((current) => ({
+            body: [current.body.trimEnd(), text].filter(Boolean).join("\n\n"),
+          }))
+        }
       />
       {!editableDraft && (
         <TaskReply
@@ -1506,6 +1593,8 @@ export function TaskDetail({
               comments: current.comments.filter((comment) => comment.id !== id),
             }))
           }
+          citations={replyCitations}
+          onChangeCitations={(citations) => updateReply(() => ({ citations }))}
           onSend={() => {
             void sendReply();
           }}

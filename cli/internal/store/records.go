@@ -43,6 +43,8 @@ type Task struct {
 	Provider, Model, Effort string
 	PermissionMode          string // Explicit mode for Provider, read from task settings.
 	CreatedAt, UpdatedAt    int64
+	// Forked tasks start from another conversation, which only the desktop app can copy.
+	Forked bool
 	// The latest run; empty when the task never started.
 	Run Run
 }
@@ -171,7 +173,7 @@ const taskQuery = `SELECT t.id, t.project_id, p.name, t.title, t.body, t.status,
 		AND COALESCE(s.project_id, '') = t.project_id AND s.key = 'tasks.' || t.id || '.permissionMode'
 		AND s.deleted_at IS NULL AND json_extract(s.value, '$.provider') = t.provider
 		AND json_type(s.value, '$.mode') = 'text'), ''),
-	t.created_at, t.updated_at, COALESCE(json_extract(t.extra, '$.epicId'), ''), ` + runColumns + `
+	t.created_at, t.updated_at, COALESCE(json_extract(t.extra, '$.epicId'), ''), json_type(t.extra, '$.forkedFrom') IS NOT NULL, ` + runColumns + `
 	FROM tasks t JOIN projects p ON p.id = t.project_id
 	LEFT JOIN runs r ON r.id = (SELECT id FROM runs WHERE task_id = t.id AND deleted_at IS NULL
 		AND NOT (runs.status = 'exited' AND EXISTS (SELECT 1 FROM events e WHERE e.task_id = t.id AND e.run_id = runs.id
@@ -182,7 +184,7 @@ const taskQuery = `SELECT t.id, t.project_id, p.name, t.title, t.body, t.status,
 func scanTask(row interface{ Scan(...any) error }) (Task, error) {
 	var t Task
 	err := row.Scan(&t.ID, &t.ProjectID, &t.Project, &t.Title, &t.Body, &t.Status, &t.Reason, &t.Provider, &t.Model, &t.Effort,
-		&t.PermissionMode, &t.CreatedAt, &t.UpdatedAt, &t.EpicID,
+		&t.PermissionMode, &t.CreatedAt, &t.UpdatedAt, &t.EpicID, &t.Forked,
 		&t.Run.ID, &t.Run.Provider, &t.Run.SessionID, &t.Run.Status, &t.Run.External, &t.Run.UpdatedAt)
 	t.Run.TaskID = t.ID
 	return t, err

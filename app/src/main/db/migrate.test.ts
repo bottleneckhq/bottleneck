@@ -27,7 +27,7 @@ afterEach(() => {
 describe("migrate", () => {
   test("creates every table on a fresh database", () => {
     const db = openDatabase(":memory:");
-    expect(migrate(db, migrations)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(migrate(db, migrations)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
     expect(tables(db)).toEqual([
       "artifact_device_local",
       "artifacts",
@@ -76,7 +76,7 @@ describe("migrate", () => {
 
   test("keeps working after a newer version adds to the database", () => {
     const db = openDatabase(":memory:");
-    const future = { id: 11, name: "future", sql: "CREATE TABLE future (id TEXT) STRICT;" };
+    const future = { id: 12, name: "future", sql: "CREATE TABLE future (id TEXT) STRICT;" };
     migrate(db, [...migrations, future]);
     expect(migrate(db, migrations)).toEqual([]);
   });
@@ -91,6 +91,12 @@ describe("migrate", () => {
     const db = openDatabase(":memory:");
     migrate(db, migrations);
     expect(() => migrate(db, migrations.slice(0, 9))).toThrow(/Update the app/);
+  });
+
+  test("requires a client that gives a forked task its conversation", () => {
+    const db = openDatabase(":memory:");
+    migrate(db, migrations);
+    expect(() => migrate(db, migrations.slice(0, 10))).toThrow(/Update the app/);
   });
 
   test("moves epics out of the tasks table with their tasks still in them", () => {
@@ -111,7 +117,7 @@ describe("migrate", () => {
       INSERT INTO change_log (entity, entity_id, changed_at) VALUES
         ('task', 'epic', 3), ('event', 'e1', 1), ('task', 'member', 5);`);
 
-    expect(migrate(db, migrations)).toEqual([9, 10]);
+    expect(migrate(db, migrations)).toEqual([9, 10, 11]);
     expect(db.prepare("SELECT * FROM epics").all()).toEqual([
       {
         id: "epic",
@@ -162,7 +168,7 @@ describe("migrate", () => {
 
   test("rejects a gap in applied history instead of rerunning migrations", () => {
     const db = openDatabase(":memory:");
-    migrate(db, [...migrations, { id: 11, name: "future", sql: "SELECT 1;" }]);
+    migrate(db, [...migrations, { id: 12, name: "future", sql: "SELECT 1;" }]);
     db.exec("DELETE FROM schema_migrations WHERE id = 1");
     expect(() => migrate(db, migrations)).toThrow(/history has gaps/);
   });

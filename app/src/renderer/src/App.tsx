@@ -16,6 +16,8 @@ import { AgentUsage } from "./board/AgentUsage";
 import { Board } from "./board/Board";
 import { Composer } from "./board/Composer";
 import { EpicDetail } from "./board/EpicDetail";
+import { ForkDialog } from "./board/ForkDialog";
+import { ForkNavigation, type ForkPoint } from "./board/fork-task";
 import { JournalDialog } from "./board/JournalDialog";
 import { JournalPane } from "./board/JournalPane";
 import { LinkMenu, OpenLinkInPane } from "./board/LinkMenu";
@@ -156,6 +158,7 @@ export function App() {
   const [movingCards, setMovingCards] = useState(false);
   const [rebuilding, setRebuilding] = useState(false);
   const [mergeRequest, setMergeRequest] = useState<MergeRequest | null>(null);
+  const [fork, setFork] = useState<{ source: Task; point: ForkPoint } | null>(null);
   const projectFilter = useRef<ProjectFilterHandle>(null);
   const projectPage =
     activeView === "board" ? board.projects.find((item) => item.id === projectPageId) : undefined;
@@ -502,6 +505,10 @@ export function App() {
       board.setError("This task is unavailable on this device.");
       return false;
     }
+    return showTaskWorkspace(taskId);
+  }
+  /** Opens a task that is known to exist, such as one created since the last render. */
+  function showTaskWorkspace(taskId: string): boolean {
     const id = taskWorkspaceId(taskId);
     // The journal closes when a task opens, so go back to the page under it.
     const from = journalOpen ? journalFrom : activeView;
@@ -522,6 +529,11 @@ export function App() {
     const back = viewBefore(item, open);
     // A workspace can also close while another page is shown.
     setView((current) => (current === item.id ? back : current));
+  }
+  function openFork(point: ForkPoint) {
+    const source = [conversation.task, ...board.tasks].find((task) => task?.id === point.taskId);
+    if (source) setFork({ source, point });
+    else board.setError("This task is unavailable on this device.");
   }
   function openReference({ kind, id }: Reference) {
     if (kind === "task") openTaskWorkspace(id);
@@ -1025,6 +1037,18 @@ export function App() {
             onClose={() => setModal(null)}
           />
         )}
+        {fork && (
+          <ForkDialog
+            source={fork.source}
+            point={fork.point}
+            board={board}
+            onClose={() => setFork(null)}
+            onCreated={(task) => {
+              setFork(null);
+              showTaskWorkspace(task.id);
+            }}
+          />
+        )}
         {mergeRequest && (
           <MergeDialog
             key={mergeRequest.id}
@@ -1059,11 +1083,13 @@ export function App() {
       >
         <ToastPublisher value={publish}>
           <ToastDismiss value={dismiss}>
-            <TaskIdMenu onError={board.setError}>
-              <LinkMenu preferences={board.linkPreferences} onError={board.setError}>
-                {shell}
-              </LinkMenu>
-            </TaskIdMenu>
+            <ForkNavigation value={openFork}>
+              <TaskIdMenu onError={board.setError}>
+                <LinkMenu preferences={board.linkPreferences} onError={board.setError}>
+                  {shell}
+                </LinkMenu>
+              </TaskIdMenu>
+            </ForkNavigation>
           </ToastDismiss>
         </ToastPublisher>
       </ReferenceTab>

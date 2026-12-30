@@ -40,6 +40,13 @@ export const epicSchema = syncableObject({
 
 export type Epic = z.infer<typeof epicSchema>;
 
+/** A finished response in another task or in the conversation with Bot. */
+export const taskForkSchema = z.object({
+  taskId: uuidV7Schema,
+  /** The response's `run.exited` event. */
+  eventId: uuidV7Schema,
+});
+
 export const taskSchema = syncableObject({
   projectId: uuidV7Schema,
   /** The epic this task belongs to. */
@@ -51,6 +58,8 @@ export const taskSchema = syncableObject({
    * task, but `tasks.list` leaves it out, so it never appears on the board.
    */
   conversation: z.exactOptional(z.object({})),
+  /** The response it was forked from. Its first turn starts with the conversation up to there. */
+  forkedFrom: z.exactOptional(taskForkSchema),
   title: z.string().min(1),
   body: z.string(),
   status: taskStatusSchema,

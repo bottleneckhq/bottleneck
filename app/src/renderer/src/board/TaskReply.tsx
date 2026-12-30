@@ -2,6 +2,7 @@ import { agentProviderSchema, type Project, type TaskStatus } from "#schema";
 import { useEffect, useId, useState, type CSSProperties, type ReactNode } from "react";
 
 import type { ReplyComment } from "../../../contract/mod/comments";
+import { sideQuestion } from "../../../shared/side-chats";
 import type { Upload } from "../../../shared/prompt-drafts";
 import styles from "../App.module.css";
 import type { ContextUsage } from "./TaskActivity";
@@ -11,7 +12,9 @@ import { hasCommand } from "./shortcuts";
 import { PromptInput } from "./PromptInput";
 import { ReplyResizer } from "./ReplyResizer";
 import { AttachmentList, useImageAttachments } from "./Attachments";
+import { CitationChips } from "./Citations";
 import { CommentChips } from "./DiffComments";
+import type { ReplyCitation } from "./reply-draft";
 import type { ComposerDraft } from "./composer-draft";
 import type { AgentDefaults } from "./preferences";
 import type { PromptRules } from "./prompt-shortcuts";
@@ -116,6 +119,8 @@ export function TaskReply({
   onRemoveAttachment,
   comments = [],
   onRemoveComment,
+  citations = [],
+  onChangeCitations,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -126,6 +131,9 @@ export function TaskReply({
   /** Comments on the task's diff, sent with the next reply. */
   comments?: ReplyComment[];
   onRemoveComment?: (id: string) => void;
+  /** Passages of earlier responses, sent with the next reply. */
+  citations?: ReplyCitation[];
+  onChangeCitations?: (next: ReplyCitation[]) => void;
   onSend: () => void;
   /** Stops a queued or running turn, unless `step` offers it. Only shown while it can be stopped. */
   onStop?: () => void;
@@ -170,7 +178,7 @@ export function TaskReply({
     !images.uploading &&
     (Boolean(value.trim()) ||
       attachments.length > 0 ||
-      (answering ? answering.ready : comments.length > 0));
+      (answering ? answering.ready : comments.length > 0 || citations.length > 0));
   const stopLabel = answering?.pausable ? "Pause and answer later" : (labels?.stop ?? "Stop task");
   const placeholder = answering
     ? `Answer ${answering.agent}’s question…`
@@ -201,6 +209,15 @@ export function TaskReply({
         {execution && <TaskPermissionStatus control={execution} />}
         {execution?.answering && <TaskQuestion control={execution} headline={!step} />}
       </div>
+      <CitationChips
+        citations={citations}
+        answering={Boolean(answering)}
+        disabled={disabled}
+        onChange={(next) => onChangeCitations?.(next)}
+        onSend={() => {
+          if (!disabled && sendable) onSend();
+        }}
+      />
       <CommentChips
         comments={comments}
         answering={Boolean(answering)}
@@ -325,7 +342,7 @@ export function TaskReply({
             disabled={disabled || !sendable}
             aria-describedby={resumeDescription}
           >
-            {answering ? "Answer" : "Send"} <kbd>⌘↵</kbd>
+            {sideQuestion(value) !== null ? "Ask" : answering ? "Answer" : "Send"} <kbd>⌘↵</kbd>
           </button>
         </div>
       </div>

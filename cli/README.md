@@ -137,7 +137,8 @@ after quitting the CLI. Modes you've hidden in the desktop app are left out.
 If you change a task's mode later inside Claude, or approve its plan, the task
 reopens in the new mode. The desktop app uses a task's mode too. Starting a draft
 in a desktop-only mode, such as Full Access or Bypass permissions, queues it in
-the desktop app.
+the desktop app. So does starting a draft forked there, since the app copies its
+conversation.
 
 #### Start keys
 

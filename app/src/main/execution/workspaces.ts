@@ -61,6 +61,7 @@ import {
   ensureLocalBranch,
   hasChanges,
   hasCommitChanges,
+  hasCommit,
   hasRepository,
   hasUncommitted,
   isAncestor,
@@ -91,7 +92,7 @@ import {
 } from "./git.js";
 import { cleanCommitMessage, fallbackCommitMessage, type FolderCopy } from "./commit-message.js";
 import { conventionalBranch } from "./task-branch.js";
-import { replyComments } from "./reply-prompt.js";
+import { replyCitations, replyComments } from "./reply-prompt.js";
 import { pendingReplies } from "./task-turn.js";
 
 type WorktreeArtifact = Extract<Artifact, { kind: "worktree" }>;
@@ -223,6 +224,14 @@ const listFiles = (groups: readonly WorkspaceFiles[]) =>
 /** Worktrees made before tasks had their own folder are directly in the project's. */
 const inTaskFolder = ({ path, artifact }: Workspace) =>
   basename(dirname(path)).endsWith(`-${artifact.taskId.slice(-8)}`);
+
+interface MadeWorktree {
+  workspace: Workspace;
+  /** Absent for a restored worktree. */
+  uncommitted?: number;
+  /** The original task's commit that a fork starts from. */
+  forkedCommit?: string;
+}
 
 /**
  * Gives a task its own Git worktree, saves each turn as a commit, and merges the result.
@@ -381,6 +390,37 @@ export function createWorkspaces({
       )
       .get(deviceId, taskId, source);
     return row ? workspaceFrom(row) : null;
+  }
+  /**
+   * For a forked task that hasn't started, the original's work in one folder as of the response it
+   * was forked from. Null when there was none, or it has since landed on the target.
+   */
+  async function forkedWork(task: Task, source: string | null, folder: string) {
+    if (!task.forkedFrom || hasStarted(task.id)) return null;
+    const { taskId, eventId } = task.forkedFrom;
+    const row = db
+      .prepare(
+        `${worktreeRows} AND a.task_id = ? AND l.source_path IS ? AND a.id < ? ORDER BY a.id DESC LIMIT 1`,
+      )
+      .get(deviceId, taskId, source, eventId);
+    const original = row && workspaceFrom(row);
+    if (!original || original.artifact.mergedCommit !== null) return null;
+    if (original.projectId !== task.projectId) return null;
+    const saved = db.prepare(
+      `SELECT id, json_extract(data, '$.commit') AS saved FROM events WHERE task_id = ? AND deleted_at IS NULL
+       AND kind IN ('workspace.committed', 'workspace.moved') AND id < ?
+       AND json_extract(data, '$.artifactId') = ? ORDER BY id DESC LIMIT 1`,
+    );
+    // Its changes were rebuilt on another branch since, so the earlier commits no longer fit it.
+    const moved = db
+      .prepare(
+        `SELECT 1 FROM events WHERE task_id = ? AND deleted_at IS NULL AND kind = 'workspace.moved'
+         AND id > ? AND json_extract(data, '$.artifactId') = ? LIMIT 1`,
+      )
+      .get(taskId, eventId, original.artifact.id);
+    const commit = saved.get(taskId, moved ? "~" : eventId, original.artifact.id)?.["saved"];
+    if (typeof commit !== "string" || !(await hasCommit(folder, commit))) return null;
+    return { commit, baseBranch: original.artifact.baseBranch, baseCommit: original.baseCommit };
   }
   /** The task's newest worktree for each original folder, the project folder's first. */
   function worktrees(taskId: string): Workspace[] {
@@ -700,7 +740,7 @@ export function createWorkspaces({
     source: string | null,
     project: Workspace | null,
     signal: AbortSignal,
-  ): Promise<{ workspace: Workspace; uncommitted: number }> {
+  ): Promise<MadeWorktree> {
     const folder = source ?? projectFolder(task.projectId);
     const checkout = await readCheckout(folder, source === null ? undefined : basename(source));
     let { branch: baseBranch, commit: baseCommit } = checkout;
@@ -722,6 +762,12 @@ export function createWorkspaces({
     const target = targetBranch && (await branchCommit(folder, targetBranch));
     if (selected && !target) throw new Error(`There is no local branch named ${selected}.`);
     if (target && targetBranch) [baseBranch, baseCommit] = [targetBranch, target];
+    // Its commits belong on their own target. Another one, picked for the fork or shared by its
+    // epic, starts clean.
+    const work = await forkedWork(task, source, folder);
+    const chosen = selected ?? shared;
+    const forked = work && (!chosen || chosen === work.baseBranch) ? work : null;
+    if (forked) ({ baseBranch, baseCommit } = forked);
     // Still there when another directory's changes could not land.
     if (merged && !merged.cleaned) await remove(merged, true);
     const name = `${slug(task.title, 40)}-${task.id.slice(-8)}`;
@@ -766,7 +812,7 @@ export function createWorkspaces({
       path,
       branch,
       owner: artifact.id,
-      from: baseCommit,
+      from: forked?.commit ?? baseCommit,
     });
     const workspace: Workspace = {
       artifact,
@@ -796,7 +842,11 @@ export function createWorkspaces({
         preparing: true,
       });
     });
-    return { workspace, uncommitted: checkout.uncommitted };
+    return {
+      workspace,
+      uncommitted: checkout.uncommitted,
+      ...(forked && { forkedCommit: forked.commit }),
+    };
   }
   /** Two repositories can have folders with the same name, such as `web/app` and `api/app`. */
   async function freePath(parent: string, name: string, beside: boolean): Promise<string> {
@@ -822,7 +872,7 @@ export function createWorkspaces({
     }
     if (!usesWorktree(task)) return;
 
-    const made: { workspace: Workspace; uncommitted?: number }[] = [];
+    const made: MadeWorktree[] = [];
     try {
       const bring = async (source: string | null, project: Workspace | null) => {
         const existing = open.find((workspace) => workspace.source === source);
@@ -858,8 +908,16 @@ export function createWorkspaces({
       )
         throw new Error("The task changed while its worktree was being prepared.");
       transaction(db, () => {
-        for (const { workspace, uncommitted } of made) {
+        for (const { workspace, uncommitted, forkedCommit } of made) {
           recordReady(workspace, uncommitted);
+          // The fork's own turns are compared with this, and it is unmerged work until they land.
+          if (forkedCommit !== undefined)
+            record(
+              task.id,
+              "workspace.committed",
+              `Started from the original task's changes${inDirectory(workspace)}`,
+              { artifactId: workspace.artifact.id, commit: forkedCommit, changes: true },
+            );
           const { directory } = workspace.artifact;
           if (uncommitted !== undefined && nextTarget(task, directory))
             settings.update({ ...nextTargetKey(task, directory), value: null });
@@ -951,10 +1009,11 @@ export function createWorkspaces({
         "SELECT message, data FROM events WHERE task_id = ? AND kind = 'user.message' AND deleted_at IS NULL ORDER BY id DESC LIMIT 1",
       )
       .get(taskId);
-    // A reply can be only comments on the diff, so the first one describes it.
+    // A reply can be only diff comments or citations, so the first one describes it.
     const request =
       firstLine(String(reply?.["message"] ?? "")) ||
-      firstLine(replyComments(reply?.["data"])[0]?.text ?? "");
+      firstLine(replyComments(reply?.["data"])[0]?.text ?? "") ||
+      firstLine(replyCitations(reply?.["data"])[0]?.comment ?? "");
     const title = db.prepare("SELECT title FROM tasks WHERE id = ?").get(taskId)?.["title"];
     const message = clip(request || String(title), 100);
     const { conflicts, commit } = await commitAll(
@@ -2549,6 +2608,21 @@ export function createWorkspaces({
     },
     /** What replaces the project's extra directories, or null to use them as they are. */
     extraFolders: (taskId: string): ExtraFolders | null => extraFolders.get(taskId) ?? null,
+    /** Has a new fork work where the original did, in a worktree of its own or the project folder. */
+    inheritChoice(task: Task) {
+      if (!task.forkedFrom || task.projectId === GENERAL_PROJECT_ID) return;
+      const original = tasks.get(task.forkedFrom.taskId);
+      if (original.projectId !== task.projectId) return;
+      // Without a saved choice, a fork can still follow an epic that it joins later.
+      const value = usesWorktree(original);
+      if (value === requested(task)) return;
+      settings.update({
+        scope: "project",
+        projectId: task.projectId,
+        key: taskWorktreeKey(task.id),
+        value,
+      });
+    },
     needsPreparing(task: Task): boolean {
       const project = current(task.id);
       if (!project) return usesWorktree(task);

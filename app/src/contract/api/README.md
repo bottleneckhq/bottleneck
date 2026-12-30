@@ -140,6 +140,10 @@ An epic's optional `branch` is the local Git branch its tasks start from and mer
 read-only here: only the app's own window can set or rename it. `epics.setTask` moves the
 task's open worktrees to that branch in the background, when they can move without conflicts.
 
+`tasks.create` takes an optional `forkedFrom: { taskId, eventId }`, which continues another task's
+conversation from one response. `eventId` is that response's `run.exited` event, and its run must
+have completed. The task keeps `forkedFrom`, and `body` is the next message.
+
 `settings.get` and `settings.update` identify a setting by `scope`, `projectId`,
 and `key`. App scope requires `projectId: null`; project scope requires a live
 project ID. A missing setting returns `{ setting: null }`, distinct from an
@@ -193,9 +197,13 @@ Without `context`, a new model resumes the session and a new provider gets `new`
 queues the task. See [switching model or
 agent](../../../../docs/app-v1/data-architecture.md#switching-model-or-agent).
 
-`tasks.respond({ id, message, attachments? })` records a
+`tasks.respond({ id, message, attachments?, comments?, citations? })` records a
 trimmed `user.message` event and queues an idle non-draft task, preserving task
-intent. The message may be empty only when images are attached.
+intent. The message may be empty only when the reply carries images, diff
+comments, or citations. `citations` (up to 20, also accepted by
+`conversations.send`) are `{ excerpt, comment? }`: a passage of an earlier
+response as Markdown, and what the user says about it. The agent reads each as a
+quote followed by its comment.
 Replies during a turn wait for success; failed turns require retry.
 
 `attachments.create({ filename, dataUrl })` saves a PNG or JPEG data URL,

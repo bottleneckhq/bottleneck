@@ -8,10 +8,12 @@ import type {
   SessionRequest,
   SessionResult,
 } from "../agents/types.js";
+import { findForkPoint } from "../agents/fork-point.js";
 import type { AgentSwitch } from "./agent-switch.js";
 import type { ExecutionStore } from "./store.js";
 import type { ExecutionPermissions } from "./permissions.js";
 import { taskChangedPaths } from "./task-diffs.js";
+import type { SessionFork } from "./task-turn.js";
 import type { Workspaces } from "./workspaces.js";
 
 interface ProcessHandle {
@@ -36,6 +38,7 @@ export function createDispatcher(
   report: (error: unknown) => void = console.error,
   permissions?: ExecutionPermissions,
   workspaces?: Workspaces,
+  forkPoint = ({ provider, sessionId, at }: SessionFork) => findForkPoint(provider, sessionId, at),
 ) {
   const processes = new Map<string, ProcessHandle>();
   /** Queued tasks whose worktrees are being set up. Each holds an execution slot. */
@@ -51,8 +54,11 @@ export function createDispatcher(
       done: Promise<void>;
     }
   >();
-  /** Finished handoffs, with the files the task has changed, until their turn starts. */
-  const handedOff = new Map<string, string[]>();
+  /**
+   * Finished handoffs until their turn starts, with the files the task has changed, and where to
+   * cut the session a fork copies.
+   */
+  const handedOff = new Map<string, { files: string[]; forkAt: string | null }>();
   let timer: ReturnType<typeof setInterval> | undefined;
   let stopping = false;
   let started = false;
@@ -131,7 +137,7 @@ export function createDispatcher(
     }
     if (!isAbandoned(task.id)) store.recordSummaryFailure(from, problem);
   }
-  function handOff(task: Task, change: AgentSwitch) {
+  function handOff(task: Task, change: AgentSwitch | null, fork: SessionFork | null) {
     const entry = {
       projectId: store.slotProject(task.id),
       handle: null as SessionHandle | null,
@@ -140,16 +146,20 @@ export function createDispatcher(
     };
     handingOff.set(task.id, entry);
     entry.done = (async () => {
-      if (change.context === "summary" && !change.summary) await summarize(task, change);
-      return workspaces ? await taskChangedPaths(workspaces, task.id) : [];
+      const forkAt = fork && (await forkPoint(fork));
+      if (change?.context === "summary" && !change.summary) await summarize(task, change);
+      return {
+        files: change && workspaces ? await taskChangedPaths(workspaces, task.id) : [],
+        forkAt,
+      };
     })()
-      // The next agent can ask Git itself.
-      .catch((error: unknown): string[] => {
+      // The next agent can ask Git itself, and a fork can start from recent messages.
+      .catch((error: unknown) => {
         report(error);
-        return [];
+        return { files: [], forkAt: null };
       })
-      .then((files) => {
-        if (!isAbandoned(task.id)) handedOff.set(task.id, files);
+      .then((ready) => {
+        if (!isAbandoned(task.id)) handedOff.set(task.id, ready);
         handingOff.delete(task.id);
         tick();
       });
@@ -278,17 +288,19 @@ export function createDispatcher(
             continue;
           }
           const change = needsHandOff(task);
-          if (change) {
-            handOff(task, change);
+          const fork = handedOff.has(task.id) ? null : store.pendingFork(task);
+          if (change || fork) {
+            handOff(task, change, fork);
             continue;
           }
-          const files = handedOff.get(task.id);
+          const ready = handedOff.get(task.id);
           handedOff.delete(task.id);
           const { run, request } = store.start(
             task,
             workspaces?.folder(task.id),
             workspaces?.extraFolders(task.id),
-            files,
+            ready?.files,
+            ready?.forkAt,
           );
           active.push(run);
           let handle: SessionHandle;

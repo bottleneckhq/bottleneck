@@ -34,6 +34,8 @@ export interface PromptCommand {
   name: string;
   detail: string;
   apply: (draft: ComposerDraft) => ComposerDraft;
+  /** Where to leave the cursor, when the command changes the text. */
+  caret?: number;
   /** Opens a control after the command leaves the prompt. */
   open?: () => void;
 }
@@ -66,6 +68,14 @@ export const delegateCommand: PromptCommand = {
   name: "delegate",
   detail: "Split the work into draft tasks",
   apply: (draft) => draft,
+};
+
+/** Starts a side question with whatever is already typed. Sending it opens the side panel. */
+export const sideQuestionCommand: PromptCommand = {
+  name: "btw",
+  detail: "Ask a side question",
+  apply: (draft) => ({ ...draft, body: `/btw ${draft.body.trimStart()}` }),
+  caret: "/btw ".length,
 };
 
 export type PromptOption =

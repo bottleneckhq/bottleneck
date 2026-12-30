@@ -44,6 +44,7 @@ import { openCodeAdapter } from "./agents/opencode.js";
 import { antigravityAdapter } from "./agents/antigravity.js";
 import { grokAdapter } from "./agents/grok.js";
 import { pinClaudeAliases } from "./execution/claude-aliases.js";
+import { createSideChats, type SideChats } from "./execution/side-chats.js";
 import { createDispatcher, type Dispatcher } from "./execution/dispatcher.js";
 import { createExecutionStore } from "./execution/store.js";
 import { createSwitchOptions } from "./execution/switch-options.js";
@@ -93,6 +94,7 @@ const isTrustedUrl = (url: string) =>
 
 let database: Database | undefined;
 let dispatcher: Dispatcher | undefined;
+let sideChats: SideChats | undefined;
 let shutdown: Promise<void> | undefined;
 let stopped = false;
 const browserBackground = process.argv.includes("--browser-review-background");
@@ -190,20 +192,32 @@ async function start(): Promise<void> {
     root: process.env["BOTTLENECK_WORKTREES_DIR"] ?? join(bottleneckRoot, "worktrees"),
     onChange: () => dispatchQueued(),
   });
+  const adapters = {
+    codex: codexSessionAdapter,
+    claude: claudeAdapter,
+    grok: grokAdapter,
+    antigravity: antigravityAdapter,
+    opencode: openCodeAdapter,
+  };
   const taskDispatcher = createDispatcher(
     execution,
-    {
-      codex: codexSessionAdapter,
-      claude: claudeAdapter,
-      grok: grokAdapter,
-      antigravity: antigravityAdapter,
-      opencode: openCodeAdapter,
-    },
+    adapters,
     console.error,
     permissions,
     workspaces,
   );
   dispatcher = taskDispatcher;
+  const sideQuestions = createSideChats({
+    db,
+    deviceId,
+    store: execution,
+    adapters,
+    folders(taskId) {
+      const extra = workspaces.extraFolders(taskId)?.directories;
+      return { folder: workspaces.folder(taskId), ...(extra && { extra }) };
+    },
+  });
+  sideChats = sideQuestions;
 
   // Work queued during startup waits for dispatcher.start(), which recovers old runs first.
   let dispatching = false;
@@ -218,7 +232,7 @@ async function start(): Promise<void> {
     modelPrices,
     () =>
       sessionTasks(
-        execution.runs.list(),
+        [...execution.runs.list(), ...sideQuestions.sessions()],
         tasks.list({}).filter((task) => !task.conversation),
       ),
     createUsageHistory(db, deviceId),
@@ -378,7 +392,7 @@ async function start(): Promise<void> {
     let onDevelopmentRebuild: (() => void) | undefined;
     if (!app.isPackaged) {
       const rebuild = createDevelopmentRebuild({
-        isIdle: () => dispatcher?.isIdle() === true,
+        isIdle: () => dispatcher?.isIdle() === true && sideQuestions.isIdle(),
         build: () => buildDevelopmentApp(app.getAppPath()),
         restart: () => {
           // electron-vite exits with its original child. Relaunch against the
@@ -465,6 +479,7 @@ async function start(): Promise<void> {
           { executable: executablePath(agent.provider), signal: agentSearch.signal },
         );
       },
+      sideQuestions.handle,
     );
     const bundledRoot = join(here, "../mods");
     await registerMods({
@@ -582,8 +597,7 @@ app.on("before-quit", (event) => {
   stopBrowserReview?.();
   stopBrowserReview = undefined;
   event.preventDefault();
-  shutdown ??= dispatcher
-    .stop()
+  shutdown ??= Promise.all([dispatcher.stop(), sideChats?.stop()])
     .then(() => {
       stopped = true;
       app.quit();

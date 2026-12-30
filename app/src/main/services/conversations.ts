@@ -5,6 +5,7 @@ import type { z } from "zod";
 import { transaction, type Database } from "../db/connection.js";
 import { freshContext } from "../execution/handoff.js";
 import { freshStartAt } from "../execution/resume-cache.js";
+import { citedPrompt } from "../execution/reply-prompt.js";
 import { pendingReplies, taskTurnState } from "../execution/task-turn.js";
 import { createEventsRepository } from "../repositories/events.js";
 import { createRunsRepository } from "../repositories/runs.js";
@@ -68,7 +69,13 @@ export function createConversationsService(
 
   return {
     current,
-    send({ message, attachments = [], context, ...agent }: Input<"conversations.send">): Task {
+    send({
+      message,
+      attachments = [],
+      context,
+      citations = [],
+      ...agent
+    }: Input<"conversations.send">): Task {
       return transaction(db, () => {
         const conversation = current();
         if (conversation) {
@@ -80,7 +87,7 @@ export function createConversationsService(
           )
             return tasks.update({
               id,
-              body: [body, message].filter(Boolean).join("\n\n"),
+              body: [body, citedPrompt(message, citations)].filter(Boolean).join("\n\n"),
               attachments,
               status: "queued",
             });
@@ -88,9 +95,9 @@ export function createConversationsService(
           const fresh =
             context === "new" ||
             (context !== "full" && !message.startsWith("/") && isCold(conversation));
-          if (!fresh) return replies.submit({ id, message, attachments });
+          if (!fresh) return replies.submit({ id, message, attachments, citations });
           markFresh(id, context === "new" ? "New topic" : "Fresh session after a break");
-          return replies.submit({ id, message, attachments }, freshContext);
+          return replies.submit({ id, message, attachments, citations }, freshContext);
         }
         const { id } = tasks.create(
           {
@@ -98,7 +105,7 @@ export function createConversationsService(
             projectId: GENERAL_PROJECT_ID,
             title: "Bottleneck agent",
             // An empty body would send the title as the prompt.
-            body: message || "See the attached images.",
+            body: citedPrompt(message, citations) || "See the attached images.",
             attachments,
           },
           { conversation: {} },

@@ -1,12 +1,35 @@
-import { diffCommentSchema, type DiffComment } from "#api";
+import { citationSchema, diffCommentSchema, type Citation, type DiffComment } from "#api";
 import { z } from "zod";
 
 const replyDataSchema = z.object({ comments: z.array(diffCommentSchema) });
+
+const citedDataSchema = z.object({ citations: z.array(citationSchema) });
 
 /** The diff comments in an event's stored data. */
 export function replyComments(data: unknown): DiffComment[] {
   const result = replyDataSchema.safeParse(JSON.parse(String(data ?? "{}")));
   return result.success ? result.data.comments : [];
+}
+
+/** The cited passages in an event's stored data. */
+export function replyCitations(data: unknown): Citation[] {
+  const result = citedDataSchema.safeParse(JSON.parse(String(data ?? "{}")));
+  return result.success ? result.data.citations : [];
+}
+
+/** A message followed by each passage it cites, quoted, then what was said about it. */
+export function citedPrompt(message: string, citations: readonly Citation[]): string {
+  if (citations.length === 0) return message;
+  const entries = citations.map(({ excerpt, comment }) =>
+    [excerpt.replace(/^/gm, "> "), comment].filter(Boolean).join("\n\n"),
+  );
+  return [
+    message,
+    "I’m citing these passages from earlier replies in this conversation.",
+    ...entries,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 function lines({ start, end }: DiffComment): string {
@@ -28,10 +51,10 @@ function comparison({ compare }: DiffComment): string {
   return "";
 }
 
-/** A reply as its agent reads it: the message, then each comment with the lines it is about. */
+/** A reply as its agent reads it: the message, its citations, then each diff comment. */
 export function replyPrompt(message: unknown, data: unknown): string {
   const comments = replyComments(data);
-  const text = String(message ?? "");
+  const text = citedPrompt(String(message ?? ""), replyCitations(data));
   if (comments.length === 0) return text;
   const entries = comments.map((comment, index) => {
     const ticks = comment.excerpt.match(/`+/g) ?? [];

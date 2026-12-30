@@ -12,6 +12,7 @@ import type { SearchAgent } from "./agent-search.js";
 import type { DelegateRequest } from "./delegation.js";
 import type { SwitchOptions, SwitchOptionsRequest } from "./agent-switch.js";
 import type { BrowserEvent, BrowserRequest } from "./browser.js";
+import type { SideChat, SideChatRequest } from "./side-chats.js";
 import type { ModCatalog, ModSettingsRequest } from "../contract/mod/index.js";
 import type { ModPackage } from "../contract/mod/package.js";
 import type { TerminalRequest } from "../contract/mod/terminal.js";
@@ -63,6 +64,8 @@ export const READ_JOURNAL_CHANNEL = "bottleneck:read-journal";
 export const SAVE_JOURNAL_CHANNEL = "bottleneck:save-journal";
 /** Desktop-only search of tasks by meaning, which runs the user's agent; see `searchTasksWithAgent`. */
 export const SEARCH_TASKS_CHANNEL = "bottleneck:search-tasks";
+/** Desktop-only questions beside a task's conversation; see `createSideChats`. */
+export const SIDE_CHAT_CHANNEL = "bottleneck:side-chat";
 /** Desktop-only control of the Browser pane's pages; see `registerBrowser`. */
 export const BROWSER_CHANNEL = "bottleneck:browser";
 /** Main-process notification of a Browser page's state, focus, or a shell shortcut. */
@@ -296,6 +299,8 @@ export interface BottleneckBridge {
   saveJournal(edit: JournalEdit): Promise<JournalSave>;
   /** Asks the agent which tasks the query means. Returns their IDs, best first. */
   searchTasks(request: SearchTasksRequest): Promise<string[]>;
+  /** Asks, stops, or lists a task's side questions. Returns all of them, oldest chat first. */
+  sideChat(request: SideChatRequest): Promise<SideChat[]>;
   /** Controls a Browser pane's page. Results depend on the action; see `registerBrowser`. */
   browser(request: BrowserRequest): Promise<unknown>;
   onBrowserEvent(listener: (event: BrowserEvent) => void): () => void;

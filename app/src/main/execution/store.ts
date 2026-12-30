@@ -16,6 +16,7 @@ import {
   readExecutionLimits,
 } from "../../shared/execution.js";
 import { isClaudeAlias } from "../../shared/claude-models.js";
+import { switchTargets } from "../../shared/agent-switch.js";
 import { openCodeMode } from "../../shared/permission-modes.js";
 import {
   findReferences,
@@ -45,6 +46,7 @@ import {
   splitProposal,
   type Delegate,
 } from "./delegation.js";
+import { forkMessage, forkNote, forkSource } from "./fork.js";
 import { summaryPrompt } from "./handoff.js";
 import { saveCache } from "./resume-cache.js";
 import { transaction, type Database } from "../db/connection.js";
@@ -66,7 +68,13 @@ import {
   splitCommitMessage,
   type FolderCopy,
 } from "./commit-message.js";
-import { pendingReplies, requestedDelegation, taskTurn, taskTurnState } from "./task-turn.js";
+import {
+  pendingFork,
+  pendingReplies,
+  requestedDelegation,
+  taskTurn,
+  taskTurnState,
+} from "./task-turn.js";
 
 /** These resume a session only in the folder it started in. */
 const folderBoundProviders: AgentProvider[] = ["grok", "opencode"];
@@ -236,6 +244,31 @@ export function createExecutionStore(
   return {
     runs,
     tasks: taskRecords,
+    /** The task's latest turn that started, whether or not it has finished. */
+    lastRun,
+    /** Starts a side question's session. `extra` replaces the project's extra directories. */
+    sideRequest(
+      task: Task,
+      run: Run,
+      folder?: string | null,
+      extra?: readonly string[],
+    ): SessionRequest {
+      const request = idleRequest(task, run, folder);
+      const local = db
+        .prepare(
+          "SELECT repo_path, extra_directory_paths FROM project_device_local WHERE project_id = ? AND device_id = ?",
+        )
+        .get(task.projectId, deviceId)!;
+      return {
+        ...request,
+        extraDirectories: [
+          // Bot runs in its own folder but works with General's.
+          ...(task.conversation && botFolder ? [String(local["repo_path"])] : []),
+          ...(extra ?? (JSON.parse(String(local["extra_directory_paths"])) as string[])),
+        ],
+        aside: true,
+      };
+    },
     /** Runs using one of the app's slots. */
     active: () => runs.list({ activeOnly: true }).filter((run) => !isExternal(run)),
     /** Sends replies that waited for a terminal's turn to end. */
@@ -277,6 +310,8 @@ export function createExecutionStore(
     },
     /** The change of model or agent the task's next turn makes, if any. */
     pendingSwitch: (task: Task) => pendingSwitch(db, tasks.get(task.id), deviceId),
+    /** The session a forked task's next turn should copy, if any. */
+    pendingFork: (task: Task) => pendingFork(db, tasks.get(task.id), deviceId),
     /** Asks a switched task's last agent for a note, on its own model so its cache still works. */
     summaryRequest(task: Task, run: Run, folder?: string | null): SessionRequest {
       const request = idleRequest(task, run, folder);
@@ -323,13 +358,15 @@ export function createExecutionStore(
     /**
      * `folder` is the task's own worktree; without one the agent uses the project folder.
      * `extra` replaces the project's extra directories when some have worktrees too. `files` are
-     * what the task has changed, for an agent that takes it over.
+     * what the task has changed, for an agent that takes it over. `forkAt` is where to cut the copy of
+     * the session in `pendingFork`.
      */
     start(
       task: Task,
       folder?: string | null,
       extra?: { directories: string[]; copies: FolderCopy[] } | null,
       files: readonly string[] = [],
+      forkAt: string | null = null,
     ): { run: Run; request: SessionRequest } {
       return transaction(db, () => {
         const current = tasks.get(task.id);
@@ -369,11 +406,23 @@ export function createExecutionStore(
         if (!access) settings.update({ ...accessIdentity, value: { sandbox } });
         const timestamp = now();
         const delegation = requestedDelegation(db, current.id);
-        const turn = taskTurn(db, current, deviceId, provider, files);
+        const turn = taskTurn(db, current, deviceId, provider, files, forkAt);
         const override = "override" in turn ? turn.override : undefined;
         const model = override ? override.model : current.model;
         const effort = override ? override.effort : current.effortLevel;
-        if (turn.attachmentIds.length > 0 && !attachments)
+        const copies = "forkAt" in turn;
+        const inherited =
+          "inheritedImageIds" in turn
+            ? (attachments?.available(turn.inheritedImageIds) ?? [])
+            : null;
+        const source = copies || inherited ? forkSource(db, current) : null;
+        // OpenCode and Antigravity shouldn't be sent replayed history.
+        if (inherited && !switchTargets.includes(provider))
+          throw new Error(
+            `${providerName} can't continue a forked conversation. Choose Claude, Codex, or Grok.`,
+          );
+        const attachmentIds = [...(inherited ?? []), ...turn.attachmentIds];
+        if (attachmentIds.length > 0 && !attachments)
           throw new Error("Image attachments are not available.");
         // A conversation from before the bot had its own folder may have to stay in General's.
         const bot =
@@ -381,14 +430,15 @@ export function createExecutionStore(
           (!turn.resumeSessionId || turn.inBotFolder || !folderBoundProviders.includes(provider))
             ? botFolder
             : null;
-        const images = attachments?.images(turn.attachmentIds) ?? [];
+        const images = attachments?.images(attachmentIds) ?? [];
         const run = saveRun({
           id: uuidv7(),
           taskId: current.id,
           provider,
           model: model ?? "cli-default",
           effort: { level: effort, maxTurns: null, maxCostUsd: null, maxTokens: null },
-          sessionId: turn.resumeSessionId ?? null,
+          // A copy gets its own ID once it starts. Until then a retry must not continue the original.
+          sessionId: copies ? null : (turn.resumeSessionId ?? null),
           costUsd: null,
           tokens: null,
           timing: { startedAt: timestamp, finishedAt: null },
@@ -409,13 +459,15 @@ export function createExecutionStore(
           ...(override?.newSession ? { separate: true } : {}),
           ...(delegation ? { delegate: delegation.delegate } : {}),
           ...(bot ? { botFolder: true } : {}),
-          ...(images.length > 0 ? { attachmentIds: turn.attachmentIds } : {}),
+          ...(images.length > 0 ? { attachmentIds } : {}),
         });
-        if (turn.change)
-          activity(current.id, run.id, "agent.switched", switchMessage(turn.change), {
-            from: { provider: turn.change.from.provider, model: turn.change.from.model },
+        if (source) activity(current.id, run.id, "agent.forked", forkMessage(source, copies));
+        const change = "change" in turn ? turn.change : undefined;
+        if (change)
+          activity(current.id, run.id, "agent.switched", switchMessage(change), {
+            from: { provider: change.from.provider, model: change.from.model },
             to: { provider, model },
-            context: turn.change.context,
+            context: change.context,
           });
         // A slash command would read appended instructions as arguments.
         const isCommand = turn.prompt.trimStart().startsWith("/");
@@ -429,6 +481,9 @@ export function createExecutionStore(
         const referenced = isCommand
           ? new Set()
           : new Set(findReferences(turn.prompt).map(({ kind }) => kind));
+        const cwd = bot ?? folder ?? String(local["repo_path"]);
+        if (copies && source && !isCommand)
+          prompt.push(forkNote(db, current.id, cwd, source.conversation));
         if (referenced.has("task"))
           prompt.push(
             `A \`${formatTaskReference("<uuid>")}\` token refers to a Bottleneck task. To read it when needed, pass the reference to \`bottleneck tasks\`. Preserve that format when citing the task so it opens in Bottleneck.`,
@@ -468,7 +523,7 @@ export function createExecutionStore(
         return {
           run,
           request: {
-            cwd: bot ?? folder ?? projectFolder,
+            cwd,
             extraDirectories: bot ? [projectFolder, ...extraDirectories] : extraDirectories,
             ...(current.conversation
               ? { instructions: botInstructions(bot), providerMemory: false }
@@ -481,6 +536,7 @@ export function createExecutionStore(
             ...(splits ? { proposal: splits.followUp ? "optional" : "required" } : {}),
             images,
             ...(turn.resumeSessionId ? { resumeSessionId: turn.resumeSessionId } : {}),
+            ...(copies ? { forkAt: turn.forkAt } : {}),
           },
         };
       });

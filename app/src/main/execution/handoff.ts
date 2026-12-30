@@ -1,5 +1,6 @@
-import type { AgentProvider } from "#schema";
+import type { AgentProvider, Event } from "#schema";
 
+import { formatTaskReference } from "../../shared/task-references.js";
 import type { Database } from "../db/connection.js";
 import { agentName, summaryKind } from "./agent-switch.js";
 import { replyPrompt } from "./reply-prompt.js";
@@ -97,20 +98,20 @@ interface Message {
 function* messagesAfter(
   db: Database,
   taskId: string,
-  { afterId, resentAfterId, notFrom, exceptId = "" }: MissedMessages,
+  { afterId, untilId = "~", resentAfterId, notFrom, exceptId = "" }: MissedMessages,
 ): Generator<Message | null> {
   const rows = db
     .prepare(
       `SELECT e.id, e.kind, e.message, e.data, e.run_id, r.provider, r.session_id FROM events e
        LEFT JOIN runs r ON r.id = e.run_id
-       WHERE e.task_id = ? AND e.id > ? AND e.id <> ? AND e.deleted_at IS NULL
+       WHERE e.task_id = ? AND e.id > ? AND e.id < ? AND e.id <> ? AND e.deleted_at IS NULL
          AND (e.kind IN ('user.message', 'user.answer', '${summaryKind}')
            OR (e.kind = 'agent.message' AND r.exit_reason IS NOT 'completed')
            OR (e.kind = 'run.exited' AND r.exit_reason = 'completed'))
          AND NOT (e.kind = 'user.message' AND e.run_id IS NULL AND e.id > ?)
        ORDER BY e.id DESC`,
     )
-    .all(taskId, afterId, exceptId, resentAfterId);
+    .all(taskId, afterId, untilId, exceptId, resentAfterId);
   let covered: string | null = null;
   for (const row of rows) {
     if (covered !== null) {
@@ -151,6 +152,8 @@ function* messagesAfter(
 interface MissedMessages {
   /** Only messages after this event. */
   afterId: string;
+  /** Only messages before this event. Without it, all of them; every ID sorts before "~". */
+  untilId?: string;
   /** The user's messages after this event are sent again, so they aren't history. */
   resentAfterId: string;
   /** The session being continued, which already has its own messages. */
@@ -284,4 +287,98 @@ export function returnPrompt(
     ],
     messages,
   );
+}
+
+/**
+ * Starts a forked task in a session that doesn't have the conversation it came from. The original
+ * request and the response it was forked from are always whole.
+ */
+export function forkPrompt(
+  db: Database,
+  {
+    taskId,
+    conversation,
+    original,
+    provider,
+    response,
+    startId,
+    message,
+  }: {
+    /** The task it was forked from. */
+    taskId: string;
+    /** That task is the conversation with Bot, which agents can't look up. */
+    conversation: boolean;
+    original: string;
+    provider: AgentProvider;
+    response: Event;
+    /** Where the response's turn started. It doesn't answer messages sent after that. */
+    startId: string;
+    message: string;
+  },
+): string {
+  const earlier = recentMessages(
+    db,
+    taskId,
+    { afterId: "", untilId: response.id, resentAfterId: startId },
+    historyLimit,
+  );
+  const origin = conversation
+    ? "a conversation with Bot, Bottleneck's workspace bot"
+    : formatTaskReference(taskId);
+  return withContext(
+    [
+      `This task was forked from ${origin}. This is a new session: you have what is below, but not the tool output or reasoning behind it. Read the current files before relying on it.`,
+      `<original_request>\n${original}\n</original_request>`,
+      earlier.text && `<earlier_messages>\n${earlier.text}\n</earlier_messages>`,
+      `<latest_response>\n${agentName(provider)}: ${response.message ?? ""}\n</latest_response>`,
+      earlier.cut && !conversation && historyCommand(taskId),
+    ],
+    message.trim() ? [message] : [],
+  );
+}
+
+/** The rules for a side question, before the first one in a session. */
+export const sideQuestionNote = `The user has a side question. Answer only that, from what you already know where you can. The main conversation carries on separately in this folder and won't see this exchange, so don't continue its work. If a tool call above has no result or looks interrupted, the main conversation may still be running it. You can read files and run commands that only read, but you can't change anything, and nobody can approve requests. If the answer needs a change, describe it instead. Reply with just the answer, as short as the question allows.`;
+
+/** A side question, never at the start of the prompt where a slash would make it a command. */
+export function sideQuestionPrompt(note: string, question: string, quote: string | null): string {
+  return [
+    note,
+    quote && `<selected_text>\n${quote}\n</selected_text>`,
+    `<question>\n${question}\n</question>`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+/** The conversation for a side question's session that couldn't be copied from the task's. */
+export function sideContext(
+  db: Database,
+  taskId: string,
+  original: string,
+  /** The response the question is about, or null for the whole conversation. */
+  about: { response: Event; provider: AgentProvider } | null,
+  earlier: readonly { question: string; answer: string }[],
+): string {
+  const recent = recentMessages(
+    db,
+    taskId,
+    // Nothing is sent again after this, so every message counts as history.
+    { afterId: "", resentAfterId: "~", ...(about && { untilId: about.response.id }) },
+    historyLimit,
+  );
+  return [
+    "You are answering a question about another agent's conversation. You have what is below, but not the tool output or reasoning behind it.",
+    `<original_request>\n${original}\n</original_request>`,
+    recent.text && `<earlier_messages>\n${recent.text}\n</earlier_messages>`,
+    about &&
+      `<latest_response>\n${agentName(about.provider)}: ${about.response.message ?? ""}\n</latest_response>`,
+    earlier.length > 0 &&
+      `<earlier_side_questions>\n${clip(
+        earlier.map(({ question, answer }) => `User: ${question}\n\nYou: ${answer}`).join("\n\n"),
+        historyLimit,
+      )}\n</earlier_side_questions>`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }

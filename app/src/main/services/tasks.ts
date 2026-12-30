@@ -193,6 +193,23 @@ export function createTasksService(
     }
   });
 
+  function assertForkable({ taskId, eventId }: NonNullable<Task["forkedFrom"]>) {
+    requireTask(taskId);
+    const response = events.get(eventId);
+    const run = response?.runId ? runs.get(response.runId) : null;
+    if (
+      response?.taskId !== taskId ||
+      response.kind !== "run.exited" ||
+      run?.exitReason !== "completed"
+    )
+      throw new ApiError("invalid_input", "Only a completed response can be forked.");
+    if (run.provider === "antigravity")
+      throw new ApiError(
+        "invalid_input",
+        "Antigravity's responses can't be forked, since they can't be sent to another session.",
+      );
+  }
+
   function create(
     input: Input<"tasks.create">,
     marks: Pick<Task, "epicId" | "conversation"> = {},
@@ -200,9 +217,11 @@ export function createTasksService(
     const project = projects.get(input.projectId);
     if (!project || project.deletedAt !== null)
       throw new ApiError("not_found", "Project not found");
+    if (input.forkedFrom) assertForkable(input.forkedFrom);
     const timestamp = now();
     const task = validate({
       ...marks,
+      ...(input.forkedFrom && { forkedFrom: input.forkedFrom }),
       id: uuidv7(),
       projectId: input.projectId,
       title: input.title.trim(),
