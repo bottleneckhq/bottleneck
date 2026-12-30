@@ -618,10 +618,12 @@ export function App() {
           </div>
           <nav className={styles.viewNav} aria-label="Workspace views">
             <button
+              aria-label="Board"
+              title="Board"
               aria-current={activeView === "board" ? "page" : undefined}
               onClick={() => changeView("board")}
             >
-              <BoardIcon /> Board
+              <BoardIcon />
             </button>
             {tabs.length > 0 && (
               <div className={styles.workspaceTabs}>

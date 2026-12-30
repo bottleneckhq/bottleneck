@@ -412,7 +412,8 @@ it("lists the board, each workspace, and New workspace in the navbar, but no mod
   mocks.pages = [modPage("bottleneck.terminal", "Terminal"), modPage("personal.notes", "Notes")];
   const nav = find(App(), "nav");
   const [board, tabs, add] = [nav?.props?.children].flat() as Node[];
-  expect(text(board).trim()).toBe("Board");
+  expect(text(board).trim()).toBe("");
+  expect(board?.props).toHaveProperty("aria-label", "Board");
   expect([tabs?.props?.children].flat().map(text)).toEqual(["Workspace 1", "Release"]);
   expect(text(add).trim()).toBe("");
   expect(add?.props).toHaveProperty("title", "New workspace (⌘T)");
