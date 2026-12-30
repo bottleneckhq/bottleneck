@@ -336,3 +336,49 @@ export function forkPrompt(
     message.trim() ? [message] : [],
   );
 }
+
+/** The rules for a side question, before the first one in a session. */
+export const sideQuestionNote = `The user has a side question. Answer only that, from what you already know where you can. The main conversation carries on separately in this folder and won't see this exchange, so don't continue its work. If a tool call above has no result or looks interrupted, the main conversation may still be running it. You can read files and run commands that only read, but you can't change anything, and nobody can approve requests. If the answer needs a change, describe it instead. Reply with just the answer, as short as the question allows.`;
+
+/** A side question, never at the start of the prompt where a slash would make it a command. */
+export function sideQuestionPrompt(note: string, question: string, quote: string | null): string {
+  return [
+    note,
+    quote && `<selected_text>\n${quote}\n</selected_text>`,
+    `<question>\n${question}\n</question>`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+/** The conversation for a side question's session that couldn't be copied from the task's. */
+export function sideContext(
+  db: Database,
+  taskId: string,
+  original: string,
+  /** The response the question is about, or null for the whole conversation. */
+  about: { response: Event; provider: AgentProvider } | null,
+  earlier: readonly { question: string; answer: string }[],
+): string {
+  const recent = recentMessages(
+    db,
+    taskId,
+    // Nothing is sent again after this, so every message counts as history.
+    { afterId: "", resentAfterId: "~", ...(about && { untilId: about.response.id }) },
+    historyLimit,
+  );
+  return [
+    "You are answering a question about another agent's conversation. You have what is below, but not the tool output or reasoning behind it.",
+    `<original_request>\n${original}\n</original_request>`,
+    recent.text && `<earlier_messages>\n${recent.text}\n</earlier_messages>`,
+    about &&
+      `<latest_response>\n${agentName(about.provider)}: ${about.response.message ?? ""}\n</latest_response>`,
+    earlier.length > 0 &&
+      `<earlier_side_questions>\n${clip(
+        earlier.map(({ question, answer }) => `User: ${question}\n\nYou: ${answer}`).join("\n\n"),
+        historyLimit,
+      )}\n</earlier_side_questions>`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}

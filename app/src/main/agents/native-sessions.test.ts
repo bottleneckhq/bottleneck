@@ -259,6 +259,37 @@ test("Codex forks a thread up to a turn", async () => {
   expect(await start("thread")).toMatchObject({ ok: false });
 });
 
+test("Claude can't write files or ask for approval in a side question", async () => {
+  const f = request("claude");
+  const ask = vi.fn(async () => ({ decision: "allow" as const }));
+  const session = claudeAdapter.start(
+    { ...f.input, permissionMode: "manual", aside: true, permissions: { ...f.permissions, ask } },
+    vi.fn(),
+  );
+  expect(await session.done).toMatchObject({ ok: false });
+  expect(ask).not.toHaveBeenCalled();
+});
+
+test("Codex copies a whole thread for a side question, read-only and outside Plan mode", async () => {
+  const f = request("codex", "proposed-plan");
+  // Without a chosen mode, the sandbox decides it.
+  delete f.input.permissionMode;
+  const start = (resumeSessionId: string) =>
+    codexSessionAdapter.start(
+      { ...f.input, sandbox: "read-only", aside: true, copySession: true, resumeSessionId },
+      vi.fn(),
+    ).done;
+  expect(await start("original")).toMatchObject({ ok: true });
+  const thread = JSON.parse(await readFile(join(root, "thread.json"), "utf8"));
+  expect(thread).toMatchObject({
+    method: "thread/fork",
+    params: { threadId: "original", sandbox: "read-only" },
+  });
+  // Codex refuses to cut at a turn that is still running, but copies what it has done.
+  expect(thread.params).not.toHaveProperty("lastTurnId");
+  expect(await start("thread")).toMatchObject({ ok: false });
+});
+
 test("Claude refuses a fork that continues the original session", async () => {
   const { input } = request("claude");
   const session = claudeAdapter.start(

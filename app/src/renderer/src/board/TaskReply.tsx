@@ -2,6 +2,7 @@ import { agentProviderSchema, type Project, type TaskStatus } from "#schema";
 import { useEffect, useId, useState, type CSSProperties, type ReactNode } from "react";
 
 import type { ReplyComment } from "../../../contract/mod/comments";
+import { sideQuestion } from "../../../shared/side-chats";
 import type { Upload } from "../../../shared/prompt-drafts";
 import styles from "../App.module.css";
 import type { ContextUsage } from "./TaskActivity";
@@ -325,7 +326,7 @@ export function TaskReply({
             disabled={disabled || !sendable}
             aria-describedby={resumeDescription}
           >
-            {answering ? "Answer" : "Send"} <kbd>⌘↵</kbd>
+            {sideQuestion(value) !== null ? "Ask" : answering ? "Answer" : "Send"} <kbd>⌘↵</kbd>
           </button>
         </div>
       </div>

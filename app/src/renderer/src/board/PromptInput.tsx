@@ -195,7 +195,7 @@ export function PromptInput({
     if (!query || option.disabledReason || disabled) return;
     onChange(applyPromptOption(value, query, option, defaults, catalogs));
     setQuery(null);
-    const caret = query.start;
+    const caret = (option.kind === "command" ? option.command.caret : undefined) ?? query.start;
     requestAnimationFrame(() => {
       inputRef.current?.focus();
       inputRef.current?.setSelectionRange(caret, caret);

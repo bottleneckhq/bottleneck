@@ -55,6 +55,16 @@ export function createEventsRepository(db: Database) {
         .all(...parameters)
         .map(fromRow);
     },
+    /** Every event of these kinds, oldest first. */
+    listKinds(taskId: string, kinds: readonly string[]): Event[] {
+      return db
+        .prepare(
+          `SELECT * FROM events WHERE task_id = ? AND deleted_at IS NULL
+           AND kind IN (${kinds.map(() => "?").join(",")}) ORDER BY id`,
+        )
+        .all(taskId, ...kinds)
+        .map(fromRow);
+    },
     get(id: string): Event | null {
       const row = db.prepare("SELECT * FROM events WHERE id = ? AND deleted_at IS NULL").get(id);
       return row ? fromRow(row) : null;

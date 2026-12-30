@@ -95,15 +95,21 @@
 }
 
 /* Activity */
-.activity {
+.split {
   position: relative;
   flex: 1 1 0;
   min-height: 80px;
   display: flex;
+}
+.activity {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
   flex-direction: column;
 }
 /* A draft has history only after it was compacted, edited by an agent, or given images. */
-.activity[data-draft] {
+.split[data-draft] {
   flex: 0 1 auto;
   min-height: 0;
 }
@@ -196,13 +202,43 @@
   line-height: 1.6;
 }
 
-/* Lines its icon up with the response above it. */
-.fork {
+/* Lines the first icon up with the response above it. */
+.responseActions {
+  display: flex;
+  gap: 2px;
+  margin: 4px 0 0 -5px;
+}
+.responseAction {
   display: grid;
   place-items: center;
   width: 26px;
   height: 26px;
-  margin: 4px 0 0 -5px;
+}
+/* A side question is one line, since its answer is beside the activity. */
+.sideQuestion {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 0;
+  margin-left: -7px;
+  padding: 2px 6px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: inherit;
+}
+.sideQuestion:hover:not(:disabled) {
+  color: var(--text);
+}
+.sideQuestion > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sideQuestion > :is(svg, em) {
+  flex: none;
 }
 .messageRow {
   display: flex;
@@ -341,6 +377,97 @@
   .prompts :is(.what, .messageBubble) > p {
     -webkit-line-clamp: 1;
   }
+}
+
+/* Side questions */
+.side {
+  flex: 0 0 clamp(300px, 38%, 480px);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border-inline-start: 1px solid var(--border);
+  background: var(--surface);
+}
+.sideHead {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px 4px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.sideHead h2 {
+  margin: 0;
+  font-size: 12px;
+}
+.sideHead select {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.sideHead button:first-of-type {
+  margin-left: auto;
+}
+.sideFeed {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  user-select: text;
+}
+.sideFeed > article + article {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.sideFeed p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.sideFeed .response {
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+.sideFeed .sideAsked {
+  margin-bottom: 8px;
+  font-weight: 600;
+  white-space: pre-wrap;
+}
+.sideQuote {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin: 0 0 8px;
+  padding-left: 8px;
+  border-left: 2px solid var(--border);
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+.sideProgress {
+  overflow: hidden;
+  color: var(--text-dim);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sideForm {
+  flex: none;
+  display: grid;
+  gap: 6px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+}
+.sideForm textarea {
+  width: 100%;
+  max-height: 30cqh;
+  resize: none;
+  field-sizing: content;
+}
+.sideForm footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 /* Draft editor */
@@ -557,6 +684,13 @@
 }
 
 @container (max-width: 760px) {
+  /* Too narrow for both, so a side question covers the activity until it is closed. */
+  .side {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    border-inline-start: 0;
+  }
   .settings kbd,
   .acts kbd {
     display: none;

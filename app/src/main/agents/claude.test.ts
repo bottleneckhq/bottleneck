@@ -56,3 +56,22 @@ test("a fork copies the session up to a message", () => {
   expect(args).toContain("--fork-session");
   expect(args[args.indexOf("--resume-session-at") + 1]).toBe("message");
 });
+
+test("a side question can read every task folder but starts outside Plan mode, sandboxed", () => {
+  const args = claudeArgs({
+    ...input,
+    resumeSessionId: "session",
+    sandbox: "read-only",
+    extraDirectories: ["/extra"],
+    aside: true,
+    copySession: true,
+  });
+  expect(args[args.indexOf("--permission-mode") + 1]).toBe("manual");
+  expect(args[args.indexOf("--add-dir") + 1]).toBe("/extra");
+  expect(args).toContain("--fork-session");
+  expect(args).not.toContain("--resume-session-at");
+  expect(args).not.toContain("--allow-dangerously-skip-permissions");
+  const { sandbox } = JSON.parse(args[args.indexOf("--settings") + 1]!);
+  expect(sandbox).toMatchObject({ enabled: true, allowUnsandboxedCommands: false });
+  expect(sandbox.filesystem.denyWrite).toContain("/extra");
+});

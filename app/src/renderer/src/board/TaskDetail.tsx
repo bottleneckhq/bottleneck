@@ -56,10 +56,12 @@ import { AgentSummary, StopButton, TaskReply } from "./TaskReply";
 import { EffortChangeNotice, ResumeGauge, useResumeEstimate } from "./ResumeGauge";
 import { SwitchContextFields, SwitchContextLine, useSwitchOptions } from "./SwitchContext";
 import { api } from "../api";
+import { sideQuestion } from "../../../shared/side-chats";
 import { formatTaskReference } from "../../../shared/task-references";
 import { PromptInput } from "./PromptInput";
 import {
   compactCommand,
+  sideQuestionCommand,
   epicCommand,
   toggleWorktreeCommand,
   type PromptCommand,
@@ -85,6 +87,7 @@ import type { Upload } from "./image-attachments";
 import { useForkCommand } from "./fork-task";
 import { hasReplyContent } from "./reply-draft";
 import { useReplyDraft } from "./use-reply-draft";
+import { useSideChats } from "./use-side-chats";
 import {
   PermissionModePicker,
   TaskPermissionStatus,
@@ -329,6 +332,7 @@ export function TaskDetail({
           },
         ]
       : [];
+  const sideChats = useSideChats(task.id, active, lastRun, board.defaults);
   const { command: forkCommand, setPoint: setForkPoint } = useForkCommand(
     task.id,
     Boolean(execution.answering),
@@ -337,6 +341,7 @@ export function TaskDetail({
   const replyRules = {
     ...promptRules,
     commands: [
+      ...(lastRun && lastRun.provider !== "antigravity" ? [sideQuestionCommand] : []),
       ...(canCompact && !compactionPending
         ? [
             {
@@ -770,6 +775,21 @@ export function TaskDetail({
   async function sendReply() {
     const answering = execution.answering;
     if (board.busy || sending.current || editableDraft) return;
+    const question = sideQuestion(reply);
+    if (question !== null) {
+      sending.current = true;
+      setError(null);
+      try {
+        await sideChats.askFromReply(question);
+        // Images and comments stay for the next reply to the task.
+        clearSent(false);
+      } catch (reason) {
+        setError(errorMessage(reason));
+      } finally {
+        sending.current = false;
+      }
+      return;
+    }
     if (reply.trim().toLowerCase() === "/fork" && !answering) {
       if (forkCommand) {
         setError(null);
@@ -1430,6 +1450,12 @@ export function TaskDetail({
         onForkPoint={setForkPoint}
         active={active}
         compacting={compactionPending}
+        sideChats={sideChats}
+        onAddToReply={(text) =>
+          updateReply((current) => ({
+            body: [current.body.trimEnd(), text].filter(Boolean).join("\n\n"),
+          }))
+        }
       />
       {!editableDraft && (
         <TaskReply

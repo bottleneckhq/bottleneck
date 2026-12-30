@@ -1,6 +1,7 @@
 import type { Event, Run } from "#schema";
 import { useState, type ReactNode } from "react";
 
+import { maxSideQuote } from "../../../shared/side-chats";
 import styles from "../App.module.css";
 import {
   formatDuration,
@@ -14,7 +15,8 @@ import {
   type TaskActivityRow,
 } from "./activity-events";
 import { CommentCards, commentCount, eventComments } from "./DiffComments";
-import { ForkIcon } from "./icons";
+import { CopyResponseButton } from "./CopyResponseButton";
+import { ForkIcon, SideQuestionIcon } from "./icons";
 import type { OpenFileLink } from "./links";
 import { Markdown } from "./Markdown";
 import detail from "./TaskDetail.module.css";
@@ -27,6 +29,16 @@ interface TimelineContext {
   openFile: OpenFileLink;
   /** Forks from a response to a message. Returns nothing for one that can't be forked. */
   forkFrom?: ((response: Event, prompt: string) => (() => void) | undefined) | undefined;
+  sideChats?: TimelineSideChats | undefined;
+}
+
+/** Side questions asked beside this conversation, which only the timeline links to. */
+export interface TimelineSideChats {
+  /** Starts one about a response. Returns nothing for a response that can't have one. */
+  askAbout: (response: Event) => ((quote: string | null) => void) | undefined;
+  open: (chatId: string) => void;
+  /** What to show beside a question that has no answer. */
+  status: (chatId: string) => string | null;
 }
 
 /** A message that starts a turn: the task's original prompt, which has no event, or a reply. */
@@ -83,6 +95,7 @@ export function TaskActivityTimeline({
                 key={rowKey(row)}
                 row={row}
                 openFile={context.openFile}
+                sideChats={context.sideChats}
                 onFork={
                   row.type === "event"
                     ? context.forkFrom?.(row.event, messages.at(-1)?.text ?? "")
@@ -295,10 +308,12 @@ function rowKey(row: TaskActivityRow): string {
 function Row({
   row,
   openFile,
+  sideChats,
   onFork,
 }: {
   row: TaskActivityRow;
   openFile: OpenFileLink;
+  sideChats?: TimelineSideChats | undefined;
   onFork?: (() => void) | undefined;
 }) {
   if (
@@ -309,6 +324,10 @@ function Row({
   if (row.type !== "work") {
     const ended = row.type === "event" && row.event.kind === "run.exited";
     if (ended && !row.event.message) return null;
+    if (row.type === "event" && row.event.kind === "side.question")
+      return <SideQuestionRow event={row.event} sideChats={sideChats} />;
+    const onAsk = row.type === "event" ? sideChats?.askAbout(row.event) : undefined;
+    const response = row.type === "event" && isResponse(row.event.kind) ? row.event.message : null;
     return (
       <Entry
         {...(ended && {
@@ -317,16 +336,36 @@ function Row({
         })}
       >
         <Step step={row} openFile={openFile} />
-        {onFork && (
-          <button
-            type="button"
-            className={`${styles.iconButton} ${detail.fork}`}
-            aria-label="Fork as a new task"
-            title="Fork as a new task"
-            onClick={onFork}
-          >
-            <ForkIcon />
-          </button>
+        {response && (
+          <div className={detail.responseActions}>
+            <CopyResponseButton text={response} />
+            {onAsk && (
+              <button
+                type="button"
+                className={`${styles.iconButton} ${detail.responseAction}`}
+                aria-label="Ask a side question"
+                title="Ask a side question about this response, or the part you selected"
+                // Pressing the button must not clear the selection it asks about.
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={(event) =>
+                  onAsk(selectedText(event.currentTarget.closest(`.${detail.what}`)))
+                }
+              >
+                <SideQuestionIcon />
+              </button>
+            )}
+            {onFork && (
+              <button
+                type="button"
+                className={`${styles.iconButton} ${detail.responseAction}`}
+                aria-label="Fork as a new task"
+                title="Fork as a new task"
+                onClick={onFork}
+              >
+                <ForkIcon />
+              </button>
+            )}
+          </div>
         )}
       </Entry>
     );
@@ -348,6 +387,41 @@ function Row({
           </ol>
         </details>
       )}
+    </Entry>
+  );
+}
+
+/** The text selected within an element, or null when the selection is empty or goes outside it. */
+function selectedText(element: Element | null): string | null {
+  const selection = window.getSelection();
+  if (!element || !selection?.rangeCount) return null;
+  const range = selection.getRangeAt(0);
+  if (!element.contains(range.commonAncestorContainer)) return null;
+  return selection.toString().trim().slice(0, maxSideQuote) || null;
+}
+
+/** Where a side question was asked. Its answer is only in the side panel. */
+function SideQuestionRow({
+  event,
+  sideChats,
+}: {
+  event: Event;
+  sideChats: TimelineSideChats | undefined;
+}) {
+  const status = sideChats?.status(event.id);
+  return (
+    <Entry when={<Time at={event.createdAt} />} title={fullTime(event.createdAt)}>
+      <button
+        type="button"
+        className={detail.sideQuestion}
+        title="Open this side question"
+        disabled={!sideChats}
+        onClick={() => sideChats?.open(event.id)}
+      >
+        <SideQuestionIcon />
+        <span>{event.message}</span>
+        {status && <em>{status}</em>}
+      </button>
     </Entry>
   );
 }

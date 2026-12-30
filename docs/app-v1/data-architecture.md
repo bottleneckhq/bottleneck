@@ -302,7 +302,8 @@ another queued turn. Failed work requires an explicit retry.
 
 Task references use `bottleneck-task#<uuid>`, with the task's full UUIDv7. Task
 Detail copies this form. Prompts, replies, and agent messages keep the reference
-as text. The shell turns references into links, including inline code references
+as text. The copy button under an agent response copies its Markdown source, so
+links and references still work when pasted. The shell turns references into links, including inline code references
 and Markdown links with a task reference as the destination. The default link
 label and the tooltip of Task Detail's copy button show the same six-digit number derived
 from the UUID. Custom Markdown link text takes precedence. Links use the full
@@ -418,6 +419,36 @@ doesn't copy the permission mode or epic. Forks of OpenCode tasks go to the defa
 Claude if the default can't take them. Antigravity's responses have no fork button.
 [Task worktrees](worktrees.md#lifecycle) covers what a fork's worktree starts from. The CLI queues
 forked drafts for the desktop app instead of starting them.
+
+### Side questions
+
+A reply that starts with `/btw` or `/side`, or the button under a completed response, asks a
+question beside the conversation in Task Detail or the Bot pane. The task's agent never sees it.
+Asking works while a turn runs or waits on the user. It uses no execution slot, creates no run, and
+doesn't change the task's status, activity time, or next prompt. `execution/side-chats.ts` runs
+them, and the shell reaches it over desktop IPC, which mods can't call.
+
+A chat is a question and its follow-ups, stored as events with no run ID:
+
+- `side.question` holds the question, and in `data` the agent, any response it is about, and any
+  text selected from it. A follow-up's `chatId` is the ID of the chat's first question.
+- `side.answer` or `side.failed` holds the outcome, with `questionId`, the chat's own provider
+  session, and whether the agent had only recent messages. A question with neither, once the app
+  has restarted, is shown as failed.
+
+Code that reads a conversation picks events by kind, so handoffs, forks, and the CLI's
+`tasks --history` leave these out. Keep it that way when adding a query.
+
+Claude and Codex answer from a copy of the task's session with its model and effort. From the
+button, the copy ends at that response, as for a fork. From `/btw`, it is the whole session,
+including what a running turn has done so far. Follow-ups continue the copy. When there is no
+session to copy, and always for Grok, the agent gets the recent messages described above, without
+images. The default agent answers for OpenCode, and Antigravity has no side questions.
+
+The agent can read files but not change them, since the task's turn may be working in the same
+folder. Codex uses its read-only sandbox. For Claude, the sandbox blocks writes and Bottleneck
+refuses every tool except those that read, search, or run shell commands. Anything that needs
+approval is refused. "Add to reply" puts a question and its answer in the unsent reply.
 
 ### Bot's sessions
 

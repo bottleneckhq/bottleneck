@@ -148,3 +148,37 @@ it("offers a fork under a response, with the message it answers", () => {
   expect(forkFrom).toHaveBeenCalledWith(response, "Original prompt");
   expect(render({ turns })).not.toContain("Fork as a new task");
 });
+
+it("offers to copy each response, but not other activity", () => {
+  const events = [
+    event("status", "agent.status", { message: "Working" }),
+    event("message", "agent.message", { message: "Halfway." }),
+    event("exit", "run.exited", { runId: "other", message: "All done." }),
+  ];
+  const html = render({ turns: [turn("original", [], events)] });
+  expect(html.match(/aria-label="Copy response"/g)).toHaveLength(2);
+});
+
+it("links to side questions without showing their answers or follow-ups", () => {
+  const response = event("exit", "run.exited", { message: "All done." });
+  const sideChats = {
+    askAbout: (candidate: Event) => (candidate === response ? () => {} : undefined),
+    open: () => {},
+    status: () => "Answering…",
+  };
+  const events = [
+    response,
+    event("first", "side.question", { runId: null, message: "Why SQLite?" }),
+    event("answer", "side.answer", { runId: null, message: "It is built in." }),
+    event("next", "side.question", {
+      runId: null,
+      message: "Since when?",
+      data: { chatId: "first" },
+    }),
+  ];
+  const html = render({ turns: [turn("original", [], events)], sideChats });
+  expect(html).toMatch(/All done\..*aria-label="Ask a side question"/);
+  expect(html).toMatch(/Why SQLite\?.*Answering…/);
+  expect(html).not.toContain("It is built in.");
+  expect(html).not.toContain("Since when?");
+});

@@ -10,7 +10,10 @@ import { OpenLinkInPane } from "../board/LinkMenu";
 import type { TaskFilePreview } from "../board/links";
 import { ResumeGauge, useResumeEstimate } from "../board/ResumeGauge";
 import { TaskActivity, type ContextUsage } from "../board/TaskActivity";
-import { needsInputLabels, providerLabels } from "../board/task-display";
+import { sideQuestionCommand } from "../board/prompt-shortcuts";
+import { useSideChats } from "../board/use-side-chats";
+import { sideQuestion } from "../../../shared/side-chats";
+import { errorMessage, needsInputLabels, providerLabels } from "../board/task-display";
 import { executionModeControl, useTaskExecution } from "../board/TaskPermissions";
 import { TaskReply } from "../board/TaskReply";
 import type { BoardState } from "../board/use-board";
@@ -75,6 +78,9 @@ export function ConversationPane({
   const running = task?.status === "working" || task?.status === "queued";
   const turnLock = running ? "Wait for the current turn to finish." : undefined;
   const mode = executionModeControl(execution);
+  const lastRun = runs?.at(-1);
+  const sideChats = useSideChats(task?.id, true, lastRun, board.defaults);
+  const [sideError, setSideError] = useState<string | null>(null);
   const [context, setContext] = useState<ContextChoice | null>(null);
   const provider = task && !running ? (runs?.at(-1)?.provider ?? task.provider) : null;
   const resumeEstimate = useResumeEstimate(
@@ -113,7 +119,18 @@ export function ConversationPane({
   async function send() {
     const { body, attachments } = draft;
     const message = body.trim();
+    setSideError(null);
     setForkError(null);
+    const question = sideQuestion(body);
+    if (question !== null) {
+      try {
+        await sideChats.askFromReply(question);
+        clearSent(body, []);
+      } catch (reason) {
+        setSideError(errorMessage(reason));
+      }
+      return;
+    }
     if (message.toLowerCase() === "/fork" && !answering) {
       if (forkCommand) {
         clearSent(body, []);
@@ -231,6 +248,12 @@ export function ConversationPane({
               onContextUsage={setContextUsage}
               onForkPoint={setForkPoint}
               fold={false}
+              sideChats={sideChats}
+              onAddToReply={(text) =>
+                update((current) => ({
+                  body: [current.body.trimEnd(), text].filter(Boolean).join("\n\n"),
+                }))
+              }
             />
           </OpenLinkInPane>
         ) : (
@@ -240,6 +263,7 @@ export function ConversationPane({
           </p>
         )}
         {[
+          sideError,
           conversation.error,
           forkError,
           draft.error && "Could not save or restore your unsent message.",
@@ -312,7 +336,10 @@ export function ConversationPane({
             agentLocked: task ? "Start over to use another agent." : undefined,
             modelLocked: turnLock,
             effortLocked: turnLock,
-            ...(forkCommand && { commands: [forkCommand] }),
+            commands: [
+              ...(lastRun && lastRun.provider !== "antigravity" ? [sideQuestionCommand] : []),
+              ...(forkCommand ? [forkCommand] : []),
+            ],
           },
           onChange: ({ provider, model, effortLevel }) => {
             if (

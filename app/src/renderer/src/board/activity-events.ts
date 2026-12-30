@@ -67,12 +67,16 @@ const hiddenTaskActivityKinds = new Set([
   "permission.effective",
   "workspace.staged",
   "workspace.committed",
+  "side.answer",
+  "side.failed",
 ]);
 
 function activitySteps(events: readonly Event[]): ActivityStep[] {
   const steps: ActivityStep[] = [];
   for (const event of visibleActivityEvents(events)) {
     if (hiddenTaskActivityKinds.has(event.kind)) continue;
+    // A side question's follow-ups are in the chat that its first question opens.
+    if (event.kind === "side.question" && event.data["chatId"]) continue;
     if (event.kind !== "agent.command_started") {
       steps.push({ type: "event", event });
       continue;

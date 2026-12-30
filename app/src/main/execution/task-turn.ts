@@ -143,7 +143,7 @@ export function taskTurnState(
 /** The title only labels the card. Tasks started from the CLI with a short prompt keep it there. */
 const originalPrompt = (task: Task) => (task.body.trim() ? task.body : task.title);
 /** What a session without the task's earlier turns needs first. */
-const standalonePrompt = (db: Database, task: Task) =>
+export const standalonePrompt = (db: Database, task: Task) =>
   task.forkedFrom ? forkedRequest(db, task) : originalPrompt(task);
 
 /** A provider session to copy, up to when the response a task was forked from finished. */

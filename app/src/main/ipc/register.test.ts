@@ -1,3 +1,4 @@
+import type { SideChat, SideChatRequest } from "../../shared/side-chats.js";
 import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,6 +25,7 @@ import {
   READ_JOURNAL_CHANNEL,
   SAVE_JOURNAL_CHANNEL,
   SEARCH_TASKS_CHANNEL,
+  SIDE_CHAT_CHANNEL,
   SET_EPIC_BRANCH_CHANNEL,
   type SearchTasksRequest,
 } from "../../shared/ipc.js";
@@ -54,6 +56,7 @@ const switchOptions = vi.fn(async () => null);
 const compactContext = vi.fn(async (_taskId: string) => {});
 const createBranch = vi.fn();
 const setEpicBranch = vi.fn();
+const sideChat = vi.fn((_request: SideChatRequest): SideChat[] => []);
 const searchTasks = vi.fn(async (_request: SearchTasksRequest) => [taskId]);
 const event = {
   sender: { id: 7 },
@@ -92,6 +95,7 @@ beforeEach(() => {
     compactContext,
     join(root, "journal.md"),
     searchTasks,
+    sideChat,
   );
 });
 
@@ -137,6 +141,7 @@ test("opens a native folder dialog attached to the app window and returns the se
     READ_JOURNAL_CHANNEL,
     SAVE_JOURNAL_CHANNEL,
     SEARCH_TASKS_CHANNEL,
+    SIDE_CHAT_CHANNEL,
   ]);
 });
 
@@ -407,4 +412,17 @@ test("rejects file links from an untrusted sender", async () => {
     ),
   ).rejects.toThrow("only available");
   expect(electron.openPath).not.toHaveBeenCalled();
+});
+
+test("side questions come only from the window and are checked before they reach an agent", async () => {
+  const ask = handler<SideChat[]>(SIDE_CHAT_CHANNEL);
+  const fallback = { provider: "claude", model: null, effortLevel: null };
+  const request = { action: "ask", taskId, question: " Why? ", fallback };
+  const untrusted = { ...event, senderFrame: { parent: {}, url } } as IpcMainInvokeEvent;
+  expect(() => ask(untrusted, request)).toThrow("only available in Bottleneck's window");
+  expect(() => ask(event, { ...request, question: " " })).toThrow();
+  expect(() => ask(event, { action: "delete", taskId })).toThrow();
+  expect(sideChat).not.toHaveBeenCalled();
+  void ask(event, request);
+  expect(sideChat).toHaveBeenCalledWith({ ...request, question: "Why?" });
 });

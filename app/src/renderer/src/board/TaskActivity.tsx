@@ -16,6 +16,8 @@ import { AttachmentList, type ImagePreview } from "./Attachments";
 import { forkableRun, ForkNavigation, latestForkPoint, type ForkPoint } from "./fork-task";
 import { openTaskFileLink, type OpenFileLink, type TaskFilePreview } from "./links";
 import { TaskActivityTimeline } from "./TaskActivityTimeline";
+import { SideChatPanel } from "./SideChatPanel";
+import type { SideChatsState } from "./use-side-chats";
 import detail from "./TaskDetail.module.css";
 import { Modal } from "./Modal";
 import { errorMessage } from "./task-display";
@@ -43,6 +45,8 @@ export function TaskActivity({
   fold = true,
   active = true,
   compacting = false,
+  sideChats,
+  onAddToReply,
 }: {
   taskId: string;
   onOpenFile: (preview: TaskFilePreview) => void;
@@ -58,6 +62,9 @@ export function TaskActivity({
   fold?: boolean;
   active?: boolean;
   compacting?: boolean;
+  /** Side questions, shown in a panel beside the activity. */
+  sideChats?: SideChatsState;
+  onAddToReply?: (text: string) => void;
 }) {
   const fork = useContext(ForkNavigation);
   const [events, setEvents] = useState<Event[]>([]);
@@ -275,102 +282,116 @@ export function TaskActivity({
     </div>
   );
   return (
-    <section
-      className={detail.activity}
-      data-draft={prompt === null ? "" : undefined}
-      aria-label="Task activity"
-    >
-      <div
-        className={detail.feed}
-        ref={feed}
-        aria-busy={loading !== null}
-        onClickCapture={(event) => {
-          if (!(event.target instanceof Element && event.target.closest("summary"))) return;
-          // Opening a turn or its steps must not scroll past what was opened.
-          const element = event.currentTarget;
-          followOutput.current = false;
-          // Once it has opened or folded, the end may still be in view without a scroll.
-          window.setTimeout(() => {
-            if (element.scrollHeight - element.scrollTop - element.clientHeight <= 2)
+    <div className={detail.split} data-draft={prompt === null ? "" : undefined}>
+      <section className={detail.activity} aria-label="Task activity">
+        <div
+          className={detail.feed}
+          ref={feed}
+          aria-busy={loading !== null}
+          onClickCapture={(event) => {
+            if (!(event.target instanceof Element && event.target.closest("summary"))) return;
+            // Opening a turn or its steps must not scroll past what was opened.
+            const element = event.currentTarget;
+            followOutput.current = false;
+            // Once it has opened or folded, the end may still be in view without a scroll.
+            window.setTimeout(() => {
+              if (element.scrollHeight - element.scrollTop - element.clientHeight <= 2)
+                followOutput.current = true;
+            }, 300);
+          }}
+          onScroll={(event) => {
+            const element = event.currentTarget;
+            if (followOutput.current && performance.now() - lastInput.current < 100) {
+              // Replacing text can briefly shrink the reply box, which moves the feed.
+              element.scrollTop = element.scrollHeight;
+              return;
+            }
+            const distance = element.scrollHeight - element.scrollTop - element.clientHeight;
+            followOutput.current = distance <= 2;
+            setShowScrollToBottom(distance > 2);
+            if (!followOutput.current && element.scrollTop < historyThreshold && hasOlder && !error)
+              void load("older");
+          }}
+        >
+          {error?.page === "older" && activityError}
+          <TaskActivityTimeline
+            turns={turns}
+            waiting={waiting}
+            runs={runs}
+            prompt={prompt}
+            promptCreatedAt={promptCreatedAt}
+            fold={fold}
+            imagesFor={imagesFor}
+            openFile={openFile}
+            forkFrom={
+              fork &&
+              ((response, prompt) => {
+                const run = forkableRun(response, runs);
+                return run && (() => fork({ taskId, response, run, prompt }));
+              })
+            }
+            sideChats={
+              sideChats && {
+                askAbout: (response) =>
+                  forkableRun(response, runs) &&
+                  ((quote) => sideChats.show({ chatId: null, responseId: response.id, quote })),
+                open: (chatId) => sideChats.show({ chatId, responseId: null, quote: null }),
+                status: sideChats.status,
+              }
+            }
+            compacting={compacting}
+          />
+          {loading === "latest" && (
+            <p className={`${styles.help} ${detail.notice}`} role="status">
+              Loading activity…
+            </p>
+          )}
+          {error?.page !== "older" && activityError}
+        </div>
+        {showScrollToBottom && (
+          <button
+            type="button"
+            className={styles.scrollToBottom}
+            aria-label="Scroll to bottom of activity"
+            title="Scroll to bottom of activity"
+            onClick={() => {
               followOutput.current = true;
-          }, 300);
-        }}
-        onScroll={(event) => {
-          const element = event.currentTarget;
-          if (followOutput.current && performance.now() - lastInput.current < 100) {
-            // Replacing text can briefly shrink the reply box, which moves the feed.
-            element.scrollTop = element.scrollHeight;
-            return;
-          }
-          const distance = element.scrollHeight - element.scrollTop - element.clientHeight;
-          followOutput.current = distance <= 2;
-          setShowScrollToBottom(distance > 2);
-          if (!followOutput.current && element.scrollTop < historyThreshold && hasOlder && !error)
-            void load("older");
-        }}
-      >
-        {error?.page === "older" && activityError}
-        <TaskActivityTimeline
-          turns={turns}
-          waiting={waiting}
-          runs={runs}
-          prompt={prompt}
-          promptCreatedAt={promptCreatedAt}
-          fold={fold}
-          imagesFor={imagesFor}
-          openFile={openFile}
-          forkFrom={
-            fork &&
-            ((response, prompt) => {
-              const run = forkableRun(response, runs);
-              return run && (() => fork({ taskId, response, run, prompt }));
-            })
-          }
-          compacting={compacting}
-        />
-        {loading === "latest" && (
-          <p className={`${styles.help} ${detail.notice}`} role="status">
-            Loading activity…
-          </p>
+              if (feed.current) feed.current.scrollTop = feed.current.scrollHeight;
+              setShowScrollToBottom(false);
+            }}
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path
+                d="M12 4v16m-6-6 6 6 6-6"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </button>
         )}
-        {error?.page !== "older" && activityError}
-      </div>
-      {showScrollToBottom && (
-        <button
-          type="button"
-          className={styles.scrollToBottom}
-          aria-label="Scroll to bottom of activity"
-          title="Scroll to bottom of activity"
-          onClick={() => {
-            followOutput.current = true;
-            if (feed.current) feed.current.scrollTop = feed.current.scrollHeight;
-            setShowScrollToBottom(false);
-          }}
-        >
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path
-              d="M12 4v16m-6-6 6 6 6-6"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
+        {preview && (
+          <Modal
+            title={preview.filename}
+            busy={false}
+            className={styles.attachmentPreviewDialog}
+            onClose={() => {
+              setPreview(null);
+              window.requestAnimationFrame(() => preview.trigger.focus({ preventScroll: true }));
+            }}
+          >
+            <img
+              className={styles.attachmentPreviewImage}
+              src={preview.src}
+              alt={preview.filename}
             />
-          </svg>
-        </button>
+          </Modal>
+        )}
+      </section>
+      {sideChats?.view && (
+        <SideChatPanel sideChats={sideChats} openFile={openFile} onAddToReply={onAddToReply} />
       )}
-      {preview && (
-        <Modal
-          title={preview.filename}
-          busy={false}
-          className={styles.attachmentPreviewDialog}
-          onClose={() => {
-            setPreview(null);
-            window.requestAnimationFrame(() => preview.trigger.focus({ preventScroll: true }));
-          }}
-        >
-          <img className={styles.attachmentPreviewImage} src={preview.src} alt={preview.filename} />
-        </Modal>
-      )}
-    </section>
+    </div>
   );
 }

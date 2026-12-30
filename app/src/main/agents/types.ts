@@ -53,6 +53,13 @@ export interface SessionRequest {
    * message or a Codex turn. See `findForkPoint`.
    */
   forkAt?: string;
+  /** Copies `resumeSessionId` as it is now, even in the middle of a turn, instead of continuing it. */
+  copySession?: boolean;
+  /**
+   * Answers a side question while the task's own turn may be running in the same folder. It can
+   * read files but not change them, and nobody is there to answer its requests.
+   */
+  aside?: boolean;
   /** Invoke native compaction on the recorded session instead of starting a prompt turn. */
   compact?: boolean;
   /** Refuses every tool, for a turn that only writes text. Only Claude enforces it. */

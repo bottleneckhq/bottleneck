@@ -105,7 +105,7 @@ export const codexSessionAdapter: AgentAdapter = {
         approvalsReviewer: next === "auto_review" ? "auto_review" : "user",
         sandboxPolicy: codexPolicy(request, next),
         collaborationMode: {
-          mode: next === "plan" ? "plan" : "default",
+          mode: next === "plan" && !request.aside ? "plan" : "default",
           settings: { model, reasoning_effort: request.effort, developer_instructions: null },
         },
       };
@@ -350,7 +350,7 @@ export const codexSessionAdapter: AgentAdapter = {
       };
       const result = record(
         await connection.request(
-          request.forkAt
+          request.forkAt || request.copySession
             ? "thread/fork"
             : request.resumeSessionId
               ? "thread/resume"
@@ -368,7 +368,7 @@ export const codexSessionAdapter: AgentAdapter = {
       threadId = string(record(result["thread"])["id"]);
       if (request.compact && threadId !== request.resumeSessionId)
         throw new Error("Codex did not resume the requested session.");
-      if (request.forkAt && threadId === request.resumeSessionId)
+      if ((request.forkAt || request.copySession) && threadId === request.resumeSessionId)
         throw new Error("Codex did not copy the session. Update Codex and try again.");
       model = request.model || string(result["model"]);
       const sandbox = record(result["sandbox"]);

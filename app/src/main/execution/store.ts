@@ -212,6 +212,31 @@ export function createExecutionStore(
   return {
     runs,
     tasks: taskRecords,
+    /** The task's latest turn that started, whether or not it has finished. */
+    lastRun,
+    /** Starts a side question's session. `extra` replaces the project's extra directories. */
+    sideRequest(
+      task: Task,
+      run: Run,
+      folder?: string | null,
+      extra?: readonly string[],
+    ): SessionRequest {
+      const request = idleRequest(task, run, folder);
+      const local = db
+        .prepare(
+          "SELECT repo_path, extra_directory_paths FROM project_device_local WHERE project_id = ? AND device_id = ?",
+        )
+        .get(task.projectId, deviceId)!;
+      return {
+        ...request,
+        extraDirectories: [
+          // Bot runs in its own folder but works with General's.
+          ...(task.conversation && botFolder ? [String(local["repo_path"])] : []),
+          ...(extra ?? (JSON.parse(String(local["extra_directory_paths"])) as string[])),
+        ],
+        aside: true,
+      };
+    },
     /** Runs using one of the app's slots. */
     active: () => runs.list({ activeOnly: true }).filter((run) => !isExternal(run)),
     /** Sends replies that waited for a terminal's turn to end. */
