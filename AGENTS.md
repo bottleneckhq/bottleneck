@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Instructions for AI coding agents (Cursor, Claude Code, Codex, and others) working in this repo. Read [README.md](README.md) for the product and architecture before you start.
+Instructions for AI coding agents (Cursor, Claude Code, Codex, and others) working in this repo. Read [README.md](README.md) and the [architecture overview](docs/app-v1/overview.md) before you start.
 
 ## Current architecture and documentation
 
@@ -39,6 +39,6 @@ Implementation details that are small, easy to undo, and inside an agreed design
 - Each part of the monorepo owns its tooling. Electron JavaScript code, contracts, dependencies, and pnpm commands live inside `app/`; there is no root JavaScript workspace or `packages/` directory.
 - The Zod schemas in `app/src/contract/schema` and `app/src/contract/api` are the source of truth for the data model and API. Import them as `#schema` and `#api`. Generate types for other languages from them; never hand-write copies.
 - Use built-in `node:sqlite` for the app's local database.
-- After release, contracts within a version only grow: never rename, remove, or retype one. Before release, reviewed breaking changes are allowed. See "API and versioning" in the README.
+- After release, contracts within a version only grow: never rename, remove, or retype one. Before release, reviewed breaking changes are allowed. See [API and versioning](docs/app-v1/overview.md#api-and-versioning).
 - Ids are UUIDv7. Timestamps are UTC Unix epoch milliseconds.
 - Names are camelCase in TypeScript, JSON, and the API, and snake_case for SQLite columns.

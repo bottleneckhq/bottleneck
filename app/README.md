@@ -1,15 +1,14 @@
 # Bottleneck desktop app
 
-All JavaScript source and tooling live in this directory. The local foundation
+The desktop app’s JavaScript source and tooling live in this directory. The local foundation
 uses Electron, React, electron-vite, CSS Modules, Zod, and built-in `node:sqlite`.
 It has no separate SQLite driver or root JavaScript workspace.
 
-Run commands from `app/`, with Node 22.13 or later and the pnpm version declared
-in `package.json`:
+Run commands from `app/`. Use the Node version in [`.nvmrc`](.nvmrc) and the
+pnpm version in [`package.json`](package.json). The app requires Node 22.13 or later.
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm exec install-electron
 pnpm dev
 ```
 
@@ -22,10 +21,10 @@ pnpm start
 ```
 
 `build` creates bundles in `out/`; it does not create a signed installer.
-Electron 44 requires an explicit `pnpm exec install-electron` to download its
-platform executable. Installing the JavaScript dependency alone does not fetch
-that executable. Run the installer again after changing Electron versions; it
-does nothing when the matching executable is already installed.
+The postinstall script downloads the Electron platform executable. If install
+scripts were skipped or the download failed, run `pnpm exec install-electron`
+before starting the app.
+
 The app displays a six-column board, project filtering, search, a task composer,
 and a full-width task workspace with paginated activity. Project creation, saved
 agent defaults, task creation, edits, status movement, and soft deletion use the
@@ -120,11 +119,9 @@ Applying a suggestion removes its shortcut text and updates the existing
 controls. New task saves the prompt and selections together for recovery.
 
 The draft prompt editor, Edit task dialog, and task-detail replies
-all support these shortcuts. Project, agent, and model can change before the
-first run. Once work starts they stay fixed, including across retries and
-restarts; effort can still change between runs. Queued tasks that have never
-started can change their settings; working tasks and queued follow-ups wait
-until the turn finishes. Unavailable suggestions explain these restrictions.
+all support these shortcuts. Once work starts, the project and agent stay
+fixed. Model and effort can change between runs. Wait for an active turn
+or queued follow-up to finish before changing preferences. Unavailable suggestions explain these restrictions.
 Save edits or send the reply to apply the selections. Reply settings are saved
 before the reply is submitted; failures keep the reply text and selections.
 
@@ -181,7 +178,7 @@ succeeds. You can send multiple replies and keep iterating. Failed sends preserv
 your text. **Retry last attempt** retries a failed turn without adding a message.
 
 The board and activity refresh automatically. Successful attempts move to
-**Pending approval** for review. A failed launch or run moves to **Needs input**
+**Review**. A failed launch or run moves to **Needs input**
 with the explanation in Activity. After fixing it, queue a new attempt.
 
 Press ⌘T, or click **+** in the navbar, to open a workspace in a new tab. It shows
@@ -219,9 +216,6 @@ reserved until the child process closes. Quitting the app also stops its runs.
 
 Agent, model, and effort defaults are captured when a task first enters Queued.
 Changing defaults affects future queue entries and leaves assigned cards alone.
-Once the first run starts, its project, agent, and model stay fixed for retries and
-follow-ups, even after stopping the task or restarting the app. Effort can still
-be edited while the task is inactive.
 
 By default there is no overall limit on runs, and one runs per project. The app-scoped
 `execution.limits` setting accepts `{ "global": 2, "perProject": 1 }` through
@@ -237,14 +231,11 @@ queue them to start. If a remembered process ID still exists after a crash,
 Bottleneck conservatively holds its slot until it exits instead of starting a
 duplicate or signalling an unverified process. Check Activity for details.
 
-Codex uses its JSONL command interface; Claude uses its streaming JSON CLI
-interface without an SDK dependency. Follow-up turns resume the exact saved
-local session for that provider and device. If no provider session is
-available, the next turn receives the original task and saved user/agent messages
-as context. Interactive approval escalation, live steering within a running turn,
-budgets, and a full terminal remain later work. Explicit model overrides are
-stored in runs; when the CLI chooses its model, the run records `cli-default`
-rather than guessing an actual model name. Cost remains null when not reported.
+For live approvals, Codex uses app-server and Claude uses streaming JSON
+with host controls. Follow-ups can resume a recorded session on this device.
+When no usable session is available, the app can rebuild context from saved
+messages. See [agent limits](../docs/app-v1/agent-limits.md) for approval,
+sandbox, and session behavior.
 Grok, Antigravity, and OpenCode run over ACP; Antigravity requires macOS. Custom providers exist in the contract but cannot execute yet.
 See the [official CLI reference](https://learn.chatgpt.com/docs/developer-commands?surface=cli)
 for the underlying execution flags.
@@ -301,17 +292,22 @@ These desktop IPC additions do not change the domain API snapshot.
 ## Local data
 
 The app stores `bottleneck.db` and images in `~/.bottleneck/data`, shared with the
-[CLI](../cli/README.md). It copies them once from Electron's application-data
-directory, where earlier builds kept them, and leaves the originals. The device identifier is persisted there across restarts.
+[CLI](../cli/README.md). If the shared database is missing, the app can copy
+the database and images from Electron's application-data directory, where
+earlier builds kept them. It leaves the originals in place.
 Only one app instance can own the same profile.
 
 Use a separate data directory for development or manual testing:
 
 ```sh
-BOTTLENECK_USER_DATA=/absolute/path/to/test-profile pnpm dev
+BOTTLENECK_USER_DATA="$(mktemp -d)" pnpm dev
 ```
 
-The override's directory is created when necessary. `ELECTRON_RENDERER_URL` is
+For tests involving personal mods or worktrees, set `BOTTLENECK_MODS_DIR`
+and `BOTTLENECK_WORKTREES_DIR` to separate test directories as well.
+The journal and provider configuration still use their usual paths.
+
+`ELECTRON_RENDERER_URL` is
 used by electron-vite in development; packaged apps ignore it. The production
 HTML restricts scripts to bundled code. Development additionally permits the
 inline React refresh preamble.
