@@ -2341,26 +2341,26 @@ export function createWorkspaces({
          LEFT JOIN events AS started ON started.run_id = exited.run_id
            AND started.kind = 'run.started' AND started.deleted_at IS NULL
          LEFT JOIN events AS last_reply ON last_reply.id = (
-           SELECT max(id) FROM events WHERE task_id = ?1 AND kind = 'user.message'
-             AND run_id IS NULL AND deleted_at IS NULL AND id > ?2 AND id < started.id
+           SELECT max(id) FROM events WHERE task_id = :taskId AND kind = 'user.message'
+             AND run_id IS NULL AND deleted_at IS NULL AND id > :firstArtifactId AND id < started.id
          )
-         WHERE exited.task_id = ?1 AND exited.kind = 'run.exited'
-           AND exited.deleted_at IS NULL AND exited.id > ?2
+         WHERE exited.task_id = :taskId AND exited.kind = 'run.exited'
+           AND exited.deleted_at IS NULL AND exited.id > :firstArtifactId
            AND json_extract(exited.data, '$.commitMessage') IS NOT NULL
          ORDER BY CASE WHEN json_extract(last_reply.data, '$.fromBottleneck') = 1
            AND NOT EXISTS (
              SELECT 1 FROM events AS reply
-             WHERE reply.task_id = ?1 AND reply.kind = 'user.message'
+             WHERE reply.task_id = :taskId AND reply.kind = 'user.message'
                AND reply.run_id IS NULL AND reply.deleted_at IS NULL
                AND reply.id <= last_reply.id
                AND coalesce(json_extract(reply.data, '$.fromBottleneck'), 0) = 0
                AND reply.id > coalesce((
-                 SELECT max(id) FROM events WHERE task_id = ?1 AND kind = 'run.started'
-                   AND deleted_at IS NULL AND id > ?2 AND id < last_reply.id
-               ), ?2)
+                 SELECT max(id) FROM events WHERE task_id = :taskId AND kind = 'run.started'
+                   AND deleted_at IS NULL AND id > :firstArtifactId AND id < last_reply.id
+               ), :firstArtifactId)
            ) THEN 1 ELSE 0 END, exited.id DESC LIMIT 1`,
       )
-      .get(task.id, first)?.["message"];
+      .get({ ":taskId": task.id, ":firstArtifactId": first })?.["message"];
     if (typeof named === "string") return named;
     const subject = fallbackCommitMessage(task);
     return config(task.projectId).conventionalCommits
