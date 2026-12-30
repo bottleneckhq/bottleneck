@@ -2639,6 +2639,62 @@ test("each directory's own default branch applies to epics and to tasks without 
   expect(log(api, "develop")).toEqual(["Unreleased", "Initial"]);
 });
 
+test("a draft lists the branch of every directory it will get a worktree for", async () => {
+  const f = setup({ config: { directories: { api: { defaultBranch: "main" } } } });
+  const api = addDirectory(f, "api");
+  git(api, "branch", "release");
+  git(api, "switch", "--quiet", "-c", "feature");
+  const web = addDirectory(f, "web", "trunk");
+  const plain = join(f.parent, "plain");
+  mkdirSync(plain);
+  f.db
+    .prepare("UPDATE project_device_local SET extra_directory_paths = ?")
+    .run(JSON.stringify([api, web, plain]));
+  const task = f.tasks.create({ projectId: f.projectId, title: "Later", body: "" });
+  const targets = async () =>
+    (await f.workspaces.changes(task.id)).directories.map(({ directory, branch }) => [
+      directory,
+      branch,
+    ]);
+  expect(await targets()).toEqual([
+    [null, "develop"],
+    ["api", "main"],
+    ["web", "trunk"],
+  ]);
+
+  // Each can be changed before the worktrees exist.
+  const input = { id: task.id, directory: "api" };
+  expect((await f.handlers["tasks.branches"]!(input)).branches.sort()).toEqual([
+    "feature",
+    "main",
+    "release",
+  ]);
+  await f.workspaces.setBranch(task.id, "release", { directory: "api" });
+  await f.workspaces.createBranch(task.id, "next", "trunk", "web");
+  await expect(f.workspaces.setBranch(task.id, "main", { directory: "plain" })).rejects.toThrow(
+    /no worktree for a directory named plain/,
+  );
+  const chosen = [
+    [null, "develop"],
+    ["api", "release"],
+    ["web", "next"],
+  ];
+  expect(await targets()).toEqual(chosen);
+
+  f.tasks.update({ id: task.id, status: "queued" });
+  f.dispatcher.tick();
+  await f.session(1);
+  expect(await targets()).toEqual(chosen);
+  await f.finish(task);
+});
+
+test("a draft in the project folder lists no directories", async () => {
+  const f = setup({ config: { enabled: false } });
+  addDirectory(f, "api");
+  const task = f.tasks.create({ projectId: f.projectId, title: "Later", body: "" });
+  expect(await f.workspaces.changes(task.id)).toMatchObject({ branch: "develop", directories: [] });
+});
+
 test("a task starts from the project's default branch, made from the remote's if needed", async () => {
   const f = setup();
   const setDefault = (name: string) =>

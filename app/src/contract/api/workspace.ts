@@ -65,7 +65,8 @@ export const taskChangesSchema = z.object({
   taskId: uuidV7Schema,
   /**
    * The same fields for each of the task's worktrees, the project folder's first. The fields
-   * outside this list are the project folder's alone. Empty for a task without worktrees.
+   * outside this list are the project folder's alone. Before the worktrees exist, it lists the
+   * ones the task will get if there will be several. Empty for a task without worktrees.
    */
   directories: z.array(
     z.object({

@@ -260,7 +260,8 @@ checked out.
 In task detail, a count such as **3 branches** replaces the target branch name, and
 the line counts are totals. Hovering or focusing it lists each directory with its
 target branch, line counts, and conflicts. Clicking keeps the list open, where each
-target can be changed with the branch picker. Code Diff has a menu for the directory.
+target can be changed with the branch picker. This includes drafts and queued tasks, which
+list the worktrees they will get before those exist. Code Diff has a menu for the directory.
 
 **One Merge covers every directory.** The dialog lists the ones that will change,
 with their targets, checks, and any conflicts, and has one commit message. Bottleneck

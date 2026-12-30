@@ -393,13 +393,7 @@ export function createWorkspaces({
   /** One of a task's worktrees by its extra directory's name, or the project folder's. */
   function find(taskId: string, directory: string | undefined): Workspace | null {
     if (directory === undefined) return latest(taskId);
-    const found = worktrees(taskId).find(({ artifact }) => artifact.directory === directory);
-    if (!found)
-      throw new ApiError(
-        "not_found",
-        `This task has no worktree for a directory named ${directory}.`,
-      );
-    return found;
+    return worktrees(taskId).find(({ artifact }) => artifact.directory === directory) ?? null;
   }
   /** The project folder's worktree the task works in now. */
   function current(taskId: string): Workspace | null {
@@ -613,6 +607,29 @@ export function createWorkspaces({
       });
     }
     return { places, sources: [...new Set(places.flatMap(({ source }) => source ?? []))] };
+  }
+  /** The extra directories that preparing the task will add a worktree for. */
+  async function plannedSources(task: Task): Promise<string[]> {
+    if (!usesWorktree(task)) return [];
+    const found = worktrees(task.id);
+    const project = found.find(({ source }) => source === null);
+    // A directory added since the last turn waits for the next one, so a merge doesn't cover it.
+    if (found.length > 0 && operations.get(task.id)?.kind !== "preparing") return [];
+    if (project && !isolatesExtras(project)) return [];
+    const { sources } = await survey(task.projectId, found);
+    // Read again, because preparing can have made some during the survey.
+    const made = new Set(worktrees(task.id).map(({ source }) => source));
+    return sources.filter((path) => !made.has(path));
+  }
+  /** The original folder of an extra directory that will get a worktree in this task. */
+  async function plannedSource(task: Task, directory: string): Promise<string> {
+    const source = (await plannedSources(task)).find((path) => basename(path) === directory);
+    if (!source)
+      throw new ApiError(
+        "not_found",
+        `This task has no worktree for a directory named ${directory}.`,
+      );
+    return source;
   }
   /** Worktrees and their setup go by folder name, so a project can't have two with the same one. */
   function assertDistinct(sources: string[]) {
@@ -1528,7 +1545,10 @@ export function createWorkspaces({
     const task = tasks.get(taskId);
     const workspace =
       directory !== undefined || usesWorktree(task) ? find(taskId, directory) : null;
-    if (!workspace) return projectRepository(task.projectId);
+    if (!workspace)
+      return directory === undefined
+        ? projectRepository(task.projectId)
+        : firstRepository([await plannedSource(task, directory)]);
     const original = workspace.source ?? projects.getLocal(workspace.projectId, deviceId)?.repoPath;
     return firstRepository([original, workspace.path]);
   }
@@ -1542,6 +1562,12 @@ export function createWorkspaces({
     return { branch, source: { ...source, turns: null } };
   }
 
+  /** The branch an extra directory's worktree will start from and merge into. */
+  const plannedBranch = async (task: Task, source: string): Promise<string | null> =>
+    chosenTarget(task, basename(source)) ??
+    projectDefault(task.projectId, basename(source)) ??
+    (await checkedOutBranch(source));
+
   /** Where a task's changes can be read, and the branch they go to. */
   async function changeSource(
     taskId: string,
@@ -1550,6 +1576,8 @@ export function createWorkspaces({
     const task = tasks.get(taskId);
     const worktree = usesWorktree(task);
     const workspace = worktree || directory !== undefined ? find(taskId, directory) : null;
+    if (!workspace && directory !== undefined)
+      return { branch: await plannedBranch(task, await plannedSource(task, directory)) };
     if (!workspace) {
       if (worktree) {
         const branch = chosenTarget(task) ?? projectDefault(task.projectId);
@@ -1595,11 +1623,21 @@ export function createWorkspaces({
 
   /** Where the task's work goes, how many changed lines are not there yet, and what conflicts. */
   async function changes(taskId: string): Promise<TaskChanges> {
+    const task = tasks.get(taskId);
+    // Preparing reports a folder that can't be read. Until then, the others still show.
+    const sources = await plannedSources(task).catch(() => []);
     const [project, ...extra] = await Promise.all([
       directoryChanges(taskId),
       ...worktrees(taskId).flatMap(({ artifact: { directory } }) =>
         directory === undefined ? [] : [directoryChanges(taskId, directory)],
       ),
+      ...sources.map(async (source) => ({
+        directory: basename(source),
+        branch: await plannedBranch(task, source),
+        additions: 0,
+        deletions: 0,
+        conflicts: null,
+      })),
     ]);
     const { branch, additions, deletions, conflicts } = project;
     return {
@@ -1608,7 +1646,7 @@ export function createWorkspaces({
       additions,
       deletions,
       conflicts,
-      directories: latest(taskId) ? [project, ...extra] : [],
+      directories: latest(taskId) || extra.length > 0 ? [project, ...extra] : [],
     };
   }
   async function directoryChanges(taskId: string, directory?: string) {
@@ -1634,7 +1672,9 @@ export function createWorkspaces({
     const workspace = directory === undefined ? null : find(taskId, directory);
     const folder = workspace
       ? repository(workspace)
-      : projects.getLocal(task.projectId, deviceId)?.repoPath;
+      : directory === undefined
+        ? projects.getLocal(task.projectId, deviceId)?.repoPath
+        : await plannedSource(task, directory);
     const found = folder ? await localBranches(folder) : [];
     return { taskId, branches: withoutTaskBranches(found) };
   }
@@ -1766,9 +1806,15 @@ export function createWorkspaces({
     directory?: string,
   ): Promise<TaskChanges> {
     const task = tasks.get(taskId);
+    const planned =
+      directory === undefined || find(taskId, directory)
+        ? null
+        : await plannedSource(task, directory);
     const workspace = retargetableWorkspace(task, directory);
     refuseTaskBranch(branch);
-    const folder = workspace ? repository(workspace) : projectFolder(task.projectId);
+    const folder = workspace
+      ? repository(workspace)
+      : (planned ?? projectFolder(task.projectId, directory));
     try {
       await operate(taskId, "moving", async () => {
         const open = workspace?.artifact.mergedCommit === null ? workspace : null;
