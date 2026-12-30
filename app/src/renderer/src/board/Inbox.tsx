@@ -108,14 +108,14 @@ export function Inbox({
       >
         <div className={styles.inboxHeader}>
           <strong>Inbox</strong>
-          <label>
-            <input
-              type="checkbox"
-              checked={unreadOnly}
-              onChange={(event) => setUnreadOnly(event.target.checked)}
-            />
-            Unread only
-          </label>
+          <div role="group" aria-label="Filter inbox" className={styles.inboxFilter}>
+            <button type="button" aria-pressed={!unreadOnly} onClick={() => setUnreadOnly(false)}>
+              All
+            </button>
+            <button type="button" aria-pressed={unreadOnly} onClick={() => setUnreadOnly(true)}>
+              Unread <span>{unread}</span>
+            </button>
+          </div>
           <button
             type="button"
             disabled={!read || saving || !unread}
@@ -124,75 +124,75 @@ export function Inbox({
             Mark all read
           </button>
         </div>
-        {error && (
-          <p role="alert" className={styles.error}>
-            {error}
-          </p>
-        )}
-        {!visible.length && (
-          <p className={styles.statusMenuHeading}>
-            {unreadOnly ? "No unread items." : "No requests or run results yet."}
-          </p>
-        )}
-        {openedAt !== null &&
-          [true, false].map((active) => {
-            const group = visible.filter((item) => item.active === active);
-            const heading = active ? "Needs attention" : "Run history";
-            return (
-              group.length > 0 && (
-                <section key={heading} aria-label={heading}>
-                  <h3
-                    className={styles.statusMenuHeading}
-                    data-status={active ? "needs_input" : "pending_approval"}
-                  >
-                    {heading}
-                    <span className={styles.menuCount}>{group.length}</span>
-                  </h3>
-                  {(active ? group : group.slice(0, historyLimit)).map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      className={styles.statusMenuTask}
-                      {...taskIdMenuProps(item.task.id)}
-                      disabled={saving}
-                      onClick={() => {
-                        menu.current?.hidePopover();
-                        if (onSelect(item.task.id)) void markRead(item.id);
-                      }}
+        <div className={styles.inboxList}>
+          {error && (
+            <p role="alert" className={styles.error}>
+              {error}
+            </p>
+          )}
+          {!visible.length && (
+            <p role="status" className={styles.inboxEmpty}>
+              {unreadOnly ? "You’re all caught up." : "No requests or run results yet."}
+            </p>
+          )}
+          {openedAt !== null &&
+            [true, false].map((active) => {
+              const group = visible.filter((item) => item.active === active);
+              const heading = active ? "Needs attention" : "Run history";
+              return (
+                group.length > 0 && (
+                  <section key={heading} aria-label={heading}>
+                    <h3
+                      className={styles.statusMenuHeading}
+                      data-status={active ? "needs_input" : "pending_approval"}
                     >
-                      <span className={styles.statusMenuTitle} title={item.task.title}>
-                        {!read?.has(item.id) && (
-                          <span className={styles.inboxDot} aria-label="Unread">
-                            ●{" "}
-                          </span>
-                        )}
-                        {item.task.title}
-                      </span>
-                      <span className={styles.statusMenuMeta}>
-                        <span>
-                          {item.label} · {projects.get(item.task.projectId) ?? "Project"}
+                      {heading}
+                      <span className={styles.menuCount}>{group.length}</span>
+                    </h3>
+                    {(active ? group : group.slice(0, historyLimit)).map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className={styles.statusMenuTask}
+                        {...taskIdMenuProps(item.task.id)}
+                        disabled={saving}
+                        onClick={() => {
+                          menu.current?.hidePopover();
+                          if (onSelect(item.task.id)) void markRead(item.id);
+                        }}
+                      >
+                        <span className={styles.statusMenuTitle} title={item.task.title}>
+                          {!read?.has(item.id) && (
+                            <span className={styles.inboxDot} role="img" aria-label="Unread" />
+                          )}
+                          {item.task.title}
                         </span>
-                        <time
-                          dateTime={new Date(item.time).toISOString()}
-                          title={new Date(item.time).toLocaleString()}
-                        >
-                          {formatAgo(item.time, openedAt)}
-                        </time>
-                      </span>
-                    </button>
-                  ))}
-                  {!active && group.length > historyLimit && (
-                    <button
-                      type="button"
-                      onClick={() => setHistoryLimit((limit) => limit + pageSize)}
-                    >
-                      Show older runs
-                    </button>
-                  )}
-                </section>
-              )
-            );
-          })}
+                        <span className={styles.statusMenuMeta}>
+                          <span>
+                            {item.label} · {projects.get(item.task.projectId) ?? "Project"}
+                          </span>
+                          <time
+                            dateTime={new Date(item.time).toISOString()}
+                            title={new Date(item.time).toLocaleString()}
+                          >
+                            {formatAgo(item.time, openedAt)}
+                          </time>
+                        </span>
+                      </button>
+                    ))}
+                    {!active && group.length > historyLimit && (
+                      <button
+                        type="button"
+                        onClick={() => setHistoryLimit((limit) => limit + pageSize)}
+                      >
+                        Show older runs
+                      </button>
+                    )}
+                  </section>
+                )
+              );
+            })}
+        </div>
       </div>
     </div>
   );

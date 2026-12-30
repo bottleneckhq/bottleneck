@@ -127,7 +127,7 @@ Open **Inbox** next to Settings to catch up across projects. The badge counts
 unread items. Current requests appear above run history, including results from
 the CLI. Select an item to open its task and mark it read. **Mark all read** also
 covers older runs below the fold. Reading a request never approves or dismisses it.
-Use **Unread only** to find outstanding items.
+Select **Unread** to see unread items or **All** to return to the full inbox.
 
 In **Settings → Notifications**, turn on **System notifications** to receive
 alerts for new agent toasts while the app is running in the background.

@@ -3547,26 +3547,97 @@ button kbd {
   max-height: min(540px, calc(100vh - 72px));
 }
 
+.inbox:popover-open {
+  gap: 0;
+  padding: 0;
+}
+
 .inboxHeader {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 4px 8px;
-}
-
-.inboxHeader label {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 11px;
-  color: var(--text-dim);
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
 }
 
 .inboxHeader button {
+  padding: 5px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--text-dim);
   font-size: 11px;
 }
 
-.inboxDot {
+.inboxHeader button:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.inboxFilter {
+  display: flex;
+  padding: 2px;
+  border-radius: var(--radius);
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+
+.inboxFilter button[aria-pressed="true"] {
+  color: var(--text);
+  background: var(--hover);
+  font-weight: 600;
+}
+
+.inboxFilter span {
   color: var(--accent);
-  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.inboxList {
+  overflow-y: auto;
+  padding: 6px;
+}
+
+.inboxEmpty {
+  margin: 32px 8px;
+  text-align: center;
+  color: var(--text-dim);
+}
+
+.inboxList section + section {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+.inboxList .statusMenuHeading {
+  padding-block: 8px;
+}
+
+.inboxList .statusMenuHeading::before {
+  content: none;
+}
+
+.inboxList .statusMenuTask {
+  position: relative;
+  padding: 8px 8px 8px 22px;
+  gap: 4px;
+}
+
+.inboxList .statusMenuMeta {
+  color: var(--text-dim);
+}
+
+.statusMenuTitle:has(.inboxDot) {
+  font-weight: 600;
+}
+
+.inboxDot {
+  position: absolute;
+  left: 8px;
+  top: calc(8px + 0.5lh - 3px);
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
 }
