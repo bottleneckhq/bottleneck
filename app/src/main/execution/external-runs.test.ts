@@ -113,7 +113,7 @@ function dispatch(store: ExecutionStore) {
     starts.push(request);
     return { cancel, done: new Promise<never>(() => {}) };
   };
-  return { starts, cancel, dispatcher: createDispatcher(store, { start }, vi.fn(), vi.fn()) };
+  return { starts, cancel, dispatcher: createDispatcher(store, { start }, vi.fn()) };
 }
 
 describe("a session outside the app", () => {
@@ -124,7 +124,7 @@ describe("a session outside the app", () => {
 
   test("survives a restart and uses none of the app's slots", () => {
     const { store, tasks, task, run } = external();
-    const dispatcher = createDispatcher(store, { start: vi.fn() }, vi.fn(), vi.fn());
+    const dispatcher = createDispatcher(store, { start: vi.fn() }, vi.fn());
     dispatcher.start();
     dispatcher.tick();
     expect(tasks.get(task.id).status).toBe("working");

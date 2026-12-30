@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { app, BrowserWindow, dialog, Notification } from "electron";
+import { app, BrowserWindow, dialog } from "electron";
 
 import type { Task } from "#schema";
 
@@ -28,7 +28,6 @@ import { isTrustedAppUrl } from "./security.js";
 import { registerPermissions } from "./permissions.js";
 import { registerBrowser } from "./browser.js";
 import { createMergeConfirmation } from "./merge-confirmation.js";
-import { createTaskNotifier } from "./notifications.js";
 import { isBackgroundLaunch } from "./background-launch.js";
 import { createMainWindow } from "./window.js";
 import { registerAppMenu } from "./app-menu.js";
@@ -178,28 +177,7 @@ async function start(): Promise<void> {
     botFolder,
     board.agentFinished,
   );
-  const notifyTask = createTaskNotifier({
-    isSupported: () => Notification.isSupported(),
-    create: (text) => {
-      const notification = new Notification(text);
-      return {
-        onClick: (listener) => notification.on("click", listener),
-        onClose: (listener) => notification.on("close", listener),
-        onFailed: (listener) => notification.on("failed", (_event, error) => listener(error)),
-        show: () => notification.show(),
-      };
-    },
-    focusWindow: focusMainWindow,
-  });
-  const permissions = createExecutionPermissions(db, tasks, settings, execution, (taskId) => {
-    const task = tasks.get(taskId);
-    notifyTask({
-      kind: "needs_input",
-      taskTitle: task.title,
-      projectName: createProjectsService(db, deviceId).get(task.projectId)?.name ?? null,
-      reason: "permission",
-    });
-  });
+  const permissions = createExecutionPermissions(db, tasks, settings, execution);
   const workspaces = createWorkspaces({
     db,
     deviceId,
@@ -219,7 +197,6 @@ async function start(): Promise<void> {
       opencode: openCodeAdapter,
     },
     console.error,
-    notifyTask,
     permissions,
     workspaces,
   );

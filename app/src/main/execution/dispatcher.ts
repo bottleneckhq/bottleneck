@@ -9,7 +9,7 @@ import type {
   SessionResult,
 } from "../agents/types.js";
 import type { AgentSwitch } from "./agent-switch.js";
-import type { ExecutionStore, TaskNotice } from "./store.js";
+import type { ExecutionStore } from "./store.js";
 import type { ExecutionPermissions } from "./permissions.js";
 import { taskChangedPaths } from "./task-diffs.js";
 import type { Workspaces } from "./workspaces.js";
@@ -34,7 +34,6 @@ export function createDispatcher(
   store: ExecutionStore,
   adapters: AgentAdapter | Partial<Record<AgentProvider, AgentAdapter>>,
   report: (error: unknown) => void = console.error,
-  notify: (notice: TaskNotice) => void = () => {},
   permissions?: ExecutionPermissions,
   workspaces?: Workspaces,
 ) {
@@ -57,27 +56,16 @@ export function createDispatcher(
   let timer: ReturnType<typeof setInterval> | undefined;
   let stopping = false;
   let started = false;
-  /** A toast that fails to show must not stall scheduling or hide other tasks' results. */
-  function announce(notice: TaskNotice | null) {
-    if (!notice) return;
-    try {
-      notify(notice);
-    } catch (error) {
-      report(error);
-    }
-  }
   function prepare(task: Task, spaces: Workspaces) {
     const done = spaces
       .prepare(task)
       .catch((error: unknown) => {
         // Moving the task out of Queued, or closing the app, cancels its setup on purpose.
         if (!stopping && store.tasks.get(task.id)?.projectId === task.projectId)
-          announce(
-            store.fail(
-              task,
-              error instanceof Error ? error.message : "Could not prepare the worktree",
-              "question",
-            ),
+          store.fail(
+            task,
+            error instanceof Error ? error.message : "Could not prepare the worktree",
+            "question",
           );
       })
       .catch(report)
@@ -222,7 +210,7 @@ export function createDispatcher(
             continue;
           }
           permissions?.end(id);
-          announce(store.finish(id, process.result, false, process.outcome));
+          store.finish(id, process.result, false, process.outcome);
           processes.delete(id);
           // A task deleted or marked done while its agent ran can be cleaned up now.
           const status = store.tasks.get(process.taskId)?.status;
@@ -299,13 +287,11 @@ export function createDispatcher(
             permissions?.attach(run.id, handle);
           } catch (error) {
             permissions?.end(run.id);
-            announce(
-              store.finish(run.id, {
-                ok: false,
-                cancelled: false,
-                message: error instanceof Error ? error.message : "Agent could not start",
-              }),
-            );
+            store.finish(run.id, {
+              ok: false,
+              cancelled: false,
+              message: error instanceof Error ? error.message : "Agent could not start",
+            });
             continue;
           }
           const process: ProcessHandle = { taskId: task.id, handle, stopping: false };
@@ -334,9 +320,7 @@ export function createDispatcher(
             },
           );
         } catch (error) {
-          announce(
-            store.fail(task, error instanceof Error ? error.message : "Agent could not start"),
-          );
+          store.fail(task, error instanceof Error ? error.message : "Agent could not start");
         }
       }
     } catch (error) {

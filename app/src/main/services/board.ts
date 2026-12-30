@@ -239,34 +239,32 @@ export function createBoardService(
   }
 
   /**
-   * Runs the agent again when its finished card arrives in a column that asks for it. Returns
-   * whether it did. Never throws, because the run it follows has already ended.
+   * Runs the agent again when its finished card arrives in a column that asks for it. Never
+   * throws, because the run it follows has already ended.
    */
-  function agentFinished(before: Task, after: Task): boolean {
-    if (after.conversation) return false;
+  function agentFinished(before: Task, after: Task): void {
+    if (after.conversation) return;
     const { layout } = read();
     const from = resolveColumn(layout, before);
     const to = resolveColumn(layout, after);
-    if (from.id === to.id || to.arrival.action !== "run") return false;
+    if (from.id === to.id || to.arrival.action !== "run") return;
     const instructions = to.arrival.instructions.trim();
-    if (!instructions) return false;
+    if (!instructions) return;
     try {
       if (alreadyRan(after.id, to.id)) {
         note(
           after.id,
           `${to.name} already ran an agent on this card, so it is waiting for you. Reply or move the card to continue.`,
         );
-        return false;
+        return;
       }
       transaction(db, () => {
         tasks.move(after.id, to.id, { from: from.id, by: "agent", ran: true });
         sendInstructions(after.id, to, instructions);
       });
-      return true;
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       note(after.id, `${to.name} could not start its agent: ${reason}`);
-      return false;
     }
   }
 

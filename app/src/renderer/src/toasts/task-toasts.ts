@@ -1,9 +1,9 @@
 import type { WorkspaceState } from "#api";
-import type { BoardLayout, Task } from "#schema";
+import type { BoardLayout, Run, Task, TaskNeedsInputReason } from "#schema";
 
 import { resolveColumn } from "../../../shared/board-layout";
 
-import { statusLabels } from "../board/task-display";
+import { isExternalRun, statusLabels } from "../board/task-display";
 
 export interface ToastNotice {
   message: string;
@@ -41,6 +41,48 @@ export function columnMoveOutcome(
   const column = resolveColumn(layout, saved);
   if (resolveColumn(layout, previous).id === column.id) return;
   return { task: saved, action: `moved to ${column.name}` };
+}
+
+const needsInputActions: Record<TaskNeedsInputReason, string> = {
+  question: "needs input",
+  permission: "needs permission",
+  auth: "needs sign-in",
+  budget: "needs a budget decision",
+};
+
+/**
+ * Whether a working task's agent came to need the user by itself. Runs cut short by a restart, or
+ * ended by the user in a terminal, show on the board but aren't news.
+ */
+function askedForUser(task: Task, run: Run | undefined): boolean {
+  if (!run) return false;
+  if (isExternalRun(run)) return run.exitReason !== "crashed" && run.exitReason !== "cancelled";
+  // The app's own live runs wait only for permission. A restart also marks a run it can't confirm
+  // has ended as waiting, with another reason.
+  return run.status === "exited"
+    ? run.exitReason === "error"
+    : task.needsInputReason === "permission";
+}
+
+/**
+ * Reports an agent that stopped and left its task waiting on the user, given the task as the board
+ * last showed it. The user's own moves are already on the board, so they don't count.
+ */
+export function agentOutcome(
+  previous: Task | undefined,
+  saved: Task,
+  latestRun: Run | undefined,
+): TaskOutcome | undefined {
+  if (previous?.status !== "queued" && previous?.status !== "working") return;
+  if (saved.status === "pending_approval") return { task: saved, action: "ready for review" };
+  if (saved.status !== "needs_input") return;
+  // A queued task that couldn't start has no run of its own, so its latest one says nothing.
+  if (previous.status === "working" && !askedForUser(saved, latestRun)) return;
+  return {
+    task: saved,
+    action: needsInputActions[saved.needsInputReason ?? "question"],
+    attention: true,
+  };
 }
 
 /** `movedTo` names the column a merge button sent the task to, when that isn't where it was. */

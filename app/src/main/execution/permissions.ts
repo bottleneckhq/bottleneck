@@ -57,7 +57,6 @@ export function createExecutionPermissions(
   tasks: TasksService,
   settings: SettingsService,
   store: ExecutionStore,
-  announce: (taskId: string) => void = () => {},
 ) {
   const live = new Map<string, Live>();
   const observedModes = new Map<ExecutionState["provider"], ExecutionState["modes"]>();
@@ -311,11 +310,6 @@ export function createExecutionPermissions(
               audit(current, "permission.requested", `Permission request ${id} (${request.kind})`);
               syncQuestion(current);
               store.waiting(run.id, true);
-              try {
-                announce(run.taskId);
-              } catch {
-                /* Notifications cannot decide a request. */
-              }
             });
           },
           expire(key) {

@@ -110,7 +110,8 @@ export function ToastHost({
   const [paused, setPaused] = useState(false);
 
   useEffect(() => {
-    const sync = () => setPaused(dialogOpen());
+    // A hidden or fully covered window keeps its toasts until the user can see them.
+    const sync = () => setPaused(document.hidden || dialogOpen());
     const observer = new MutationObserver((changes) => {
       if (
         changes.some(({ type, target, addedNodes, removedNodes }) =>
@@ -131,8 +132,12 @@ export function ToastHost({
       attributes: true,
       attributeFilter: ["open"],
     });
+    document.addEventListener("visibilitychange", sync);
     sync();
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", sync);
+    };
   }, []);
 
   return (

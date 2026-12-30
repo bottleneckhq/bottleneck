@@ -70,14 +70,6 @@ function reason(message: string): TaskNeedsInputReason {
   return "question";
 }
 
-/** What the desktop tells the user when an agent turn leaves a task waiting on them. */
-export interface TaskNotice {
-  kind: "completed" | "needs_input";
-  taskTitle: string;
-  projectName: string | null;
-  reason: TaskNeedsInputReason | null;
-}
-
 /** `model` when Bottleneck saw the exact version; otherwise the session whose transcript has it. */
 interface UnrecordedClaudeModel {
   task: Task;
@@ -95,11 +87,8 @@ export function createExecutionStore(
   attachments?: AttachmentsService,
   /** Where conversations run, with access to General's folder. Without it they run in General's. */
   botFolder: string | null = null,
-  /**
-   * Called when an agent finishes its work, with the task before and after. Returns whether the
-   * card's new column put the agent back to work.
-   */
-  onFinished?: (before: Task, after: Task) => boolean,
+  /** Called when an agent finishes its work, with the task before and after. */
+  onFinished?: (before: Task, after: Task) => void,
 ) {
   const runs = createRunsRepository(db);
   const events = createEventsRepository(db);
@@ -138,19 +127,6 @@ export function createExecutionStore(
       deviceId,
     });
     log("event", event.id, timestamp);
-  }
-  function notice(
-    task: Task,
-    kind: TaskNotice["kind"],
-    needsInputReason: TaskNeedsInputReason | null,
-  ): TaskNotice {
-    const project = projects.get(task.projectId);
-    return {
-      kind,
-      taskTitle: task.title,
-      projectName: project && project.deletedAt === null ? project.name : null,
-      reason: needsInputReason,
-    };
   }
   /** Runs asked to name their changes. A run never outlives this process, so neither does this. */
   const askedForCommit = new Set<string>();
@@ -506,19 +482,11 @@ export function createExecutionStore(
         if (waiting && task.status === "needs_input") tasks.recordActivity(task.id);
       });
     },
-    /**
-     * Returns what to tell the user, or null when the task isn't waiting on them. `outcome` is what
-     * the turn left, for the board's rules.
-     */
-    finish(
-      runId: string,
-      result: SessionResult,
-      crashed = false,
-      outcome?: TurnOutcome,
-    ): TaskNotice | null {
+    /** Ends a run and moves its task on. `outcome` is what the turn left, for the board's rules. */
+    finish(runId: string, result: SessionResult, crashed = false, outcome?: TurnOutcome): void {
       return transaction(db, () => {
         const previous = runs.get(runId);
-        if (!previous || previous.status === "exited") return null;
+        if (!previous || previous.status === "exited") return;
         const timestamp = Math.max(now(), previous.updatedAt + 1);
         saveRun({
           ...previous,
@@ -534,7 +502,6 @@ export function createExecutionStore(
           updatedAt: timestamp,
         });
         const task = taskRecords.get(previous.taskId);
-        let notify: TaskNotice | null = null;
         let finished: Task | null = null;
         if (task?.status === "working") {
           const needsInput = reason(result.message);
@@ -554,12 +521,6 @@ export function createExecutionStore(
             outcome,
           );
           if (!crashed && status === "pending_approval") finished = updated;
-          // Crashes found at startup show on the board; they aren't news worth a toast.
-          // A conversation has nothing to review; its icon shows the unread reply.
-          if (!crashed && status === "pending_approval" && !task.conversation)
-            notify = notice(task, "completed", null);
-          if (!crashed && status === "needs_input")
-            notify = notice(task, "needs_input", needsInput);
         } else {
           // The user already moved the task on, such as by stopping it at a permission request.
           tasks.recordActivity(previous.taskId);
@@ -576,20 +537,14 @@ export function createExecutionStore(
         );
         db.prepare("DELETE FROM meta WHERE key = ?").run(processKey(runId));
         // After the exit event, so instructions the column sends follow this run's reply.
-        if (task && finished && onFinished?.(task, finished)) return null;
-        return notify;
+        if (task && finished) onFinished?.(task, finished);
       });
     },
-    fail(
-      task: Task,
-      message: string,
-      needsInput: TaskNeedsInputReason = reason(message),
-    ): TaskNotice | null {
+    fail(task: Task, message: string, needsInput: TaskNeedsInputReason = reason(message)): void {
       return transaction(db, () => {
-        if (taskRecords.get(task.id)?.status !== "queued") return null;
+        if (taskRecords.get(task.id)?.status !== "queued") return;
         tasks.update({ id: task.id, status: "needs_input", needsInputReason: needsInput });
         activity(task.id, null, "run.start_failed", message);
-        return notice(task, "needs_input", needsInput);
       });
     },
     /** Claude tasks whose runs saved only an alias, with what is known about the version used. */

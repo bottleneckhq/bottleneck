@@ -50,6 +50,7 @@ import {
 } from "./project-groups";
 import { errorMessage, isExternalRun } from "./task-display";
 import { lastPermissionModesKey } from "../../../shared/permission-modes";
+import { createAgentWatch } from "../toasts/agent-watch";
 import { mergeOutcome, taskToast } from "../toasts/task-toasts";
 import type { PublishToast } from "../toasts/use-toasts";
 
@@ -129,6 +130,7 @@ export function useBoard(publishToast: PublishToast) {
   const [lastModes, setLastModes] = useState<unknown>(null);
   const savedVisibility = useRef<unknown>(null);
   const savedDefaults = useRef<z.output<Operations["settings.update"]["input"]>["value"]>(null);
+  const [agentWatch] = useState(createAgentWatch);
   const request = useRef(0);
   const mounted = useRef(false);
   const writing = useRef(false);
@@ -177,6 +179,8 @@ export function useBoard(publishToast: PublishToast) {
       setProjects(projectResult.projects);
       setProjectGroups(readProjectGroups(groupsResult.setting?.value));
       setTasks(taskResult.tasks);
+      for (const outcome of agentWatch.refreshed(taskResult.tasks, runResult.runs))
+        publishToast(taskToast(outcome));
       setEpics(epicResult.epics);
       // Unchanged columns keep their identity, so polling doesn't disturb the board editor.
       setColumns((current) =>
@@ -207,7 +211,7 @@ export function useBoard(publishToast: PublishToast) {
     } finally {
       if (mounted.current && generation === request.current) setLoading(false);
     }
-  }, []);
+  }, [agentWatch, publishToast]);
 
   useEffect(() => {
     mounted.current = true;
@@ -243,7 +247,9 @@ export function useBoard(publishToast: PublishToast) {
     }
   }
 
-  function acceptTask({ task }: { task: Task }) {
+  /** Shows a saved task. Use `acceptMove` when the save set its status. */
+  function acceptTask({ task }: { task: Task }, setsStatus = false) {
+    agentWatch.saved(task, setsStatus);
     setTasks((current) => {
       const remaining = current.filter((item) => item.id !== task.id);
       if (task.deletedAt !== null) return remaining;
@@ -252,6 +258,8 @@ export function useBoard(publishToast: PublishToast) {
       );
     });
   }
+
+  const acceptMove = (result: { task: Task }) => acceptTask(result, true);
 
   function acceptEpic({ epic }: { epic: Epic }) {
     setEpics((current) =>
@@ -319,14 +327,14 @@ export function useBoard(publishToast: PublishToast) {
       return result;
     }
     try {
-      return await mutate(() => api.call("tasks.move", input), acceptTask);
+      return await mutate(() => api.call("tasks.move", input), acceptMove);
     } catch (reason) {
       // Only the main process can tell whether the task's worktree holds work that would be lost.
       if (!errorMessage(reason).includes(unmergedWorkError)) throw reason;
     }
     if (!window.confirm(showTitle ? `${task.title}\n\n${discardWarning}` : discardWarning))
       return null;
-    return mutate(() => api.call("tasks.move", { ...input, discardUnmerged: true }), acceptTask);
+    return mutate(() => api.call("tasks.move", { ...input, discardUnmerged: true }), acceptMove);
   }
 
   return {
@@ -360,7 +368,8 @@ export function useBoard(publishToast: PublishToast) {
     createTask: async (input: z.input<Operations["tasks.create"]["input"]>) =>
       (await mutate(() => api.call("tasks.create", input), acceptTask)).task,
     updateTask: async (input: z.input<Operations["tasks.update"]["input"]>) =>
-      (await mutate(() => api.call("tasks.update", input), acceptTask)).task,
+      (await mutate(() => api.call("tasks.update", input), input.status ? acceptMove : acceptTask))
+        .task,
     /**
      * Saves a task in the background, without disabling the board or waiting for its other changes.
      * `onSaved` runs before the board shows the saved task.
@@ -388,7 +397,7 @@ export function useBoard(publishToast: PublishToast) {
       await refresh().catch(() => {});
     },
     respondTask: async (input: z.input<Operations["tasks.respond"]["input"]>) =>
-      (await mutate(() => api.call("tasks.respond", input), acceptTask)).task,
+      (await mutate(() => api.call("tasks.respond", input), acceptMove)).task,
     archiveTask: async (id: string) =>
       (await mutate(() => api.call("tasks.delete", { id }), acceptTask)).task,
     createEpic: async (input: z.input<Operations["epics.create"]["input"]>) =>

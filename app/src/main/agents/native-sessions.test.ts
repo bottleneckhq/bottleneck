@@ -340,7 +340,7 @@ test("public API → native process → live approval → one resumed action →
     settings = createSettingsService(db, deviceId);
   const store = createExecutionStore(db, deviceId, tasks, settings);
   const permissions = createExecutionPermissions(db, tasks, settings, store);
-  const dispatcher = createDispatcher(store, codexSessionAdapter, vi.fn(), vi.fn(), permissions);
+  const dispatcher = createDispatcher(store, codexSessionAdapter, vi.fn(), permissions);
   const handlers = createHandlers({
     appVersion: "0.0.0",
     projects: createProjectsService(db, deviceId),

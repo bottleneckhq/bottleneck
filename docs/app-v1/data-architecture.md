@@ -566,8 +566,17 @@ be changed independently.
 
 Settings → Notifications stores `ui.toastDurationSeconds` as an app-scoped
 integer from 1 to 60. Missing or invalid values default to 5 seconds. Toasts
-count only the time when they are neither hovered nor focused and no modal is
-open. Saving a new duration also updates the countdown for visible toasts.
+count only the time when they are neither hovered nor focused, no modal is
+open, and the window isn't hidden or fully covered. Saving a new duration also
+updates the countdown for visible toasts.
+
+The board shows a toast when a refresh finds that a queued or working task moved
+to Review or Needs input. This includes sessions tracked by the CLI. It compares
+each refresh with the tasks it last showed, so the user's own moves and work that
+finished while the window was closed show none. Neither do runs a restart cut
+short or terminal sessions the user interrupted. A permission request that
+follows another before the next refresh shows no second toast. The bot's conversation isn't on the board; its button shows an unread dot
+instead. The app sends no system notifications.
 
 Mod settings calls are restricted to their own app namespace: mods cannot
 read/write project or core settings through `settings.*`. Declared domain

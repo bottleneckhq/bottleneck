@@ -61,8 +61,7 @@ function setup(path = ":memory:") {
   const store = createExecutionStore(db, deviceId, tasks, settings);
   const { adapter, started } = fakeAdapter();
   const report = vi.fn();
-  const notify = vi.fn();
-  const dispatcher = createDispatcher(store, adapter, report, notify);
+  const dispatcher = createDispatcher(store, adapter, report);
   // These tests drive each tick explicitly; pending fake children are closed in cleanup.
   const project = () => {
     const id = uuidv7(),
@@ -103,7 +102,6 @@ function setup(path = ":memory:") {
     dispatcher,
     started,
     report,
-    notify,
     project,
     firstProject,
     draft,
@@ -531,47 +529,18 @@ test("an authentication failure is persisted and does not automatically retry", 
   expect(f.started).toHaveLength(1);
 });
 
-test("a finished turn notifies with the task and project names", async () => {
+test("a task that cannot start needs input", () => {
   const f = setup();
-  f.queue();
-  f.dispatcher.tick();
-  expect(f.notify).not.toHaveBeenCalled();
-  await complete(f, 0);
-  expect(f.notify).toHaveBeenCalledTimes(1);
-  expect(f.notify).toHaveBeenCalledWith({
-    kind: "completed",
-    taskTitle: "Build it",
-    projectName: "Repo",
-    reason: null,
-  });
-});
-
-test("a failed turn notifies with the reason the task needs input", async () => {
-  const f = setup();
-  f.queue();
-  f.dispatcher.tick();
-  await complete(f, 0, { ok: false, cancelled: false, message: "Authentication failed." });
-  expect(f.notify).toHaveBeenCalledTimes(1);
-  expect(f.notify).toHaveBeenCalledWith({
-    kind: "needs_input",
-    taskTitle: "Build it",
-    projectName: "Repo",
-    reason: "auth",
-  });
-});
-
-test("a task that cannot start notifies that it needs input", () => {
-  const f = setup();
-  f.queue();
+  const task = f.queue();
   f.db.prepare("DELETE FROM project_device_local").run();
   f.dispatcher.tick();
-  expect(f.notify).toHaveBeenCalledTimes(1);
-  expect(f.notify).toHaveBeenCalledWith(
-    expect.objectContaining({ kind: "needs_input", reason: "question" }),
-  );
+  expect(f.tasks.get(task.id)).toMatchObject({
+    status: "needs_input",
+    needsInputReason: "question",
+  });
 });
 
-test("cancelled turns and turns that continue with a queued reply stay silent", async () => {
+test("a turn continues with a queued reply, and cancelling it returns the task to draft", async () => {
   const f = setup();
   const task = f.queue();
   const replies = createTaskRepliesService(f.db, f.deviceId, f.tasks);
@@ -580,33 +549,7 @@ test("cancelled turns and turns that continue with a queued reply stay silent", 
   await complete(f, 0);
   expect(f.started).toHaveLength(2);
   await complete(f, 1, cancelled);
-  expect(f.notify).not.toHaveBeenCalled();
-});
-
-test("recovered crashes stay silent because the board already shows them", () => {
-  const f = setup();
-  const task = f.queue();
-  const { run } = f.store.start(task);
-  expect(f.store.finish(run.id, success, true)).toBeNull();
-  expect(f.notify).not.toHaveBeenCalled();
-});
-
-test("a failing notifier is reported without losing the task state or other results", async () => {
-  const f = setup();
-  f.notify.mockImplementationOnce(() => {
-    throw new Error("no notification daemon");
-  });
-  const first = f.queue(),
-    second = f.queue(f.project().id);
-  f.dispatcher.tick();
-  await complete(f, 0);
-  await complete(f, 1);
-  expect(f.report).toHaveBeenCalledWith(
-    expect.objectContaining({ message: "no notification daemon" }),
-  );
-  expect(f.tasks.get(first.id).status).toBe("pending_approval");
-  expect(f.tasks.get(second.id).status).toBe("pending_approval");
-  expect(f.notify).toHaveBeenCalledTimes(2);
+  expect(f.tasks.get(task.id).status).toBe("draft");
 });
 
 test("claim and finalization roll back task, run, activity, and outbox together", () => {

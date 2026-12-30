@@ -63,8 +63,7 @@ async function setup() {
       return { done, cancel: () => finish({ ok: false, cancelled: true, message: "Stopped" }) };
     },
   };
-  const notify = vi.fn();
-  const dispatcher = createDispatcher(store, adapter, vi.fn(), notify);
+  const dispatcher = createDispatcher(store, adapter, vi.fn());
   const replies = createTaskRepliesService(db, deviceId, tasks);
   const handlers = createHandlers({
     appVersion: "0.0.0",
@@ -114,7 +113,6 @@ async function setup() {
     tasks,
     settings,
     started,
-    notify,
     dispatcher,
     reply,
     db,
@@ -128,15 +126,13 @@ async function setup() {
 }
 
 test("one conversation continues across messages and never lists as a task", async () => {
-  const { client, started, notify, reply } = await setup();
+  const { client, started, reply } = await setup();
   expect(await client.call("conversations.current", {})).toEqual({ task: null });
 
   const first = await client.call("conversations.send", { message: "Hello", provider: "claude" });
   expect(first.task).toMatchObject({ projectId: GENERAL_PROJECT_ID, provider: "claude" });
   expect(started[0]!.request.prompt).toBe("Hello");
   await reply(0);
-  // Nothing to review, so no "Ready for review" notification.
-  expect(notify).not.toHaveBeenCalled();
 
   const second = await client.call("conversations.send", { message: "And today?" });
   expect(second.task.id).toBe(first.task.id);
@@ -148,12 +144,12 @@ test("one conversation continues across messages and never lists as a task", asy
   expect((await client.call("tasks.list", { projectId: GENERAL_PROJECT_ID })).tasks).toEqual([]);
 });
 
-test("a failed turn still notifies", async () => {
-  const { client, started, notify } = await setup();
+test("a failed turn needs input", async () => {
+  const { client, started } = await setup();
   await client.call("conversations.send", { message: "Hello" });
   started[0]!.finish({ ok: false, cancelled: false, message: "The agent crashed" });
   await Promise.resolve();
-  expect(notify).toHaveBeenCalledWith(expect.objectContaining({ kind: "needs_input" }));
+  expect((await client.call("conversations.current", {})).task?.status).toBe("needs_input");
 });
 
 test("the conversation doesn't wait for, or take, General's slot", async () => {

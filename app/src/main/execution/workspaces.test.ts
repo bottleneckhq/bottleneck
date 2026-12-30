@@ -137,7 +137,6 @@ function start(
   const settings = createSettingsService(db, deviceId);
   const replies = createTaskRepliesService(db, deviceId, tasks);
   const report = vi.fn();
-  const notify = vi.fn();
   const sessions: {
     request: SessionRequest;
     finish: (result?: Partial<SessionResult>) => void;
@@ -171,7 +170,7 @@ function start(
     onChange: () => dispatcher.tick(),
     report,
   });
-  const dispatcher = createDispatcher(store, adapter, report, notify, undefined, workspaces);
+  const dispatcher = createDispatcher(store, adapter, report, undefined, workspaces);
   const events = createEventsRepository(db);
   const handlers = createHandlers({
     appVersion: "0.0.0",
@@ -197,7 +196,6 @@ function start(
     handlers,
     sessions,
     report,
-    notify,
     stop: async () => {
       for (const session of sessions) if (!session.finished) session.finish();
       await dispatcher.stop();

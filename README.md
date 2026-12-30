@@ -50,7 +50,8 @@ The experimental journal is off by default. Turn it on in Settings → Experimen
 press ⌘J on any page to add a thought or to-do to a Markdown file that agents in General
 can review with you. Press ⌘J again to open and edit the journal, and Esc to close it.
 Press ⌘B (Ctrl+B on Windows/Linux) to open or close Bot beside the current view.
-In Settings → Notifications, set how many seconds toast messages stay on screen.
+Toasts in the app tell you when an agent finishes or needs you. Bottleneck doesn't send system
+notifications. In Settings → Notifications, set how many seconds toast messages stay on screen.
 Click a toast about one task to open that task.
 After a long break, Bot continues a large conversation in a fresh session with its recent
 messages, which uses less than resending everything. Choose Keep full context to resend it, or

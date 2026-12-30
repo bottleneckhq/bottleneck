@@ -57,7 +57,7 @@ function setup() {
     const settings = createSettingsService(db, deviceId);
     const store = createExecutionStore(db, deviceId, tasks, settings);
     const permissions = createExecutionPermissions(db, tasks, settings, store);
-    const dispatcher = createDispatcher(store, adapter, report, undefined, permissions);
+    const dispatcher = createDispatcher(store, adapter, report, permissions);
     const replies = createTaskRepliesService(db, deviceId, tasks);
     return { tasks, settings, store, permissions, dispatcher, replies };
   }

@@ -281,7 +281,6 @@ test("dispatcher keeps a paused process and cancellation holds its slot until ac
       },
     },
     vi.fn(),
-    vi.fn(),
     f.permissions,
   );
   f.tasks.update({ id: f.task.id, status: "queued" });
@@ -323,7 +322,6 @@ test("deleting a task waiting for permission does not block other finishes or st
       },
     },
     report,
-    vi.fn(),
     f.permissions,
   );
   const queue = (title: string) => {
@@ -405,7 +403,6 @@ describe("questions paused for later", () => {
         },
       },
       report,
-      vi.fn(),
       permissions,
     );
     store.recover();

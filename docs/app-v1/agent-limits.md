@@ -106,7 +106,7 @@ read-only sandbox on Codex. It cannot ask for permission.
    sees Allow once, Deny, a follow-up note field, and the existing Stop action.
    Requests that would leave the boundary or need an unsupported response
    cannot be approved, except a Claude Bash command retried outside the
-   sandbox, which asks in every sandboxed mode (see below). Desktop notifications use the existing notification path.
+   sandbox, which asks in every sandboxed mode (see below). The board shows a toast for the request.
 4. Resolution is transactional before the callback is released. Duplicate,
    expired, cross-task, and non-allowable approvals reject. A note is saved as
    a normal follow-up message; Claude can also receive a denial note directly.

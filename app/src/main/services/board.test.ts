@@ -66,8 +66,8 @@ function setup(layout?: BoardLayout, db = openDatabase(":memory:"), now = Date.n
     const { run, request } = store.start(tasks.get(task.id));
     store.event(run.id, { kind: "run.session", message: "Started", sessionId: "session" });
     const message = ok ? "Finished." : failure;
-    const notice = store.finish(run.id, { ok, cancelled: false, message }, false, outcome);
-    return { prompt: request.prompt, notice };
+    store.finish(run.id, { ok, cancelled: false, message }, false, outcome);
+    return { prompt: request.prompt, status: tasks.get(task.id).status };
   }
   const create = () =>
     tasks.create({ projectId, title: "Task", body: "Build it", provider: "codex" });
@@ -93,7 +93,7 @@ test("cards follow their status on the standard board, and store no placement", 
   await board.move({ id: task.id, columnId: ids.working });
   expect(tasks.get(task.id).status).toBe("queued");
   expect(columnOf(task)).toBe("Queued");
-  expect(runAgent(task).notice?.kind).toBe("completed");
+  expect(runAgent(task).status).toBe("pending_approval");
   expect(columnOf(task)).toBe("Review");
   await board.move({ id: task.id, columnId: ids.done });
   expect(tasks.get(task.id)).toMatchObject({ status: "done" });
@@ -168,7 +168,7 @@ test("an agent review runs once, then waits for the user", async () => {
   const task = create();
   await board.move({ id: task.id, columnId: ids.queued });
   // The work isn't ready to look at until its review ends.
-  expect(runAgent(task)).toEqual({ prompt: "Build it", notice: null });
+  expect(runAgent(task)).toEqual({ prompt: "Build it", status: "queued" });
   expect(tasks.get(task.id).status).toBe("queued");
   expect(columnOf(task)).toBe("Agent review");
 
@@ -177,7 +177,7 @@ test("an agent review runs once, then waits for the user", async () => {
   expect(again.columnOf(task)).toBe("Agent review");
   const second = runAgent(task);
   expect(second.prompt).toBe(review.arrival.action === "run" ? review.arrival.instructions : "");
-  expect(second.notice?.kind).toBe("completed");
+  expect(second.status).toBe("pending_approval");
   expect(columnOf(task)).toBe("Review");
 
   const sent = events
@@ -202,7 +202,7 @@ test("a column never runs an agent twice without the user", () => {
   runAgent(task);
   // Something queued the task again without the user replying to it or moving it.
   tasks.update({ id: task.id, status: "queued" });
-  expect(runAgent(task).notice?.kind).toBe("completed");
+  expect(runAgent(task).status).toBe("pending_approval");
   expect(columnOf(task)).toBe("Agent review");
   expect(tasks.get(task.id).status).toBe("pending_approval");
   expect(kinds(task)).toContain("board.notice");
@@ -212,7 +212,7 @@ test("a failed or stopped agent never moves its card on", () => {
   const { create, columnOf, runAgent, tasks } = setup(presetLayout("agentReview", uuidv7));
   const task = create();
   tasks.update({ id: task.id, status: "queued" });
-  expect(runAgent(task, false).notice?.kind).toBe("needs_input");
+  expect(runAgent(task, false).status).toBe("needs_input");
   expect(columnOf(task)).toBe("Needs input");
   expect(tasks.get(task.id).status).toBe("needs_input");
 });
@@ -223,8 +223,8 @@ test("finished cards go to the column for what their agent left", () => {
   );
   const [changed, answered] = [create(), create()];
   for (const task of [changed, answered]) tasks.update({ id: task.id, status: "queued" });
-  expect(runAgent(changed, true, { unmerged: true, folderChanged: null }).notice?.kind).toBe(
-    "completed",
+  expect(runAgent(changed, true, { unmerged: true, folderChanged: null }).status).toBe(
+    "pending_approval",
   );
   runAgent(answered, true, { unmerged: false, folderChanged: false });
   expect(columnOf(changed)).toBe("Ready to merge");
@@ -253,7 +253,7 @@ test("a rule can hand only some finished cards to another agent", () => {
   for (const task of [changed, answered]) tasks.update({ id: task.id, status: "queued" });
   runAgent(answered, true, { unmerged: false, folderChanged: false });
   expect(columnOf(answered)).toBe("Review");
-  expect(runAgent(changed, true, { unmerged: true, folderChanged: null }).notice).toBeNull();
+  expect(runAgent(changed, true, { unmerged: true, folderChanged: null }).status).toBe("queued");
   expect(tasks.get(changed.id).status).toBe("queued");
   expect(columnOf(changed)).toBe("Agent review");
   runAgent(changed, true, { unmerged: true, folderChanged: null });
