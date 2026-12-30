@@ -458,6 +458,24 @@ it("opens a search result in the same task workspace as its board card", () => {
   expect(registerFromBoard(workspaces)).toEqual(workspaces);
 });
 
+it("opens a search result in a new workspace tab", async () => {
+  mocks.board.tasks = [card("found")];
+  mocks.modal = "search";
+  vi.stubGlobal("window", { ...window, crypto: { randomUUID: () => "pane" } });
+  const search = find(App(), SearchDialog)?.props as ReactModule.ComponentProps<
+    typeof SearchDialog
+  >;
+  mocks.setState.mockClear();
+  mocks.tabs.addWithLayout.mockResolvedValueOnce("new");
+  search.onSelectInTab?.("found");
+  await vi.waitFor(() => expect(mocks.setState).toHaveBeenCalledWith("new"));
+  expect(mocks.setState).toHaveBeenCalledWith(null);
+  expect(mocks.tabs.addWithLayout).toHaveBeenCalledExactlyOnceWith("Task found", {
+    paneId: "pane",
+    content: { kind: "task", id: "found" },
+  });
+});
+
 it("opens a task in a new workspace tab named after it, and reports a failed save", async () => {
   mocks.board.tasks = [card("found")];
   vi.stubGlobal("window", { ...window, crypto: { randomUUID: () => "pane" } });

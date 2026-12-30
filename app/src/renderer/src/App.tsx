@@ -942,6 +942,13 @@ export function App() {
               setModal(null);
               openTaskWorkspace(id);
             }}
+            onSelectInTab={
+              onOpenTaskInTab &&
+              ((id) => {
+                setModal(null);
+                onOpenTaskInTab(id);
+              })
+            }
           />
         )}
         {modal === "journal" && (

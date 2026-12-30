@@ -37,6 +37,7 @@ export function SearchDialog({
   showProjects,
   agent,
   onSelect,
+  onSelectInTab,
   onClose,
 }: {
   tasks: Task[];
@@ -48,6 +49,8 @@ export function SearchDialog({
   /** Offers to search by meaning with this agent. */
   agent: SearchAgent | null;
   onSelect: (id: string) => void;
+  /** Opens the task in a new navbar tab on Cmd/Ctrl+Return. Without it, Return's action runs. */
+  onSelectInTab?: ((id: string) => void) | undefined;
   onClose: () => void;
 }) {
   const [query, setQuery] = useState("");
@@ -105,7 +108,8 @@ export function SearchDialog({
     } else if (event.key === "Enter") {
       event.preventDefault();
       const task = matches[highlighted];
-      if (task) onSelect(task.id);
+      const inTab = event.metaKey || event.ctrlKey;
+      if (task) ((inTab && onSelectInTab) || onSelect)(task.id);
       else if (canAsk) void askAgent();
     }
   }

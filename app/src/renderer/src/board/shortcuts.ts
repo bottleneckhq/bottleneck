@@ -211,6 +211,7 @@ export const shortcutSections: ShortcutSection[] = [
       { keys: ["↓"], description: "Highlight the next matching task" },
       { keys: ["↑"], description: "Highlight the previous matching task" },
       { keys: ["↵"], description: "Open the highlighted task" },
+      { keys: ["⌘", "↵"], description: "Open the highlighted task in a new tab" },
       { keys: ["Esc"], description: "Close search" },
     ],
   },
