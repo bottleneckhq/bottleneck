@@ -24,6 +24,10 @@ const task: Task = {
   tags: [],
 };
 const board: BoardState = {
+  runs: [],
+  inboxMenu: { current: null },
+  systemNotifications: false,
+  saveSystemNotifications: vi.fn(),
   projects: [project],
   projectGroups: [],
   tasks: [task],

@@ -1,5 +1,7 @@
 import { useState } from "react";
 
+import type { BoardState } from "./use-board";
+import { errorMessage } from "./task-display";
 import styles from "../App.module.css";
 import {
   maxToastDuration,
@@ -8,7 +10,14 @@ import {
   type ToastDurationState,
 } from "../toasts/use-toast-duration";
 
-export function NotificationsSettings({ duration }: { duration: ToastDurationState }) {
+export function NotificationsSettings({
+  duration,
+  board,
+}: {
+  duration: ToastDurationState;
+  board: BoardState;
+}) {
+  const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
   const seconds = Number(draft ?? duration.seconds);
   const disabled = duration.loading || duration.saving;
@@ -22,6 +31,31 @@ export function NotificationsSettings({ duration }: { duration: ToastDurationSta
       }}
     >
       <div className={styles.agentSettingsCard}>
+        <label className={styles.limitField}>
+          <span className={styles.agentModeText}>
+            <span>System notifications</span>
+            <small>
+              Show task titles in desktop alerts when Bottleneck is running in the background. Click
+              an alert to open the inbox.
+            </small>
+          </span>
+          <input
+            type="checkbox"
+            checked={board.systemNotifications}
+            disabled={board.busy}
+            onChange={(event) => {
+              setError(null);
+              void board
+                .saveSystemNotifications(event.target.checked)
+                .catch((reason) => setError(errorMessage(reason)));
+            }}
+          />
+        </label>
+        {error && (
+          <p className={styles.error} role="alert">
+            {error}
+          </p>
+        )}
         <label className={styles.limitField}>
           <span className={styles.agentModeText}>
             <span>Toast duration (seconds)</span>

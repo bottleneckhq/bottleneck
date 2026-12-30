@@ -48,7 +48,6 @@ import {
   paneStep,
 } from "./board/shortcuts";
 import {
-  AttentionIcon,
   BoardIcon,
   CloseIcon,
   GearIcon,
@@ -58,6 +57,7 @@ import {
 } from "./board/icons";
 import { ProjectFilter, type ProjectFilterHandle } from "./board/ProjectFilter";
 import { BoardEditor } from "./board/BoardEditor";
+import { Inbox } from "./board/Inbox";
 import { StatusCounter } from "./board/StatusCounter";
 import { epicTitlesById, errorMessage } from "./board/task-display";
 import { findColumn } from "../../shared/board-layout";
@@ -636,16 +636,7 @@ export function App() {
               icon={<span className={styles.pillSpinner} aria-hidden="true" />}
               onSelect={openTaskWorkspace}
             />
-            <StatusCounter
-              statuses={["needs_input", "pending_approval"]}
-              tasks={board.tasks}
-              projects={board.projects}
-              describe={(count) =>
-                `${count} ${count === 1 ? "task needs" : "tasks need"} your attention`
-              }
-              icon={<AttentionIcon />}
-              onSelect={openTaskWorkspace}
-            />
+            <Inbox board={board} onSelect={openTaskWorkspace} />
             <button
               className={styles.iconButton}
               aria-label="Settings"

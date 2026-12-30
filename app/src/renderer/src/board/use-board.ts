@@ -11,6 +11,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { z } from "zod";
 
+import { systemNotificationsSetting } from "../../../shared/notifications";
 import { api } from "../api";
 import { resolveColumn, standardLayout } from "../../../shared/board-layout";
 import {
@@ -51,7 +52,7 @@ import {
 import { errorMessage, isExternalRun } from "./task-display";
 import { lastPermissionModesKey } from "../../../shared/permission-modes";
 import { createAgentWatch } from "../toasts/agent-watch";
-import { mergeOutcome, taskToast } from "../toasts/task-toasts";
+import { batchToast, mergeOutcome, taskToast } from "../toasts/task-toasts";
 import type { PublishToast } from "../toasts/use-toasts";
 
 const warmCacheSetting = {
@@ -119,6 +120,8 @@ export function useBoard(publishToast: PublishToast) {
   const [showWarmCacheIndicators, setShowWarmCacheIndicators] = useState(false);
   const [showTerminalIndicators, setShowTerminalIndicators] = useState(false);
   const [showMergeStatus, setShowMergeStatus] = useState(false);
+  const inboxMenu = useRef<HTMLDivElement>(null);
+  const [systemNotifications, setSystemNotifications] = useState(false);
   const [journalEnabled, setJournalEnabled] = useState(false);
   const [agentSearch, setAgentSearch] = useState<AgentSearchChoice | null>(null);
   const [linkPreferences, setLinkPreferences] = useState<LinkPreferences>(initialLinkPreferences);
@@ -149,6 +152,7 @@ export function useBoard(publishToast: PublishToast) {
         warmCacheResult,
         terminalIndicatorResult,
         mergeStatusResult,
+        notificationsResult,
         journalResult,
         groupsResult,
         agentSearchResult,
@@ -167,6 +171,7 @@ export function useBoard(publishToast: PublishToast) {
         api.call("settings.get", warmCacheSetting),
         api.call("settings.get", terminalIndicatorSetting),
         api.call("settings.get", mergeStatusSetting),
+        api.call("settings.get", systemNotificationsSetting),
         api.call("settings.get", journalSetting),
         api.call("settings.get", projectGroupsSetting),
         api.call("settings.get", agentSearchSetting),
@@ -179,8 +184,30 @@ export function useBoard(publishToast: PublishToast) {
       setProjects(projectResult.projects);
       setProjectGroups(readProjectGroups(groupsResult.setting?.value));
       setTasks(taskResult.tasks);
-      for (const outcome of agentWatch.refreshed(taskResult.tasks, runResult.runs))
-        publishToast(taskToast(outcome));
+      const enabled = notificationsResult.setting?.value === true;
+      setSystemNotifications(enabled);
+      const outcomes = agentWatch.refreshed(taskResult.tasks, runResult.runs);
+      for (const outcome of outcomes) publishToast(taskToast(outcome));
+      if (
+        enabled &&
+        outcomes.length &&
+        !document.hasFocus() &&
+        typeof Notification !== "undefined"
+      ) {
+        try {
+          const notice = batchToast(outcomes)!;
+          const alert = new Notification(notice.message, {
+            body: notice.description ?? "Open the Bottleneck inbox",
+          });
+          alert.onclick = () => {
+            window.focus();
+            inboxMenu.current?.showPopover();
+            alert.close();
+          };
+        } catch {
+          // Desktop notifications are best effort. Keep refreshing the board if the OS refuses.
+        }
+      }
       setEpics(epicResult.epics);
       // Unchanged columns keep their identity, so polling doesn't disturb the board editor.
       setColumns((current) =>
@@ -342,6 +369,15 @@ export function useBoard(publishToast: PublishToast) {
     projects,
     projectGroups,
     tasks,
+    runs,
+    inboxMenu,
+    systemNotifications,
+    saveSystemNotifications: async (value: boolean) => {
+      await mutate(
+        () => api.call("settings.update", { ...systemNotificationsSetting, value }),
+        ({ setting }) => setSystemNotifications(setting.value === true),
+      );
+    },
     epics,
     runningTaskIds,
     cliTaskIds,

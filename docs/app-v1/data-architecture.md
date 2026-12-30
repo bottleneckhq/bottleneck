@@ -576,7 +576,23 @@ each refresh with the tasks it last showed, so the user's own moves and work tha
 finished while the window was closed show none. Neither do runs a restart cut
 short or terminal sessions the user interrupted. A permission request that
 follows another before the next refresh shows no second toast. The bot's conversation isn't on the board; its button shows an unread dot
-instead. The app sends no system notifications.
+instead.
+
+The shell rebuilds the inbox from `tasks.list` and `runs.list` on each board
+refresh, including the first one. Each non-cancelled exit for a listed task
+has one entry keyed by run ID. The latest result can double as a current review
+or failure. Live permission requests use the waiting run ID and update time.
+Current start failures use the `run.start_failed` event ID from the activity
+preview. Other requests without a matching run use task ID and update time.
+Requests disappear when resolved, while run history remains until the task
+leaves the board data. The app-scoped `ui.inboxRead` array records IDs opened
+from the inbox or marked read together. Missing state means everything is unread.
+
+The app-scoped boolean `ui.systemNotifications` defaults to false. When enabled,
+the unfocused shell sends a desktop notification for each batch of new agent
+toasts. Main checks the saved preference and trusted top-level frame before
+granting notification access. Clicking the alert opens the inbox. There is no
+background service or replay of alerts after restart.
 
 Mod settings calls are restricted to their own app namespace: mods cannot
 read/write project or core settings through `settings.*`. Declared domain

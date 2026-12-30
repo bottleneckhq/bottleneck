@@ -46,6 +46,7 @@ export function activityPreviewSource(
 export interface TaskActivityPreview {
   text: string;
   question?: boolean;
+  startFailure?: { id: string; time: number };
 }
 
 export interface ActivityExcerpt extends TaskActivityPreview {
@@ -86,11 +87,16 @@ export async function readActivityPreview(
         return { text: "", newestEventId };
       const relevant =
         kind === "needs_input"
-          ? event.kind === "run.start_failed" ||
-            event.kind === "run.interrupted" ||
+          ? event.kind === "run.interrupted" ||
             (event.runId === runId && event.kind === "run.exited")
           : event.runId === runId &&
             (event.kind === "agent.message" || (kind === "result" && event.kind === "run.exited"));
+      if (kind === "needs_input" && event.kind === "run.start_failed")
+        return {
+          text: previewText(event.message ?? ""),
+          newestEventId,
+          startFailure: { id: event.id, time: event.createdAt },
+        };
       if (relevant && event.message?.trim())
         return { text: previewText(event.message), newestEventId };
     }

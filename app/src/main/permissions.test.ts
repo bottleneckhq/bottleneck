@@ -14,7 +14,12 @@ test.each([undefined, dev])("clipboard writes are limited to the app shell (dev:
     session: { setPermissionRequestHandler: setRequest, setPermissionCheckHandler: setCheck },
   } as unknown as WebContents;
   const window = { webContents: contents } as BrowserWindow;
-  registerPermissions(window, (url) => isTrustedAppUrl(url, devUrl, file));
+  let enabled = false;
+  registerPermissions(
+    window,
+    (url) => isTrustedAppUrl(url, devUrl, file),
+    () => enabled,
+  );
   const request = setRequest.mock.calls[0]?.[0];
   const check = setCheck.mock.calls[0]?.[0];
   if (!request || !check) throw new Error("Both permission handlers must be registered");
@@ -36,8 +41,12 @@ test.each([undefined, dev])("clipboard writes are limited to the app shell (dev:
     { contents: {} as WebContents, details, granted: false },
     { contents: null, details, granted: false },
   ];
+  enabled = true;
   for (const candidate of cases) {
     expect(check(candidate.contents, "clipboard-sanitized-write", "", candidate.details)).toBe(
+      candidate.granted,
+    );
+    expect(check(candidate.contents, "notifications", "", candidate.details)).toBe(
       candidate.granted,
     );
     // Requests always carry a URL and a WebContents; missing context is checked above.
@@ -53,6 +62,7 @@ test.each([undefined, dev])("clipboard writes are limited to the app shell (dev:
     }
   }
 
+  enabled = false;
   for (const permission of ["clipboard-read", "media", "notifications", "unknown"] as const) {
     const callback = vi.fn();
     expect(check(contents, permission, "", details)).toBe(false);

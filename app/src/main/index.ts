@@ -25,6 +25,7 @@ import { createTaskRepliesService } from "./services/task-replies.js";
 import { createAttachmentsService } from "./services/attachments.js";
 import { prepareImage } from "./attachment-images.js";
 import { isTrustedAppUrl } from "./security.js";
+import { systemNotificationsSetting } from "../shared/notifications.js";
 import { registerPermissions } from "./permissions.js";
 import { registerBrowser } from "./browser.js";
 import { createMergeConfirmation } from "./merge-confirmation.js";
@@ -346,7 +347,11 @@ async function start(): Promise<void> {
       isTrustedUrl,
       background: backgroundLaunch,
     });
-    registerPermissions(window, isTrustedUrl);
+    registerPermissions(
+      window,
+      isTrustedUrl,
+      () => settings.get(systemNotificationsSetting)?.value === true,
+    );
     registerAppMenu(
       window,
       process.platform === "darwin" ? () => void manageBrowserExtension(window) : undefined,

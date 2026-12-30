@@ -131,7 +131,9 @@ export function SettingsDialog({
           {page === "projects" && <ProjectsSettings />}
           {page === "agents" && <AgentsSettings board={board} />}
           {page === "appearance" && <Appearance theme={theme} />}
-          {page === "notifications" && <NotificationsSettings duration={toastDuration} />}
+          {page === "notifications" && (
+            <NotificationsSettings board={board} duration={toastDuration} />
+          )}
           {page === "mods" && (
             <ModsSettings
               mods={mods}

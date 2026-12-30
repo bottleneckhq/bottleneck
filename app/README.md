@@ -123,6 +123,17 @@ verification. A multi-card drop summarizes the confirmed outcomes, and the board
 reports any individual failures. Notifications pause while hovered, focused, or
 behind a dialog.
 
+Open **Inbox** next to Settings to catch up across projects. The badge counts
+unread items. Current requests appear above run history, including results from
+the CLI. Select an item to open its task and mark it read. **Mark all read** also
+covers older runs below the fold. Reading a request never approves or dismisses it.
+Use **Unread only** to find outstanding items.
+
+In **Settings → Notifications**, turn on **System notifications** to receive
+alerts for new agent toasts while the app is running in the background.
+These can show task titles. Click one to open the inbox. When the app is
+closed, check the inbox on your next launch.
+
 ### Customize the board
 
 Open **Settings → Board → Edit board**, or click **⋯** in a column's header. Every
