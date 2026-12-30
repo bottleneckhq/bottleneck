@@ -1401,6 +1401,7 @@ export function TaskDetail({
         taskUpdatedAt={task.updatedAt}
         onOriginalImageCount={setOriginalImageCount}
         onContextUsage={setContextUsage}
+        fold={board.collapsePreviousTurns}
         active={active}
         compacting={compactionPending}
       />

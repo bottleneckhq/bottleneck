@@ -79,6 +79,12 @@ const conversationWidthSetting = {
   key: conversationWidthKey,
 } as const;
 
+const collapsePreviousTurnsSetting = {
+  scope: "app",
+  projectId: null,
+  key: "ui.collapsePreviousTurns",
+} as const;
+
 type SavedBoard = z.output<Operations["board.get"]["output"]>;
 
 export function useBoard(publishToast: PublishToast) {
@@ -117,6 +123,7 @@ export function useBoard(publishToast: PublishToast) {
   const [linkPreferences, setLinkPreferences] = useState<LinkPreferences>(initialLinkPreferences);
   const [conversationWidth, setConversationWidth] =
     useState<ConversationWidth>(initialConversationWidth);
+  const [collapsePreviousTurns, setCollapsePreviousTurns] = useState(false);
   const { cardWorkspaces, watch: watchWorkspace } = useWorkspaceCards(tasks, showMergeStatus);
   /** Raw `agent.lastPermissionModes` value; read it with `lastPermissionMode`. */
   const [lastModes, setLastModes] = useState<unknown>(null);
@@ -145,6 +152,7 @@ export function useBoard(publishToast: PublishToast) {
         agentSearchResult,
         linksResult,
         conversationWidthResult,
+        collapsePreviousTurnsResult,
         columnsResult,
       ] = await Promise.all([
         api.call("projects.list", {}),
@@ -162,6 +170,7 @@ export function useBoard(publishToast: PublishToast) {
         api.call("settings.get", agentSearchSetting),
         api.call("settings.get", linksSetting),
         api.call("settings.get", conversationWidthSetting),
+        api.call("settings.get", collapsePreviousTurnsSetting),
         api.call("board.get", {}),
       ]);
       if (!mounted.current || generation !== request.current) return;
@@ -185,6 +194,7 @@ export function useBoard(publishToast: PublishToast) {
       setJournalEnabled(journalResult.setting?.value === true);
       setAgentSearch(readAgentSearch(agentSearchResult.setting?.value));
       setConversationWidth(readConversationWidth(conversationWidthResult.setting?.value));
+      setCollapsePreviousTurns(collapsePreviousTurnsResult.setting?.value === true);
       // Unchanged preferences keep their identity, so polling doesn't render every link.
       const links = readLinkPreferences(linksResult.setting?.value);
       setLinkPreferences((current) =>
@@ -335,6 +345,7 @@ export function useBoard(publishToast: PublishToast) {
     journalEnabled,
     linkPreferences,
     conversationWidth,
+    collapsePreviousTurns,
     agentSearch,
     /** The agent the search dialog offers, or null when agent search is off. */
     searchAgent: searchAgent(agentSearch, defaults, visibility),
@@ -451,6 +462,12 @@ export function useBoard(publishToast: PublishToast) {
       await mutate(
         () => api.call("settings.update", { ...conversationWidthSetting, value }),
         ({ setting }) => setConversationWidth(readConversationWidth(setting.value)),
+      );
+    },
+    saveCollapsePreviousTurns: async (value: boolean) => {
+      await mutate(
+        () => api.call("settings.update", { ...collapsePreviousTurnsSetting, value }),
+        ({ setting }) => setCollapsePreviousTurns(setting.value === true),
       );
     },
     saveVisibility: async (next: AgentVisibility) => {

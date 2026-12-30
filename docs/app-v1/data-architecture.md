@@ -488,9 +488,9 @@ units. The final entry carries the reply ending into turn completion so the
 [worktree merge subject](worktrees.md) can be extracted.
 
 Task Detail splits activity into turns: one or more messages, then the work and response that
-followed. Every turn but the latest folds to one line. A message sent while an agent runs
-belongs to the next turn, and one typed in that run's terminal, which has a `runId`, to the
-current one. The conversation with Bottleneck's agent uses the same turns without folding them.
+followed. With `ui.collapsePreviousTurns` on, every turn but the latest folds to one line.
+A message sent while an agent runs belongs to the next turn, and one typed in that run's
+terminal, which has a `runId`, to the current one. The conversation with Bottleneck's agent uses the same turns without folding them.
 User prompts, follow-ups, and answers appear in right-aligned message bubbles. Opening an earlier
 turn shows its messages above the activity and responses.
 
@@ -545,7 +545,8 @@ worktree is ready. Past worktree artifacts keep their merge history.
 | `board.layout`                  | App; the board's columns, their rules, and the column for each status. Missing means the standard board. Written only by `board.save`. |
 | `board.previousLayout`          | App; the layout before the last save, for **Undo last save**. Written only by `board.save`. |
 | `ui.links`                      | App; `{ web, file }`, what a click on a link does, edited in Settings → General. `web` is `pane` (default) or `browser`; `file` is `app` (default), which previews files in Bottleneck when it can, or `defaultApp`. |
-| `ui.conversationWidth`          | App; widest the text in a task's conversation gets: `narrow` (88ch), `standard` (110ch, default), `wide` (140ch), or `full` (no limit); edited in Settings → Appearance. |
+| `ui.conversationWidth`          | App; widest the text in a task's conversation gets: `narrow` (88ch), `standard` (110ch, default), `wide` (140ch), or `full` (no limit); edited in Settings → General. |
+| `ui.collapsePreviousTurns`      | App; boolean, defaults to false, edited in Settings → General. Folds every turn but the latest to one line in a task's conversation. |
 | `ui.mods`                       | App; disabled mod IDs in `disabledIds` and mod order in `order`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `ui.projectGroups`              | App; the project filter's groups as `{ groups: [{ id, name, projectIds }] }` in display order. A project is in at most one group. IDs of deleted projects are ignored                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `ui.showWarmCacheIndicators`    | App; boolean, defaults to false, edited in Settings → Experimental. Shows a flame beside the board card timestamp for an eligible warm prompt cache.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |

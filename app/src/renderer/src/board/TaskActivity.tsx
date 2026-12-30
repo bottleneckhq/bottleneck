@@ -30,7 +30,7 @@ export function TaskActivity({
   taskUpdatedAt,
   onOriginalImageCount,
   onContextUsage,
-  fold = true,
+  fold = false,
   active = true,
   compacting = false,
 }: {
@@ -225,7 +225,7 @@ export function TaskActivity({
     observer.observe(element);
     for (const child of element.children) observer.observe(child);
     return () => observer.disconnect();
-  }, [events, loading, error, compacting]);
+  }, [events, loading, error, compacting, fold]);
   useEffect(() => {
     // Continue through pages of hidden tool results, or fill a viewport with little output.
     const element = feed.current;

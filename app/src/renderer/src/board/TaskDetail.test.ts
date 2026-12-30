@@ -39,6 +39,8 @@ const board: BoardState = {
   linkPreferences: { web: "pane", file: "app" },
   conversationWidth: "standard",
   saveConversationWidth: vi.fn(async () => {}),
+  collapsePreviousTurns: false,
+  saveCollapsePreviousTurns: vi.fn(async () => {}),
   saveLinkPreferences: vi.fn(async () => {}),
   agentSearch: null,
   searchAgent: null,

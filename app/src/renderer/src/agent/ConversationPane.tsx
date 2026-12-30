@@ -213,7 +213,6 @@ export function ConversationPane({
               taskUpdatedAt={task.updatedAt}
               onOriginalImageCount={ignore}
               onContextUsage={setContextUsage}
-              fold={false}
             />
           </OpenLinkInPane>
         ) : (

@@ -15,7 +15,6 @@ import { GeneralSettings } from "./GeneralSettings";
 import { NotificationsSettings } from "./NotificationsSettings";
 import { ProjectsSettings } from "./ProjectsSettings";
 import { errorMessage } from "./task-display";
-import type { ConversationWidth } from "./preferences";
 import type { BoardState } from "./use-board";
 import type { ToastDurationState } from "../toasts/use-toast-duration";
 
@@ -131,7 +130,7 @@ export function SettingsDialog({
           {page === "board" && <BoardSettings layout={board.layout} onEdit={onEditBoard} />}
           {page === "projects" && <ProjectsSettings />}
           {page === "agents" && <AgentsSettings board={board} />}
-          {page === "appearance" && <Appearance theme={theme} board={board} />}
+          {page === "appearance" && <Appearance theme={theme} />}
           {page === "notifications" && <NotificationsSettings duration={toastDuration} />}
           {page === "mods" && (
             <ModsSettings
@@ -222,7 +221,7 @@ function ExperimentalSettings({ board }: { board: BoardState }) {
   );
 }
 
-function Appearance({ theme, board }: { theme: ThemeState; board: BoardState }) {
+function Appearance({ theme }: { theme: ThemeState }) {
   const [error, setError] = useState<string | null>(null);
   const colorSchemeName = useId();
 
@@ -246,25 +245,6 @@ function Appearance({ theme, board }: { theme: ThemeState; board: BoardState }) 
             </option>
           ))}
         </select>
-      </label>
-      <label>
-        Conversation width
-        <select
-          value={board.conversationWidth}
-          disabled={board.loading || board.busy}
-          onChange={(event) => {
-            setError(null);
-            board
-              .saveConversationWidth(event.target.value as ConversationWidth)
-              .catch((reason) => setError(errorMessage(reason)));
-          }}
-        >
-          <option value="narrow">Narrow</option>
-          <option value="standard">Standard</option>
-          <option value="wide">Wide</option>
-          <option value="full">Full width</option>
-        </select>
-        <small>The widest the text in a task’s conversation gets.</small>
       </label>
       <fieldset className={styles.colorSchemes} disabled={!theme.ready}>
         <legend>Color scheme</legend>

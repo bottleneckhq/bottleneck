@@ -10,6 +10,7 @@ import {
   validExecutionLimit,
   type ExecutionLimits,
 } from "../../../shared/execution";
+import { ConversationSettings } from "./ConversationSettings";
 import { LinkSettings } from "./LinkSettings";
 import { errorMessage } from "./task-display";
 import { TerminalFolderSettings } from "./TerminalFolderSettings";
@@ -136,6 +137,7 @@ export function GeneralSettings({ board }: { board: BoardState }) {
         Each agent is a separate CLI process, and agents running at once share your subscription’s
         rate limits.
       </p>
+      <ConversationSettings board={board} />
       <TerminalFolderSettings />
       <LinkSettings board={board} />
     </div>

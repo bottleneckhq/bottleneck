@@ -36,8 +36,8 @@ interface Message {
 const byYou = "You";
 
 /**
- * The task's history as a ledger, with times in a gutter. Earlier turns fold to one line, and the
- * message that started a turn stays in view while the turn is read.
+ * The task's history as a ledger, with times in a gutter. Earlier turns can fold to one line, and
+ * the message that started a turn stays in view while the turn is read.
  */
 export function TaskActivityTimeline({
   turns,
@@ -45,7 +45,7 @@ export function TaskActivityTimeline({
   runs,
   prompt,
   promptCreatedAt,
-  fold = true,
+  fold = false,
   compacting = false,
   ...context
 }: TimelineContext & {

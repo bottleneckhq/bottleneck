@@ -78,7 +78,7 @@ it("puts the time worked beside the folded commands and the finish time beside t
   expect(html).toContain(">All done.</div>");
 });
 
-it("folds every turn but the latest, and keeps the latest prompt in view", () => {
+it("folds every turn but the latest when asked, and keeps the latest prompt in view", () => {
   const turns = [
     turn("original", [], [event("one", "agent.message", { message: "First answer" })]),
     turn(
@@ -87,13 +87,13 @@ it("folds every turn but the latest, and keeps the latest prompt in view", () =>
       [event("two", "agent.message", { message: "Second answer" })],
     ),
   ];
-  const folded = render({ turns });
+  const folded = render({ turns, fold: true });
   expect(folded).toMatch(/<details[^>]*><summary>.*Original prompt.*<\/summary><\/details>/);
   expect(folded).not.toContain("First answer");
   expect(folded).toContain(`aria-label="Latest prompt, ${fullTime(finished)}"`);
   expect(folded).toContain("Second answer");
 
-  const open = render({ turns, fold: false });
+  const open = render({ turns });
   expect(open).toContain(`aria-label="Prompt, ${fullTime(asked)}"`);
   expect(open).toContain("First answer");
 });
