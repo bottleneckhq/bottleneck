@@ -301,18 +301,17 @@ test("a late snapshot does not hide a view that has been shown again", async () 
   expect(view.getVisible()).toBe(true);
 });
 
-test("takes the keyboard back from a focused page only when it leaves the screen", async () => {
-  const { view, contents, request, shell } = await openBrowser();
-  contents.focused = true;
-  await request({ action: "show", id, bounds });
-  await request({ action: "hide", id, snapshot: true });
-  expect(shell.focus).not.toHaveBeenCalled();
-
-  await request({ action: "show", id, bounds });
-  await request({ action: "hide", id, snapshot: false });
-  expect(shell.focus).toHaveBeenCalledOnce();
-  expect(view.getVisible()).toBe(false);
-});
+test.each([true, false])(
+  "takes the keyboard back from a focused page when hiding it (snapshot: %s)",
+  async (snapshot) => {
+    const { view, contents, request, shell } = await openBrowser();
+    contents.focused = true;
+    await request({ action: "show", id, bounds });
+    await request({ action: "hide", id, snapshot });
+    expect(shell.focus).toHaveBeenCalledOnce();
+    expect(view.getVisible()).toBe(false);
+  },
+);
 
 function pressCommand(
   contents: PageContents,

@@ -18,6 +18,7 @@ import {
   type BrowserState,
 } from "../../../shared/browser";
 import { RefreshIcon } from "../board/icons";
+import { isPlain } from "../board/shortcuts";
 import { errorMessage } from "../board/task-display";
 import { ToastDismiss } from "../toasts/use-toasts";
 import styles from "./Browser.module.css";
@@ -142,6 +143,7 @@ export function BrowserPane({
   const restoring = useRef(Boolean(initialUrl));
   // The journal note was opened from the page, which gets the keyboard back afterwards.
   const returning = useRef(false);
+  const hasKeyboard = useRef(false);
   showing.current.shown = shown;
 
   function call(request: BrowserRequest) {
@@ -151,18 +153,39 @@ export function BrowserPane({
     });
   }
 
+  /** A page under a toast or menu would be hidden with the keyboard, so the shell keeps it. */
+  function focusPage() {
+    if (!isOverlapped(page.current)) void call({ action: "focus", id });
+  }
+
+  useEffect(() => {
+    const elsewhere = () => {
+      hasKeyboard.current = false;
+    };
+    document.addEventListener("focusin", elsewhere);
+    return () => document.removeEventListener("focusin", elsewhere);
+  }, []);
+
   useEffect(() => {
     let current = true;
     const unsubscribe = window.bottleneck.onBrowserEvent((event) => {
       if (event.id !== id) return;
-      if (event.type === "state") setState(event.state);
-      else if (event.type === "focus") {
+      if (event.type === "state") {
+        setState(event.state);
+        return;
+      }
+      if (event.type === "focus") {
         // The shell keeps its focused element while the page has the keyboard. Left alone, it
         // would get focus again with the shell, and could send focus back here or misreport
         // the current pane.
         if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+        hasKeyboard.current = true;
         latest.current.onFocus();
-      } else if (event.shortcut.key.toLowerCase() === "l" && !event.shortcut.shiftKey) {
+        return;
+      }
+      // Anything else focusing in the shell, or a shortcut, moves the keyboard from the page.
+      hasKeyboard.current = false;
+      if (event.shortcut.key.toLowerCase() === "l" && !event.shortcut.shiftKey) {
         address.current?.focus();
         address.current?.select();
       } else {
@@ -219,19 +242,21 @@ export function BrowserPane({
       setSnapshot(null);
       // Workspace focuses the address bar while a saved page loads. Hand over once it appears.
       if (restoring.current && edit === null && document.activeElement === address.current)
-        void call({ action: "focus", id });
+        focusPage();
       restoring.current = false;
-      if (returning.current && document.activeElement === document.body)
-        void call({ action: "focus", id });
+      if (returning.current && document.activeElement === document.body) focusPage();
       returning.current = false;
       // A click on the placeholder kept focus in the shell until the native page returned.
-      if (document.activeElement === page.current) void call({ action: "focus", id });
+      if (document.activeElement === page.current) focusPage();
       return;
     }
     if (!showing.current.placed) return;
     showing.current.placed = "";
     // While covered, a picture of the page stands in for it.
     const wanted = active && hasPage;
+    // Main takes the keyboard back from a hidden page. Hold its place to return it after.
+    if (wanted && hasKeyboard.current && document.activeElement === document.body)
+      page.current?.focus({ preventScroll: true });
     let current = true;
     void window.bottleneck
       .browser({ action: "hide", id, snapshot: wanted })
@@ -340,7 +365,12 @@ export function BrowserPane({
         data-pane-focus={hasPage ? "" : undefined}
         tabIndex={-1}
         onFocus={() => {
-          if (showing.current.shown) void call({ action: "focus", id });
+          if (showing.current.shown) focusPage();
+        }}
+        onKeyDown={(event) => {
+          // Typing meant for the covered page mustn't run the shell's single-key shortcuts.
+          if (!shown && hasPage && isPlain(event.nativeEvent) && event.key !== "Escape")
+            event.preventDefault();
         }}
         onClick={(event) => {
           if (shown || !active || !hasPage || covered) return;
