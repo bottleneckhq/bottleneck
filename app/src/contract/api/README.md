@@ -227,6 +227,11 @@ saved by hour, so usage stays after an agent deletes its logs. A null `cost` mea
 price. `taskId` is the task whose run recorded the session. It is null for sessions
 without a run, and for tasks `tasks.list` leaves out: archived tasks and Bot chats.
 
+`system.metrics({})` reads this computer's CPU, memory, GPU, network, disk space, battery, and
+processes. A metric the computer can't report is null. Processes have a name, app, and
+the `taskId` of the task whose agent started them, but no path, arguments, or user. `cpuPercent` is 100 for
+one full core. Nothing is sampled between calls, and calls within a second share a sample.
+
 Mod calls additionally enforce enabled state and manifest-declared operations.
 Their `settings.*` calls are restricted to app scope and rewritten by main to
 the caller's namespace. [The mod contract](../../../../docs/app-v1/mods.md)

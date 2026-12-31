@@ -209,6 +209,36 @@ const examples = {
       prices: { source: "bundled", updatedAt: 1 },
     },
   },
+  "system.metrics": {
+    input: {},
+    output: {
+      checkedAt: 1,
+      uptimeSeconds: 60,
+      cpu: { model: "Apple M3 Pro", usagePercent: 25, cores: [50, 0], loadAverage: [1, 2, 3] },
+      memory: {
+        totalBytes: 16,
+        usedBytes: 8,
+        compressedBytes: null,
+        swapUsedBytes: 0,
+        pressure: "normal",
+      },
+      gpu: null,
+      network: { receivedPerSecond: 1.5, sentPerSecond: 0 },
+      disk: { totalBytes: 100, freeBytes: 40 },
+      battery: { percent: 80, charging: true },
+      processes: [
+        {
+          pid: 10,
+          parentPid: 1,
+          name: "node",
+          app: null,
+          cpuPercent: 150,
+          memoryBytes: 4,
+          taskId: id,
+        },
+      ],
+    },
+  },
   "agents.catalog": { input: { provider: "codex" }, output: { provider: "codex", models: [] } },
   "meta.versions": {
     input: {},

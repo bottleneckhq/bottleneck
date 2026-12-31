@@ -11,6 +11,7 @@ import { copyDataFolder, databaseFile } from "./db/data-folder.js";
 import { migrate } from "./db/migrate.js";
 import { migrations } from "./db/migrations/index.js";
 import { createHandlers } from "./handlers.js";
+import { createSystemMetrics } from "./system/metrics.js";
 import { createUsageHistory } from "./usage/history.js";
 import { createModelPrices } from "./usage/prices.js";
 import { createUsageReports, sessionTasks } from "./usage/report.js";
@@ -262,6 +263,7 @@ async function start(): Promise<void> {
     epics: createEpicsService(db, deviceId, tasks),
     conversations: createConversationsService(db, deviceId, tasks, replies),
     usageReports,
+    systemMetrics: createSystemMetrics({ agentProcesses: taskDispatcher.agentProcesses }),
     async confirmMerge(details) {
       const window = BrowserWindow.getAllWindows()[0];
       if (!window || window.isDestroyed() || !window.isVisible()) return null;

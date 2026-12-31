@@ -30,7 +30,7 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-function fakeAdapter() {
+function fakeAdapter(processId?: number) {
   const started: {
     request: SessionRequest;
     event: (event: SessionEvent) => void;
@@ -45,13 +45,13 @@ function fakeAdapter() {
       });
       const cancel = vi.fn();
       started.push({ request, event, finish, cancel });
-      return { done, cancel };
+      return { done, cancel, ...(processId === undefined ? {} : { processId }) };
     },
   };
   return { adapter, started };
 }
 
-function setup(path = ":memory:") {
+function setup(path = ":memory:", processId?: number) {
   const db = openDatabase(path);
   databases.push(db);
   migrate(db, migrations);
@@ -59,7 +59,7 @@ function setup(path = ":memory:") {
   const tasks = createTasksService(db, deviceId);
   const settings = createSettingsService(db, deviceId);
   const store = createExecutionStore(db, deviceId, tasks, settings);
-  const { adapter, started } = fakeAdapter();
+  const { adapter, started } = fakeAdapter(processId);
   const report = vi.fn();
   const dispatcher = createDispatcher(store, adapter, report);
   // These tests drive each tick explicitly; pending fake children are closed in cleanup.
@@ -176,6 +176,17 @@ test("rebuild idle checks include live and stopping processes until their exit i
   expect(f.dispatcher.isIdle()).toBe(false);
   await complete(f, 0, cancelled);
   expect(f.dispatcher.isIdle()).toBe(true);
+});
+
+test("agent processes are linked to their task only while they run", async () => {
+  const f = setup(":memory:", 4321);
+  expect(f.dispatcher.agentProcesses()).toEqual([]);
+  const task = f.queue();
+  f.dispatcher.tick();
+  expect(f.dispatcher.agentProcesses()).toEqual([{ pid: 4321, taskId: task.id }]);
+  await complete(f, 0);
+  f.dispatcher.tick();
+  expect(f.dispatcher.agentProcesses()).toEqual([]);
 });
 
 test("rebuild idle checks include persisted attempts that this dispatcher doesn't own", () => {

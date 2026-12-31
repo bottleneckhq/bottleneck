@@ -158,6 +158,23 @@ test("bundled Terminal starts enabled and stays off once disabled", async () => 
   expect(await enabled()).toBe(true);
 });
 
+test("Performance is enabled by default, and only mods that declare system metrics can read them", async () => {
+  const { manifest } = bundledMods.find((item) => item.manifest.id === "bottleneck.performance")!;
+  await install("bundled", manifest);
+  const read = vi.fn(() => Promise.reject(new Error("unread")));
+  handlers["system.metrics"] = read;
+  const mods = registry();
+  const { pages } = await mods.list();
+  expect(pages.find((page) => page.manifest.id === manifest.id)?.enabled).toBe(true);
+
+  expect(await mods.invoke(personal.id, request("system.metrics", {}))).toMatchObject({
+    error: { code: "forbidden" },
+  });
+  expect(read).not.toHaveBeenCalled();
+  await mods.invoke(manifest.id, request("system.metrics", {}));
+  expect(read).toHaveBeenCalledOnce();
+});
+
 test("Git Visualizer requires an explicit enable before it can use the shell", async () => {
   const { manifest } = bundledMods.find(
     (item) => item.manifest.id === "bottleneck.git-visualizer",

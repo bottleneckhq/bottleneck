@@ -401,6 +401,13 @@ export function createDispatcher(
         tick();
       }
     },
+    /** Running agents' processes. Each leads its own process group. Bot's aren't a task's. */
+    agentProcesses: () =>
+      [...processes.values()].flatMap(({ taskId, handle }) =>
+        handle.processId === undefined || store.tasks.get(taskId)?.conversation
+          ? []
+          : [{ pid: handle.processId, taskId }],
+      ),
     isIdle: () =>
       !stopping &&
       processes.size === 0 &&

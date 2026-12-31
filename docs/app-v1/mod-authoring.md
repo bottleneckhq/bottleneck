@@ -240,7 +240,8 @@ Declare only the operations the mod uses. Users see this list in Settings →
 Mods. Storage needs `settings.get` to read and `settings.update` to write.
 
 Installed mod IDs are reserved, including the bundled `bottleneck.terminal`,
-`bottleneck.code-diff`, `bottleneck.git-visualizer`, and `bottleneck.notes`.
+`bottleneck.code-diff`, `bottleneck.git-visualizer`, `bottleneck.notes`, and
+`bottleneck.performance`.
 To customize a bundled mod, copy it and give it a new ID. The copied script is
 readable JavaScript.
 Each file must be at most 4 MiB.
@@ -493,9 +494,28 @@ starting, asking, or finishing. Other changes, such as a card move, add only 1 m
 | `agents.catalog`     | `{ provider }`                                                                                          | `{ provider, models: { id, label, isDefault, supportedEfforts, defaultEffort }[] }` |
 | `agents.usage`       | `{ provider }`                                                                                          | `{ provider, checkedAt, observedAt, primary, weekly, detail }`                      |
 | `usage.report`       | `{ range: "24h" \| "7d" \| "30d" \| "90d" \| "1y" }`                             | `{ range, checkedAt, periods, sessions, usage: { period, provider, model, taskId, tokens, cost }[], unreadable, prices }`; all agent sessions on this device, with estimated cost in US dollars. `taskId` is null for sessions with no listed task |
+| `system.metrics`     | `{}` | `{ checkedAt, uptimeSeconds, cpu, memory, gpu, network, disk, battery, processes }`: this computer's performance now. See [System metrics](#system-metrics) |
 | `meta.versions`      | `{}`                                                                                                    | `{ apiVersion, minSupportedVersion, latestVersion }`                                |
 | `settings.get`       | Use `sdk.storage.get`                                                                                   |                                                                                     |
 | `settings.update`    | Use `sdk.storage.set`                                                                                   |                                                                                     |
+
+### System metrics
+
+`system.metrics` reads this computer's performance:
+
+- `cpu`: `model`, `usagePercent`, `cores` (percent for each), and `loadAverage` over 1, 5, and 15 minutes.
+- `memory`: `totalBytes`, `usedBytes`, and `compressedBytes`, `swapUsedBytes`, and `pressure`
+  (`normal`, `warning`, or `critical`), which can each be null.
+- `gpu` (`{ usagePercent }`), `network` (`{ receivedPerSecond, sentPerSecond }` in bytes),
+  `disk` (`{ totalBytes, freeBytes }`), and `battery` (`{ percent, charging }`). Each is null when
+  this computer can't report it.
+- `processes`: `{ pid, parentPid, name, app, cpuPercent, memoryBytes, taskId }[]`, or null when
+  unavailable, such as outside macOS. `cpuPercent` is 100 for one full core, so it can be higher, and is
+  null without an earlier reading. `app` is the app it belongs to or was started from. `taskId` is the
+  task whose agent started it. Both can be null.
+
+The first call takes about a second. Poll no more than every two seconds, and only while visible.
+Process names show what the user is running, so don't send them to an agent or save them unless the user asks.
 
 Entity fields:
 

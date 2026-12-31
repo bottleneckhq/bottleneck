@@ -9986,6 +9986,309 @@ exports[`operation contracts are stable 1`] = `
         "type": "object",
       },
     },
+    "system.metrics": {
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object",
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "battery": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "charging": {
+                    "type": "boolean",
+                  },
+                  "percent": {
+                    "maximum": 100,
+                    "minimum": 0,
+                    "type": "number",
+                  },
+                },
+                "required": [
+                  "percent",
+                  "charging",
+                ],
+                "type": "object",
+              },
+              {
+                "type": "null",
+              },
+            ],
+          },
+          "checkedAt": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer",
+          },
+          "cpu": {
+            "additionalProperties": false,
+            "properties": {
+              "cores": {
+                "items": {
+                  "maximum": 100,
+                  "minimum": 0,
+                  "type": "number",
+                },
+                "type": "array",
+              },
+              "loadAverage": {
+                "items": {
+                  "minimum": 0,
+                  "type": "number",
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array",
+              },
+              "model": {
+                "type": "string",
+              },
+              "usagePercent": {
+                "maximum": 100,
+                "minimum": 0,
+                "type": "number",
+              },
+            },
+            "required": [
+              "model",
+              "usagePercent",
+              "cores",
+              "loadAverage",
+            ],
+            "type": "object",
+          },
+          "disk": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "freeBytes": {
+                    "minimum": 0,
+                    "type": "number",
+                  },
+                  "totalBytes": {
+                    "minimum": 0,
+                    "type": "number",
+                  },
+                },
+                "required": [
+                  "totalBytes",
+                  "freeBytes",
+                ],
+                "type": "object",
+              },
+              {
+                "type": "null",
+              },
+            ],
+          },
+          "gpu": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "usagePercent": {
+                    "maximum": 100,
+                    "minimum": 0,
+                    "type": "number",
+                  },
+                },
+                "required": [
+                  "usagePercent",
+                ],
+                "type": "object",
+              },
+              {
+                "type": "null",
+              },
+            ],
+          },
+          "memory": {
+            "additionalProperties": false,
+            "properties": {
+              "compressedBytes": {
+                "anyOf": [
+                  {
+                    "minimum": 0,
+                    "type": "number",
+                  },
+                  {
+                    "type": "null",
+                  },
+                ],
+              },
+              "pressure": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "normal",
+                      "warning",
+                      "critical",
+                    ],
+                    "type": "string",
+                  },
+                  {
+                    "type": "null",
+                  },
+                ],
+              },
+              "swapUsedBytes": {
+                "anyOf": [
+                  {
+                    "minimum": 0,
+                    "type": "number",
+                  },
+                  {
+                    "type": "null",
+                  },
+                ],
+              },
+              "totalBytes": {
+                "minimum": 0,
+                "type": "number",
+              },
+              "usedBytes": {
+                "minimum": 0,
+                "type": "number",
+              },
+            },
+            "required": [
+              "totalBytes",
+              "usedBytes",
+              "compressedBytes",
+              "swapUsedBytes",
+              "pressure",
+            ],
+            "type": "object",
+          },
+          "network": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "receivedPerSecond": {
+                    "minimum": 0,
+                    "type": "number",
+                  },
+                  "sentPerSecond": {
+                    "minimum": 0,
+                    "type": "number",
+                  },
+                },
+                "required": [
+                  "receivedPerSecond",
+                  "sentPerSecond",
+                ],
+                "type": "object",
+              },
+              {
+                "type": "null",
+              },
+            ],
+          },
+          "processes": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "app": {
+                      "anyOf": [
+                        {
+                          "minLength": 1,
+                          "type": "string",
+                        },
+                        {
+                          "type": "null",
+                        },
+                      ],
+                    },
+                    "cpuPercent": {
+                      "anyOf": [
+                        {
+                          "minimum": 0,
+                          "type": "number",
+                        },
+                        {
+                          "type": "null",
+                        },
+                      ],
+                    },
+                    "memoryBytes": {
+                      "minimum": 0,
+                      "type": "number",
+                    },
+                    "name": {
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                    "parentPid": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer",
+                    },
+                    "pid": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer",
+                    },
+                    "taskId": {
+                      "anyOf": [
+                        {
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                          "type": "string",
+                        },
+                        {
+                          "type": "null",
+                        },
+                      ],
+                    },
+                  },
+                  "required": [
+                    "pid",
+                    "parentPid",
+                    "name",
+                    "app",
+                    "cpuPercent",
+                    "memoryBytes",
+                    "taskId",
+                  ],
+                  "type": "object",
+                },
+                "type": "array",
+              },
+              {
+                "type": "null",
+              },
+            ],
+          },
+          "uptimeSeconds": {
+            "minimum": 0,
+            "type": "number",
+          },
+        },
+        "required": [
+          "checkedAt",
+          "uptimeSeconds",
+          "cpu",
+          "memory",
+          "gpu",
+          "network",
+          "disk",
+          "battery",
+          "processes",
+        ],
+        "type": "object",
+      },
+    },
     "tasks.answerQuestion": {
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",

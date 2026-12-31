@@ -272,6 +272,59 @@ export const operations = {
       }),
     }),
   ),
+  /** This computer's performance now. A metric it can't report is null. */
+  "system.metrics": operation(
+    "system.metrics",
+    z.object({}),
+    z.object({
+      checkedAt: z.number().int().nonnegative(),
+      uptimeSeconds: z.number().nonnegative(),
+      cpu: z.object({
+        model: z.string(),
+        usagePercent: z.number().min(0).max(100),
+        /** Each core's use. */
+        cores: z.array(z.number().min(0).max(100)),
+        /** Over 1, 5, and 15 minutes. */
+        loadAverage: z.array(z.number().nonnegative()).length(3),
+      }),
+      memory: z.object({
+        totalBytes: z.number().nonnegative(),
+        usedBytes: z.number().nonnegative(),
+        compressedBytes: z.number().nonnegative().nullable(),
+        swapUsedBytes: z.number().nonnegative().nullable(),
+        pressure: z.enum(["normal", "warning", "critical"]).nullable(),
+      }),
+      gpu: z.object({ usagePercent: z.number().min(0).max(100) }).nullable(),
+      network: z
+        .object({
+          receivedPerSecond: z.number().nonnegative(),
+          sentPerSecond: z.number().nonnegative(),
+        })
+        .nullable(),
+      /** The volume with the user's home folder. */
+      disk: z
+        .object({ totalBytes: z.number().nonnegative(), freeBytes: z.number().nonnegative() })
+        .nullable(),
+      battery: z.object({ percent: z.number().min(0).max(100), charging: z.boolean() }).nullable(),
+      processes: z
+        .array(
+          z.object({
+            pid: z.number().int().nonnegative(),
+            parentPid: z.number().int().nonnegative(),
+            /** Only the program's name. Paths and arguments can hold private information. */
+            name: z.string().min(1),
+            /** The app it belongs to or was started from. */
+            app: z.string().min(1).nullable(),
+            /** 100 is one full core. Null until there is an earlier reading to compare with. */
+            cpuPercent: z.number().nonnegative().nullable(),
+            memoryBytes: z.number().nonnegative(),
+            /** The task whose agent started it. */
+            taskId: uuidV7Schema.nullable(),
+          }),
+        )
+        .nullable(),
+    }),
+  ),
   "agents.catalog": operation(
     "agents.catalog",
     z.object({ provider: agentProviderSchema }),

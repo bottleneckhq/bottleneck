@@ -22,6 +22,7 @@ import type { TaskRepliesService } from "./services/task-replies.js";
 import type { ExecutionPermissions } from "./execution/permissions.js";
 import { createTaskDiffs } from "./execution/task-diffs.js";
 import type { MergeApproval, Workspaces } from "./execution/workspaces.js";
+import type { SystemMetrics } from "./system/metrics.js";
 import type { UsageReports } from "./usage/report.js";
 import type { AttachmentsService } from "./services/attachments.js";
 
@@ -42,6 +43,7 @@ export interface HandlerDeps {
   epics?: EpicsService;
   conversations?: ConversationsService;
   usageReports?: UsageReports;
+  systemMetrics?: SystemMetrics;
   /** Resolves with the approved commit message, or null when the user cancels. */
   confirmMerge?: (details: MergeApproval) => Promise<MergeAnswer | null>;
 }
@@ -63,6 +65,7 @@ export function createHandlers({
   epics,
   conversations,
   usageReports,
+  systemMetrics,
   confirmMerge,
 }: HandlerDeps): Handlers {
   const diffs = workspaces && createTaskDiffs(workspaces);
@@ -252,6 +255,7 @@ export function createHandlers({
         }
       : {}),
     ...(usageReports ? { "usage.report": usageReports.report } : {}),
+    ...(systemMetrics ? { "system.metrics": systemMetrics.read } : {}),
     "agents.usage": ({ provider }) => getAgentUsage(provider),
     "agents.catalog": async ({ provider }) => {
       if (!isDiscoverable(provider))

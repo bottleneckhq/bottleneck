@@ -297,7 +297,7 @@ Choose **Task List** from a pane menu to see a scrollable column of task cards
 across projects and statuses, most recent activity first. Select a card to open
 its task details. Open workspaces and their layouts return on the next launch.
 
-Terminal, Code Diff, Git Visualizer, and Notes are bundled frontend mods. **Settings → Mods**
+Terminal, Code Diff, Git Visualizer, Notes, and Performance are bundled frontend mods. **Settings → Mods**
 enables or disables pages and reports mod errors. Personal mods load from
 `~/.bottleneck/app/mods/`; `BOTTLENECK_MODS_DIR` selects a separate directory for testing.
 See [the mod format and SDK](../docs/app-v1/mods.md) for the manifest, namespaced
@@ -363,6 +363,7 @@ for the underlying execution flags.
 | `src/main/execution/` | Persisted run lifecycle, queue dispatch, concurrency, and recovery |
 | `src/main/agents/` | Codex/Claude/Grok/Antigravity/OpenCode CLI adapters, output decoding, model catalog, and account usage |
 | `src/main/ipc/` | Sender/version/input/output validation and typed handler dispatch |
+| `src/main/system/` | CPU, memory, and process readings for `system.metrics` |
 | `src/main/mods/` | Manifest/assets, namespaced API access, and mod file watching |
 | `src/main/window.ts` | Hardened BrowserWindow and navigation restrictions |
 | `src/preload/` | The narrow data API and native folder-picker bridge |
@@ -371,7 +372,7 @@ for the underlying execution flags.
 | `src/renderer/mods/` | Browser SDK and self-contained bundled mods |
 | `src/contract/mod/` | Mod manifest and frame-message contracts |
 
-The app implements `agents.catalog`, `agents.usage`, `meta.versions`, `projects.list`, `projects.get`,
+The app implements `agents.catalog`, `agents.usage`, `system.metrics`, `meta.versions`, `projects.list`, `projects.get`,
 `projects.create`, `projects.update`, all existing `tasks.*` operations, `events.list`,
 `settings.get`, `settings.update`, and `runs.list`. The
 [API reference](src/contract/api/README.md) describes each operation. See the
@@ -481,7 +482,7 @@ app session while checking for an update.
 The New task worktree icon uses Microsoft’s VS Code Codicons `worktree` glyph,
 embedded as inline SVG. [Source artwork](https://github.com/microsoft/vscode-codicons/blob/main/src/icons/worktree.svg) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 
-The Code Diff, Git Visualizer, Notes, Task List, Task Detail, and generic mod
+The Code Diff, Git Visualizer, Notes, Performance, Task List, Task Detail, and generic mod
 icons are from [Lucide](https://lucide.dev), embedded as inline SVG.
 [ISC License](https://github.com/lucide-icons/lucide/blob/main/LICENSE), copyright
 Lucide Icons and Contributors.

@@ -3,7 +3,7 @@
 Status: implemented, checked against source on 2026-10-18. This is the current
 mod boundary. See [data architecture](data-architecture.md) for the related persistence rules.
 
-Terminal, Code Diff, Git Visualizer, and Notes are bundled mods. They run through
+Terminal, Code Diff, Git Visualizer, Notes, and Performance are bundled mods. They run through
 the same manifest, asset loader, frame host, and public API bridge as personal
 mods. The board, task detail, project page, composer, settings, and the [Files pane](#files), and the
 [Browser pane](browser.md) remain in the shell for this first slice.
@@ -353,6 +353,33 @@ Escape while typing only leaves the text field; leaving the journal discards tho
 
 Notes declares `settings.get` and `settings.update` for its storage.
 
+## Performance
+
+Performance ships enabled and can be disabled in Settings → Mods. It shows CPU, memory, GPU,
+network, disk space, and battery, with a five-minute history of CPU and memory, and what is
+using them. **Grouped** totals each task and app; expand a row for its processes, or click
+**Open task**. **Processes** lists them all with their IDs. Nothing in it can stop a process.
+
+It declares `system.metrics`, which `app/src/main/system/` answers with Node and commands that
+come with macOS. A command that fails makes only its own metric null. On other platforms,
+the process list, GPU, network, and battery are null. Names are returned without paths, arguments,
+or users, since those can hold secrets. Any enabled mod that declares the operation can read them.
+
+- The mod reads every two seconds while visible, and stops when hidden or paused. Main samples only
+  when asked, and calls within a second share a sample. History is in the page's memory, and time
+  while hidden is a gap in the line.
+- CPU is measured between two samples. For a process, 100% is one full core.
+- Memory by process is the footprint Activity Monitor shows. `top` takes most of a second of CPU
+  time to read it, so it updates about every 15 seconds. A process not read yet shows its resident memory.
+- A process belongs to a task when it descends from the task's agent or is in the agent's process
+  group, which keeps children whose parent has exited. One that starts its own group and then loses its
+  parent isn't linked. Agents started by the CLI aren't linked either.
+- Otherwise a process belongs to the outermost app bundle it runs in, or that of its nearest
+  ancestor, so a shell counts toward its terminal app. Bot, side chats, and Terminal panes count
+  toward Bottleneck.
+
+The chosen view and sort order are saved with `sdk.storage`.
+
 ## Boundaries
 
 A mod can declare `tasks.execution`, `tasks.setPermissionMode`,
@@ -424,7 +451,7 @@ Mod contracts live in `app/src/contract/mod/`. These are new pre-release mod
 and desktop IPC contracts. Existing domain API operations, entity schemas,
 migrations, and operation snapshots are unchanged. Existing Vite builds the SDK
 and compiles Terminal with xterm.js and its WebGL add-on, Code Diff, Git Visualizer,
-and Notes with Marked. The app runs the compiled files, and **Copy
+Notes with Marked, and Performance. The app runs the compiled files, and **Copy
 mod** copies those same files. Compiled mods are not minified, so a copy stays
 readable.
 Electron main uses the native `node-pty` package for terminal sessions.

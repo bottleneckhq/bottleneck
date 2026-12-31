@@ -34,6 +34,8 @@ The bundled Code Diff mod shows pending file changes, or compares any two branch
 Task Detail to open it alongside the task.
 The bundled [Git Visualizer](docs/app-v1/mods.md#git-visualizer) shows a project’s
 commit history as a graph of branches and merges. Enable it in Settings → Mods.
+The bundled [Performance](docs/app-v1/mods.md#performance) mod shows CPU, memory, and other metrics, and
+which tasks, apps, and processes are using them.
 The built-in Files pane browses the task’s checkout, opens linked Markdown and code
 beside the conversation, and edits text files inside the checkout.
 The desktop app displays task references as short labels such as **Task 123455**.
