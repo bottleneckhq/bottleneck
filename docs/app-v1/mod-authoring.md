@@ -173,13 +173,13 @@ variable overrides this directory. Name the folder after the mod ID.
 ```
 
 Bottleneck watches this directory. New, changed, and removed mods reload
-without a restart. A new mod is not offered in panes until the user turns on its
-**Show in new panes** switch in Settings → Mods. Write the JavaScript and CSS before `manifest.json`. A
+without a restart. A new mod is not offered in panes until the user clicks its
+eye icon in Settings → Mods. Write the JavaScript and CSS before `manifest.json`. A
 manifest that names a missing file shows a load error until the file exists.
 
 **Return pasteable JSON** when you cannot write files, for example in a chat.
 The user opens **Settings → Mods → Add mod**, pastes it, and clicks
-**Install mod**, then turns on its **Show in new panes** switch. The object holds the manifest and the file contents as
+**Install mod**, then clicks its eye icon to list it in new panes. The object holds the manifest and the file contents as
 strings:
 
 ```json
@@ -437,7 +437,7 @@ core settings.
   saves made while the user types, and do not save on every animation frame
   or poll.
 - Values remain after disabling a mod or manually removing its folder, and are
-  not device-local. Settings → Mods → **Delete** permanently removes the personal
+  not device-local. Settings → Mods → **Delete mod** permanently removes the personal
   mod's entire source folder and clears its saved data. Reinstalling starts
   fresh. Minimal setting tombstones remain for future sync; other mods' settings
   and application projects, tasks, runs, and events stay intact. Frames cannot
@@ -887,8 +887,8 @@ source is in
 7. You either wrote the folder, with the manifest last, or returned one
    complete JSON object. Updates keep the same `id`.
 
-Tell the user how to see the result: turn on the mod's **Show in new panes**
-switch in Settings → Mods, then press Cmd/Ctrl+T for a new workspace and choose
+Tell the user how to see the result: click the mod's eye icon
+in Settings → Mods to list it in new panes, then press Cmd/Ctrl+T for a new workspace and choose
 `page.title`. Load errors appear in Settings → Mods, where the user can also
 disable or edit the mod. If the page shows an error, ask the user for the
 error message before you change the code.

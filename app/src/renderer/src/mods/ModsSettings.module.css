@@ -1,17 +1,14 @@
 .list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.card {
-  padding: 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
 }
 
-.card[draggable="true"] {
+.row + .row {
+  border-top: 1px solid var(--border);
+}
+
+.row[draggable="true"] {
   cursor: grab;
 }
 
@@ -19,24 +16,71 @@
   opacity: 0.55;
 }
 
-.title {
+.controls {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  padding: 3px 6px;
 }
 
-.grip {
+.controls .grip {
   width: 22px;
-  height: 22px;
-  margin-left: -4px;
   cursor: grab;
 }
 
-.actions {
-  display: flex;
-  flex-wrap: wrap;
+.controls .expand {
+  flex: 1;
+  justify-content: flex-start;
   gap: 8px;
-  margin-top: 8px;
+  min-width: 0;
+  height: 30px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+
+.expand svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--text-dim);
+}
+
+.expand[aria-expanded="false"] svg {
+  transform: rotate(-90deg);
+}
+
+.expand strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bundled {
+  flex: none;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+/* Opens under its button, or above it when there is no room below. */
+.menu {
+  position-area: bottom span-left;
+  position-try-fallbacks: flip-block;
+}
+
+/* Lines up with the mod's name. */
+.details {
+  padding: 0 12px 10px 60px;
+  overflow-wrap: anywhere;
+}
+
+.details p {
+  margin: 0;
+}
+
+.details p + p {
+  margin-top: 4px;
 }
 
 .settingsActions {
@@ -71,13 +115,4 @@
   display: flex;
   gap: 2px;
   border-bottom: 1px solid var(--border);
-}
-
-.title .newPanes {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 8px;
-  margin-left: auto;
-  cursor: pointer;
 }

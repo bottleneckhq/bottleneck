@@ -306,7 +306,7 @@ but unloads its unsent in-memory drafts.
 
 In **Settings → Mods → Add mod**, paste a shared mod's JSON and click
 **Install mod**, or choose **Use example mod** for a working themed page.
-Personal mods have **Edit** and **Copy mod** actions. Saving code reloads the
+Each mod's menu has **Copy mod**; personal mods add **Edit mod** and **Delete mod**. Saving code reloads the
 mod immediately; copying includes its manifest, JavaScript, and CSS, without
 your settings or app data. Replacing an existing personal ID requires an
 explicit checkbox and preserves its saved settings. Bundled mods can be copied

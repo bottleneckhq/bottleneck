@@ -117,14 +117,14 @@ disabled in Settings → Mods, which removes it from the pane picker.
 
 ### Mods in new panes
 
-Each card in Settings → Mods has a **Show in new panes** switch. Turning it off
-removes the mod from the blank pane's list and the pane menu. Unlike **Disable**,
-it changes nothing else: open and restored panes keep the mod, and Code Diff still
+Each row in Settings → Mods has an eye icon that shows or hides the mod in new
+panes. Hiding it removes the mod from the blank pane's list and the pane menu. Unlike
+disabling the mod, it changes nothing else: open and restored panes keep the mod, and Code Diff still
 opens from a task's line counts. A pane's menu always lists the pane's current mod.
 
 Bundled mods are listed by default. A newly added personal mod is not, however it
-was added, until its switch is turned on. Replacing a mod keeps the choice, and
-deleting it forgets it. The switch is off and unavailable while a mod is disabled.
+was added, until its eye icon is clicked. Replacing a mod keeps the choice, and
+deleting it forgets it. The eye is closed and unavailable while a mod is disabled.
 
 The choices are saved as `ui.mods.inNewPanes`, a map of mod ID to boolean. The
 first catalog scan without it records the personal mods already installed as
@@ -527,7 +527,7 @@ describes inputs and how to consume output.
 
 The bundled Terminal is enabled by default. Git Visualizer and personal mods declaring
 `terminal: true` default to disabled. Settings → Mods shows **Can run local commands and read terminal
-output** beside the normal Enable switch. Adding the capability to an enabled
+output** in the mod's expanded details and in its enable switch's tooltip. Adding the capability to an enabled
 mod requires enabling it again. The existing switch covers edits to a mod
 whose shell capability is already enabled. Git Visualizer and personal mods
 require approval on each device.
@@ -557,7 +557,7 @@ Current behavior:
   write, so large collections should be split across keys.
 - A mod cannot list its keys or delete one; `set(key, null)` stores JSON null.
 - Disabling a mod or manually removing its folder keeps stored values.
-  **Delete** in Settings → Mods removes a personal mod's whole source folder
+  **Delete mod** in Settings → Mods removes a personal mod's whole source folder
   and clears its saved values and extra payloads. Minimal setting tombstones
   and outbox entries remain for the future-sync boundary.
 - No per-mod or per-value size limit is enforced.
@@ -574,7 +574,11 @@ separate task database for each mod. The shell owns the `ui.mods` setting,
 `{ disabledIds, order, inNewPanes, terminalDeviceId, terminalEnabledIds }`; runtime mods cannot change that core setting through
 their namespace.
 
-Drag a card in Settings → Mods, or focus its grip and press the up or down
+Settings → Mods lists one row per mod, with an eye icon, an enable switch, and a
+menu holding **Copy mod**, plus **Edit mod** and **Delete mod** for personal mods. Click a
+row's name to show the mod's API operations and other access.
+
+Drag a row in Settings → Mods, or focus its grip and press the up or down
 arrow key, to reorder mods. The order is saved as `ui.mods.order` and the
 catalog returns mods in that order, which the Workspace pane menu and picker
 follow. Mods missing from the order, such as new installs, follow the ordered
@@ -594,7 +598,7 @@ operation already accepted by core.
 Open **Settings → Mods → Add mod**, paste a complete mod, and click
 **Install mod**. **Use example mod** supplies a working task-count page that
 uses theme tokens and needs no build step. The new mod appears in the Workspace
-pane picker once its **Show in new panes** switch is turned on. The installed Electron app loads personal code at runtime.
+pane picker once its eye icon is clicked. The installed Electron app loads personal code at runtime.
 
 **Copy mod** copies a JSON object containing `manifest`, `script`, and `css`.
 The manifest uses the folder format above; `script` is the browser JavaScript
@@ -603,7 +607,7 @@ text and `css` is optional stylesheet text. Providing CSS requires the manifest'
 The existing 4 MiB per-asset limit applies, including UTF-8 size, and pasted
 text is limited to 64 Mi characters before parsing, allowing for JSON escaping.
 
-**Edit** opens a personal mod's name, page title, JavaScript, CSS, and declared
+**Edit mod** opens a personal mod's name, page title, JavaScript, CSS, and declared
 operations as readable fields. **Raw JSON** switches the editor to the complete
 mod in the Copy mod format, so a whole copied mod can be pasted at once. Raw
 edits must keep the mod's manifest ID; installing under another ID uses
