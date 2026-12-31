@@ -113,6 +113,12 @@ page, it first focuses the shell's own contents. Otherwise the shell would look 
 while the page still received every key. When a page gains focus, the pane blurs the
 shell's focused element so it can't reclaim or misreport focus later.
 
+A page that leaves the screen, such as on a tab switch or a load error, gives the keyboard
+back to the shell. A page covered for a moment keeps it. In case a hidden page still holds
+the keyboard, **Show Previous Tab** and **Show Next Tab** are also in the app's Window menu
+(Cmd/Ctrl+Shift+`[` and `]`). The menu only receives keys that neither the shell nor a page
+used, then focuses the shell and sends it the keys.
+
 Pages don't take focus when they load, reload, or redirect. They get it when their pane
 is focused, an address is submitted, or a saved page appears while its address bar has
 focus.

@@ -330,7 +330,12 @@ export function registerBrowser(
           }
         }
         // The page may have closed or been shown again while it was captured.
-        if (views.get(id) === view && placements.get(id) === placement) view.setVisible(false);
+        if (views.get(id) === view && placements.get(id) === placement) {
+          // Without a snapshot the page has left the screen, and mustn't keep the keyboard
+          // there. A page covered for a moment keeps it, so typing carries on afterwards.
+          if (!request.snapshot && contents.isFocused()) focus(window.webContents);
+          view.setVisible(false);
+        }
         return snapshot;
       }
     }

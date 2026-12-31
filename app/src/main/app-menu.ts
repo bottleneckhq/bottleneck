@@ -10,12 +10,15 @@ import { zoomWindow } from "./window.js";
  * About and Check for Updates call `onAbout`, which opens Settings → About in the renderer.
  * The zoom items call `onZoom` with a zoom level step, or null for 100%, because Electron's zoom
  * roles emit no event and the macOS window buttons have to move with the page.
+ * The tab items are a fallback for when neither the shell nor a Browser page takes the keys,
+ * as after a hidden page keeps the keyboard. `onStepTab` receives the bracket to press.
  */
 export function appMenuTemplate(
   platform: NodeJS.Platform,
   onClose: () => void,
   onAbout: () => void,
   onZoom: (step: number | null) => void,
+  onStepTab: (bracket: "[" | "]") => void,
   onBrowserReview?: () => void,
 ): MenuItemConstructorOptions[] {
   const mac = platform === "darwin";
@@ -63,9 +66,23 @@ export function appMenuTemplate(
     },
     {
       label: "Window",
-      submenu: mac
-        ? [{ role: "minimize" }, { role: "zoom" }, { type: "separator" }, { role: "front" }]
-        : [{ role: "minimize" }],
+      submenu: [
+        {
+          label: "Show Previous Tab",
+          accelerator: "CmdOrCtrl+Shift+[",
+          click: () => onStepTab("["),
+        },
+        { label: "Show Next Tab", accelerator: "CmdOrCtrl+Shift+]", click: () => onStepTab("]") },
+        { type: "separator" },
+        ...(mac
+          ? ([
+              { role: "minimize" },
+              { role: "zoom" },
+              { type: "separator" },
+              { role: "front" },
+            ] satisfies MenuItemConstructorOptions[])
+          : [{ role: "minimize" } satisfies MenuItemConstructorOptions]),
+      ],
     },
     ...(mac ? [] : [{ label: "Help", submenu: about }]),
   ];
@@ -81,6 +98,16 @@ export function registerAppMenu(window: BrowserWindow, onBrowserReview?: () => v
     send(ABOUT_REQUEST_CHANNEL),
     (step) => {
       if (!window.isDestroyed()) zoomWindow(window, step);
+    },
+    (bracket) => {
+      if (window.isDestroyed()) return;
+      // Take the keyboard back, then press the keys for the shell's own handler.
+      window.webContents.focus();
+      window.webContents.sendInputEvent({
+        type: "keyDown",
+        keyCode: bracket,
+        modifiers: [process.platform === "darwin" ? "meta" : "control", "shift"],
+      });
     },
     onBrowserReview,
   );
