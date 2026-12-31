@@ -1,4 +1,4 @@
-import type { Task } from "#schema";
+import type { Epic, Project, Task } from "#schema";
 import { createElement, type ReactNode } from "react";
 import type * as ReactModule from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -18,13 +18,24 @@ const tasks = [
   { id: "resize", title: "Resize the overlay", body: "Drag its borders", status: "done" },
   { id: "popup", title: "Popup colors", body: "", status: "draft" },
 ].map((task) => ({ ...task, createdAt: 0, updatedAt: 0, projectId: "p" }) as Task);
+const epics = [
+  {
+    id: "drag",
+    title: "Drag and drop",
+    body: "Pointer interactions",
+    createdAt: 0,
+    updatedAt: 0,
+    projectId: "p",
+  } as Epic,
+];
 const claude = { provider: "claude", model: null } as const;
 const render = (agent: typeof claude | null = claude) =>
   renderToStaticMarkup(
     createElement(SearchDialog, {
       tasks,
-      projects: [],
-      showProjects: false,
+      epics,
+      projects: [{ id: "p", name: "Desktop" } as Project],
+      showProjects: true,
       agent,
       onSelect: vi.fn(),
       onClose: vi.fn(),
@@ -46,9 +57,22 @@ test("offers the agent after the matches, only for a search and when it's on", (
 
 test("highlights the agent's row when nothing matches, and shows the prompt that did", () => {
   state.values = ["zebra", null, null];
-  expect(render()).toMatch(/No matching tasks.*data-highlighted="true"[^>]*><span>Ask Claude/);
+  expect(render()).toMatch(
+    /No matching tasks or epics.*data-highlighted="true"[^>]*><span>Ask Claude/,
+  );
   state.values = ["borders", null, null];
   expect(render()).toContain("<small>Drag its <mark>borders</mark></small>");
+});
+
+test("shows matching epic titles ahead of matching task prompts", () => {
+  expect(render()).not.toContain("Drag and drop");
+  state.values = ["drag", null, null];
+  const html = render();
+  expect(html).toMatch(/data-highlighted="true"[^>]*>.*?<mark>Drag<\/mark> and drop/);
+  expect(html).toMatch(/and drop.*?>Desktop<\/span>.*?>Epic<\/span>/);
+  expect(html.indexOf("and drop")).toBeLessThan(html.indexOf("its borders"));
+  state.values = ["pointer", null, null];
+  expect(render()).toContain("No matching tasks or epics");
 });
 
 test("lists the agent's tasks first, until the search changes", () => {

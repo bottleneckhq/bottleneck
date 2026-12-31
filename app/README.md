@@ -53,10 +53,11 @@ icon on a grouped project's row takes it out of the group without deleting the
 project. An empty group has its own trash icon, which deletes the group.
 Searching lists matching projects and groups, plus the projects in those groups.
 
-Press **⌘K** on any page to search task titles and prompts in a centered dialog.
-Use **↑** and **↓** to highlight a match and **Enter** to open its task workspace.
+Press **⌘K** on any page to search task titles, task prompts, and epic titles.
+Use **↑** and **↓** to highlight a match and **Enter** to open its task workspace or epic detail
+page. Press **⌘Enter** to open the result in a new workspace tab.
 Search covers only the filtered project or group when the project filter is set. Exact
-text comes first, then tasks with every word, then tasks with some of them; titles rank above
+text comes first, then results with every word, then results with some of them. Titles rank above
 prompts, and word endings and small typos still match.
 
 When words aren't enough, choose **Ask Claude to find…** (or Codex) below the matches.

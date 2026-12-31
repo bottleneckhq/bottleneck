@@ -692,9 +692,9 @@ export function Workspace({
           showProjects
           agent={board.searchAgent}
           onClose={() => setPickingTask(null)}
-          onSelect={(id) => {
+          onSelect={(reference) => {
             setPickingTask(null);
-            choose(pickingTask, { kind: "task", id });
+            choose(pickingTask, reference);
           }}
         />
       )}

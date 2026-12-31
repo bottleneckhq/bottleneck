@@ -1,5 +1,6 @@
-import type { Project, Task } from "#schema";
+import type { Epic, Project, Task } from "#schema";
 import type { SearchAgent } from "../../../shared/agent-search";
+import type { Reference } from "../../../shared/task-references";
 import {
   Fragment,
   useEffect,
@@ -15,7 +16,7 @@ import { SearchIcon } from "./icons";
 import { Modal } from "./Modal";
 import { StatusBadge } from "./StatusBadge";
 import { providerLabels, remoteErrorMessage } from "./task-display";
-import { highlightMatches, matchExcerpt, searchTasks, type TextPart } from "./task-search";
+import { highlightMatches, matchExcerpt, searchBoard, type TextPart } from "./task-search";
 
 /** The highlight's ID when it's on the row that asks the agent. */
 const askId = "ask";
@@ -29,9 +30,10 @@ interface AgentSearch {
   error: string;
 }
 
-/** Task search over the current page, limited to the project or group filter when one is set. */
+/** Searches tasks and epic titles within the selected project or group, or across all projects. */
 export function SearchDialog({
   tasks,
+  epics,
   projects,
   scope,
   showProjects,
@@ -41,20 +43,22 @@ export function SearchDialog({
   onClose,
 }: {
   tasks: Task[];
+  /** Omitted by the workspace's task picker. */
+  epics?: Epic[];
   projects: Project[];
   /** The filtered project's or group's name. */
   scope?: string | undefined;
-  /** Shows each task's project, for results that can span several. */
+  /** Shows each result's project, for results that can span several. */
   showProjects: boolean;
   /** Offers to search by meaning with this agent. */
   agent: SearchAgent | null;
-  onSelect: (id: string) => void;
-  /** Opens the task in a new navbar tab on Cmd/Ctrl+Return. Without it, Return's action runs. */
-  onSelectInTab?: ((id: string) => void) | undefined;
+  onSelect: (reference: Reference) => void;
+  /** Opens the result in a new navbar tab on Cmd/Ctrl+Return. Without it, Return's action runs. */
+  onSelectInTab?: ((reference: Reference) => void) | undefined;
   onClose: () => void;
 }) {
   const [query, setQuery] = useState("");
-  // An id, not an index, so the highlight stays on its task when the board reloads.
+  // The result's key keeps it highlighted when the board reloads.
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -64,11 +68,16 @@ export function SearchDialog({
   const text = query.trim();
   const found = agentSearch?.query === text ? agentSearch : null;
   const agentName = agent && providerLabels[agent.provider];
-  const wordMatches = useMemo(() => searchTasks(tasks, query), [tasks, query]);
+  const target = epics ? "tasks and epics" : "tasks";
+  const wordMatches = useMemo(() => searchBoard(tasks, epics ?? [], query), [tasks, epics, query]);
   const picks = (found?.ids ?? []).flatMap((id) => tasks.find((task) => task.id === id) ?? []);
-  const matches = [...picks, ...wordMatches.filter((task) => !picks.includes(task))];
+  const pickIds = new Set(picks.map(({ id }) => id));
+  const matches = [
+    ...picks.map((task) => ({ ...task, kind: "task" as const })),
+    ...wordMatches.filter(({ kind, id }) => kind === "epic" || !pickIds.has(id)),
+  ];
   const canAsk = Boolean(agent && text && tasks.length && (!found || found.status === "failed"));
-  const optionIds = [...matches.map((task) => task.id), ...(canAsk ? [askId] : [])];
+  const optionIds = [...matches.map(({ kind, id }) => `${kind}:${id}`), ...(canAsk ? [askId] : [])];
   const highlighted = Math.max(0, optionIds.indexOf(highlightedId ?? ""));
   const projectNames = new Map(projects.map((project) => [project.id, project.name]));
   useEffect(() => {
@@ -107,16 +116,16 @@ export function SearchDialog({
       if (next) setHighlightedId(next);
     } else if (event.key === "Enter") {
       event.preventDefault();
-      const task = matches[highlighted];
+      const match = matches[highlighted];
       const inTab = event.metaKey || event.ctrlKey;
-      if (task) ((inTab && onSelectInTab) || onSelect)(task.id);
+      if (match) ((inTab && onSelectInTab) || onSelect)({ kind: match.kind, id: match.id });
       else if (canAsk) void askAgent();
     }
   }
 
   return (
     <Modal
-      title="Search tasks"
+      title={`Search ${target}`}
       busy={false}
       onClose={onClose}
       className={styles.searchModal}
@@ -127,12 +136,12 @@ export function SearchDialog({
         <input
           ref={input}
           role="combobox"
-          aria-label="Search tasks"
+          aria-label={`Search ${target}`}
           aria-autocomplete="list"
           aria-expanded="true"
           aria-controls={listId}
           aria-activedescendant={optionIds.length > 0 ? `${listId}-${highlighted}` : undefined}
-          placeholder={scope ? `Search tasks in ${scope}…` : "Search tasks…"}
+          placeholder={scope ? `Search ${target} in ${scope}…` : `Search ${target}…`}
           autoComplete="off"
           spellCheck={false}
           value={query}
@@ -148,11 +157,11 @@ export function SearchDialog({
         ref={list}
         className={`${styles.menuList} ${styles.searchResults}`}
         role="listbox"
-        aria-label="Matching tasks"
+        aria-label={`Matching ${target}`}
       >
-        {matches.map((task, index) => (
+        {matches.map((match, index) => (
           <button
-            key={task.id}
+            key={optionIds[index]}
             id={`${listId}-${index}`}
             type="button"
             role="option"
@@ -162,29 +171,33 @@ export function SearchDialog({
             className={styles.menuItem}
             // Keeps focus in the search field.
             onMouseDown={(event) => event.preventDefault()}
-            onMouseMove={() => setHighlightedId(task.id)}
-            onClick={() => onSelect(task.id)}
+            onMouseMove={() => setHighlightedId(`${match.kind}:${match.id}`)}
+            onClick={() => onSelect({ kind: match.kind, id: match.id })}
           >
             <span className={styles.searchText}>
               <span>
-                <Highlighted parts={highlightMatches(task.title, query)} />
+                <Highlighted parts={highlightMatches(match.title, query)} />
               </span>
-              <Excerpt parts={matchExcerpt(task, query)} />
+              {match.kind === "task" && <Excerpt parts={matchExcerpt(match, query)} />}
             </span>
             <span className={styles.searchMeta}>
               {index < picks.length && <span className={styles.searchPick}>{agentName}</span>}
               {showProjects && (
                 <span className={styles.searchProject}>
-                  {projectNames.get(task.projectId) ?? "Project"}
+                  {projectNames.get(match.projectId) ?? "Project"}
                 </span>
               )}
-              <StatusBadge status={task.status} />
+              {match.kind === "task" ? (
+                <StatusBadge status={match.status} />
+              ) : (
+                <span className={styles.searchPick}>Epic</span>
+              )}
             </span>
           </button>
         ))}
         {matches.length === 0 && (!found || found.status === "failed") && (
           <p className={styles.searchEmpty} role="presentation">
-            {text ? "No matching tasks" : "No tasks yet"}
+            {text ? (epics ? "No matching tasks or epics" : "No matching tasks") : "No tasks yet"}
           </p>
         )}
         {canAsk && (

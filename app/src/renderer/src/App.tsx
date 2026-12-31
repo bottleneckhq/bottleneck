@@ -169,24 +169,24 @@ export function App() {
   const filterGroup = board.projectGroups.find((group) => group.id === chosenFilter);
   // A deleted project or group no longer filters.
   const filterId = filterProject?.id ?? filterGroup?.id ?? "";
+  const projectInFilter = useCallback(
+    (id: string) =>
+      filterGroup ? filterGroup.projectIds.includes(id) : !filterId || id === filterId,
+    [filterGroup, filterId],
+  );
   const visible = useMemo(
-    () =>
-      board.tasks.filter((task) =>
-        filterGroup
-          ? filterGroup.projectIds.includes(task.projectId)
-          : !filterId || task.projectId === filterId,
-      ),
-    [board.tasks, filterGroup, filterId],
+    () => board.tasks.filter(({ projectId }) => projectInFilter(projectId)),
+    [board.tasks, projectInFilter],
+  );
+  const visibleEpics = useMemo(
+    () => board.epics.filter(({ projectId }) => projectInFilter(projectId)),
+    [board.epics, projectInFilter],
   );
 
   /** The workflows of the projects in view, whose columns the board shows. */
   const shownWorkflows = workflowsInView(
     board,
-    board.projects
-      .map(({ id }) => id)
-      .filter((id) =>
-        filterGroup ? filterGroup.projectIds.includes(id) : !filterId || id === filterId,
-      ),
+    board.projects.map(({ id }) => id).filter(projectInFilter),
     filterGroup && board.assignments.groups[filterGroup.id],
   );
   const unreadable = board.problem
@@ -984,21 +984,23 @@ export function App() {
         {modal === "search" && (
           <SearchDialog
             tasks={visible}
+            epics={visibleEpics}
             projects={board.projects}
             scope={filterProject?.name ?? filterGroup?.name}
             showProjects={!filterProject}
             agent={board.searchAgent}
             onClose={() => setModal(null)}
-            onSelect={(id) => {
+            onSelect={(reference) => {
               setModal(null);
-              openTaskWorkspace(id);
+              openReference(reference);
             }}
             onSelectInTab={
-              onOpenTaskInTab &&
-              ((id) => {
-                setModal(null);
-                onOpenTaskInTab(id);
-              })
+              workspaceTabs.tabs
+                ? (reference) => {
+                    setModal(null);
+                    void openReferenceTab(reference);
+                  }
+                : undefined
             }
           />
         )}

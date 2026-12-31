@@ -1,4 +1,4 @@
-import type { Task } from "#schema";
+import type { Epic, Task } from "#schema";
 
 import { compareBoardTasks } from "./task-display";
 
@@ -90,10 +90,11 @@ function fitter(wanted: string) {
 function score(
   phrase: string,
   words: { telling: boolean; best: ReturnType<typeof fitter> }[],
-  task: Task,
+  titleText: string,
+  bodyText: string,
 ): number {
-  const title = collapse(task.title).toLowerCase();
-  const body = collapse(task.body).toLowerCase();
+  const title = collapse(titleText).toLowerCase();
+  const body = collapse(bodyText).toLowerCase();
   const titleWords = new Set(title.match(wordPattern));
   const bodyWords = new Set(body.match(wordPattern));
   let total = 0;
@@ -120,14 +121,31 @@ function score(
  * then some of the words. Recent activity breaks ties, and orders every task when the text is empty.
  */
 export function searchTasks(tasks: readonly Task[], text: string): Task[] {
+  return rankMatches(tasks, text, (task) => task.body);
+}
+
+type SearchResult = ({ kind: "task" } & Task) | ({ kind: "epic" } & Epic);
+
+/** Ranks task titles and prompts alongside epic titles. An empty query shows recent tasks. */
+export function searchBoard(tasks: readonly Task[], epics: readonly Epic[], text: string) {
+  const results: SearchResult[] = tasks.map((task) => ({ ...task, kind: "task" }));
+  if (text.trim()) for (const epic of epics) results.push({ ...epic, kind: "epic" });
+  return rankMatches(results, text, (result) => (result.kind === "task" ? result.body : ""));
+}
+
+function rankMatches<T extends Pick<Task, "id" | "createdAt" | "updatedAt" | "title">>(
+  items: readonly T[],
+  text: string,
+  bodyFor: (item: T) => string,
+): T[] {
   const query = parseQuery(text);
-  if (!query.phrase) return [...tasks].sort(compareBoardTasks);
+  if (!query.phrase) return [...items].sort(compareBoardTasks);
   const words = query.words.map((word) => ({ telling: isTelling(word), best: fitter(word) }));
-  return tasks
-    .map((task) => ({ task, score: score(query.phrase, words, task) }))
+  return items
+    .map((item) => ({ item, score: score(query.phrase, words, item.title, bodyFor(item)) }))
     .filter((match) => match.score > 0)
-    .sort((a, b) => b.score - a.score || compareBoardTasks(a.task, b.task))
-    .map(({ task }) => task);
+    .sort((a, b) => b.score - a.score || compareBoardTasks(a.item, b.item))
+    .map(({ item }) => item);
 }
 
 export interface TextPart {

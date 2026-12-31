@@ -1,4 +1,4 @@
-import { BOARD_COLUMN_IDS, type Task } from "#schema";
+import { BOARD_COLUMN_IDS, type Epic, type Task } from "#schema";
 import type * as ReactModule from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -24,7 +24,7 @@ const mocks = vi.hoisted(() => ({
     defaults: { provider: "codex", model: "deep", effortLevel: "high" },
     visibility: { disabledProviders: [], disabledModels: { codex: ["hidden"] } },
     tasks: [] as Task[],
-    epics: [],
+    epics: [] as Epic[],
     projects: [] as object[],
     projectGroups: [],
     busy: false,
@@ -143,6 +143,7 @@ beforeEach(() => {
   mocks.board.busy = false;
   mocks.board.loading = false;
   mocks.board.tasks = [];
+  mocks.board.epics = [];
   mocks.board.journalEnabled = false;
   mocks.loadCatalog.mockResolvedValue(catalog);
   mocks.apiCall.mockResolvedValue({ setting: null });
@@ -456,7 +457,7 @@ it("opens a search result in the same task workspace as its board card", () => {
     typeof SearchDialog
   >;
   mocks.setState.mockClear();
-  search.onSelect(task.id);
+  search.onSelect({ kind: "task", id: task.id });
   const [registerWorkspace, view] = shown();
   expect(view).toBe("workspace:found");
   const workspaces = registerWorkspace([]);
@@ -471,8 +472,27 @@ it("opens a search result in the same task workspace as its board card", () => {
   expect(registerFromBoard(workspaces)).toEqual(workspaces);
 });
 
-it("opens a search result in a new workspace tab", async () => {
+it("opens an epic search result on its detail page", () => {
+  const epic = { id: "release", title: "Release" } as Epic;
+  mocks.board.epics = [epic];
+  mocks.modal = "search";
+  mocks.view = "first";
+  const search = find(App(), SearchDialog)?.props as ReactModule.ComponentProps<
+    typeof SearchDialog
+  >;
+  expect(search.epics).toEqual([epic]);
+  mocks.setState.mockClear();
+  search.onSelect({ kind: "epic", id: epic.id });
+  expect(mocks.setState.mock.calls).toEqual([[null], [epic.id], ["board"]]);
+});
+
+it.each([
+  ["task", "Task found"],
+  ["epic", "Release"],
+] as const)("opens a %s search result in a new workspace tab", async (kind, title) => {
   mocks.board.tasks = [card("found")];
+  mocks.board.epics = [{ id: "release", title: "Release" } as Epic];
+  const id = kind === "task" ? "found" : "release";
   mocks.modal = "search";
   vi.stubGlobal("window", { ...window, crypto: { randomUUID: () => "pane" } });
   const search = find(App(), SearchDialog)?.props as ReactModule.ComponentProps<
@@ -480,12 +500,12 @@ it("opens a search result in a new workspace tab", async () => {
   >;
   mocks.setState.mockClear();
   mocks.tabs.addWithLayout.mockResolvedValueOnce("new");
-  search.onSelectInTab?.("found");
+  search.onSelectInTab?.({ kind, id });
   await vi.waitFor(() => expect(mocks.setState).toHaveBeenCalledWith("new"));
   expect(mocks.setState).toHaveBeenCalledWith(null);
-  expect(mocks.tabs.addWithLayout).toHaveBeenCalledExactlyOnceWith("Task found", {
+  expect(mocks.tabs.addWithLayout).toHaveBeenCalledExactlyOnceWith(title, {
     paneId: "pane",
-    content: { kind: "task", id: "found" },
+    content: { kind, id },
   });
 });
 
