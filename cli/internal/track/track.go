@@ -215,6 +215,18 @@ func prompt(c *store.Conn, e Event, state session, task *store.Task, place *loca
 	if err := c.Assign(task, e.Provider); err != nil {
 		return err
 	}
+	// The next desktop reply should use the model that actually ran in Codex.
+	if e.Provider == "codex" && e.Model != "" && e.Model != "cli-default" && e.Model != task.Model {
+		task.Model = e.Model
+		if err := c.Edit(task); err != nil {
+			return err
+		}
+		if err := c.AddEvent(task.ID, "", "task.updated", "Task model recorded", map[string]any{
+			"fields": []string{"model"},
+		}); err != nil {
+			return err
+		}
+	}
 	if err := c.StartRun(task, e.Provider, e.Model, e.SessionID, e.Prompt, e.PID); err != nil {
 		return err
 	}

@@ -594,9 +594,6 @@ export async function getAgentUsage(
             try {
               const report = reportSchema.safeParse(JSON.parse(line));
               if (!report.success) continue;
-              // Out of credits, Codex ends on a report with no windows. The one before it still holds.
-              const { primary, secondary } = report.data.payload.rate_limits;
-              if (!primary && !secondary) continue;
               const timestamp = Date.parse(report.data.timestamp);
               if (
                 !Number.isFinite(timestamp) ||
@@ -610,6 +607,7 @@ export async function getAgentUsage(
                 reached = rate_limit_reached_type;
                 reachedAt = timestamp;
               }
+              // Out of credits, Codex ends on a report with no windows. The one before it still holds.
               if (!primary && !secondary) continue;
               if (result.observedAt === null || timestamp >= result.observedAt) {
                 latest = report.data;

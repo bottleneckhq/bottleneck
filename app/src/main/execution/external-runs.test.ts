@@ -38,7 +38,11 @@ function open(path = ":memory:") {
 }
 
 /** A task whose session is open in the user's terminal. */
-function external(status: "running" | "exited" = "running", continuation = false) {
+function external(
+  status: "running" | "exited" = "running",
+  continuation = false,
+  agent: Pick<Run, "provider" | "model"> = { provider: "claude", model: "cli-default" },
+) {
   const app = open();
   const { db, deviceId, tasks } = app;
   const at = Date.now();
@@ -48,12 +52,11 @@ function external(status: "running" | "exited" = "running", continuation = false
     { id: projectId, name: "Repo", defaultBranch: null, ...record },
     { projectId, deviceId, repoPath: "/repo", extraDirectoryPaths: [], updatedAt: at },
   );
-  const task = tasks.create({ projectId, title: "Outside", body: "" });
+  const task = tasks.create({ projectId, title: "Outside", body: "", provider: agent.provider });
   const run: Run = {
     id: uuidv7(),
     taskId: task.id,
-    provider: "claude",
-    model: "cli-default",
+    ...agent,
     effort: { level: null, maxTurns: null, maxCostUsd: null, maxTokens: null },
     sessionId: "session",
     costUsd: null,
@@ -151,6 +154,43 @@ describe("a session outside the app", () => {
     expect(store.runs.list({ taskId: task.id }).at(-1)).toMatchObject({ status: "running" });
   });
 
+  test("restores the model for an older imported Codex task", () => {
+    const { db, deviceId, task } = external("exited", false, {
+      provider: "codex",
+      model: "terminal-model",
+    });
+    const settings = createSettingsService(db, deviceId);
+    settings.update({
+      scope: "app",
+      projectId: null,
+      key: "agent.defaults",
+      value: { provider: "codex", model: "desktop-model" },
+    });
+    const tasks = createTasksService(db, deviceId);
+    const store = createExecutionStore(db, deviceId, tasks, settings);
+    const replies = createTaskRepliesService(db, deviceId, tasks);
+    expect(tasks.get(task.id).model).toBe("terminal-model");
+    const { starts, dispatcher } = dispatch(store);
+    replies.submit({ id: task.id, message: "More" });
+    dispatcher.tick();
+    expect(starts).toMatchObject([
+      { prompt: "More", model: "terminal-model", resumeSessionId: "session" },
+    ]);
+    expect(createEventsRepository(db).list({ taskId: task.id })).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ kind: "agent.switched" })]),
+    );
+  });
+
+  test("preserves a later explicit change to the CLI default", () => {
+    const { db, deviceId, task, tasks } = external("exited", false, {
+      provider: "codex",
+      model: "terminal-model",
+    });
+    tasks.update({ id: task.id, model: "another-model" });
+    tasks.update({ id: task.id, model: null });
+    expect(createTasksService(db, deviceId).get(task.id).model).toBeNull();
+  });
+
   test("holds a reply until the terminal's turn ends, then sends it once", () => {
     const { db, store, tasks, replies, task, run } = external();
     const { starts, dispatcher } = dispatch(store);
@@ -241,10 +281,19 @@ test.skipIf(!cli)("reads what the CLI writes", { timeout: 60_000 }, () => {
     });
 
   // The CLI creates the database, then the app opens it.
-  hook("UserPromptSubmit", { prompt: "Fix the login bug\n\nIt fails on Safari.", turn_id: "t1" });
+  hook("UserPromptSubmit", {
+    prompt: "Fix the login bug\n\nIt fails on Safari.",
+    turn_id: "t1",
+    model: "terminal-model",
+  });
   const { db, deviceId, tasks, store, replies } = open(join(root, "bottleneck.db"));
   const [task] = tasks.list();
-  expect(task).toMatchObject({ title: "Fix the login bug", status: "working", provider: "codex" });
+  expect(task).toMatchObject({
+    title: "Fix the login bug",
+    status: "working",
+    provider: "codex",
+    model: "terminal-model",
+  });
   expect(task?.deviceId).toBe(deviceId);
   expect(createProjectsRepository(db).get(task!.projectId)?.name).toBe("my-repo");
   expect(store.runs.list({ activeOnly: true })).toMatchObject([
@@ -258,8 +307,8 @@ test.skipIf(!cli)("reads what the CLI writes", { timeout: 60_000 }, () => {
     needsInputReason: "question",
   });
   tasks.update({ id: task!.id, status: "done" });
-  hook("UserPromptSubmit", { prompt: "Safari", turn_id: "t2" });
-  expect(tasks.get(task!.id).status).toBe("working");
+  hook("UserPromptSubmit", { prompt: "Safari", turn_id: "t2", model: "other-terminal-model" });
+  expect(tasks.get(task!.id)).toMatchObject({ status: "working", model: "other-terminal-model" });
   const events = createEventsRepository(db).list({ taskId: task!.id });
   expect(events.map((event) => event.id)).toEqual(events.map((event) => event.id).sort());
   expect(events.find((event) => event.kind === "run.exited")?.message).toBe("Which browser first?");
@@ -272,7 +321,9 @@ test.skipIf(!cli)("reads what the CLI writes", { timeout: 60_000 }, () => {
   replies.submit({ id: task!.id, message: "And Firefox" });
   hook("Stop", { last_assistant_message: "Fixed.", turn_id: "t2" });
   dispatcher.tick();
-  expect(starts).toMatchObject([{ prompt: "And Firefox", resumeSessionId: "s1" }]);
+  expect(starts).toMatchObject([
+    { prompt: "And Firefox", model: "other-terminal-model", resumeSessionId: "s1" },
+  ]);
   // The terminal can take the task back, which stops the app's agent.
   hook("UserPromptSubmit", { prompt: "Actually, Chrome", turn_id: "t3" });
   dispatcher.tick();

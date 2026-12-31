@@ -28,6 +28,10 @@ sessions outside the app; see `services/external-runs.ts`. Either program can en
 other's run to continue its task, so
 the app stops an agent whose run was ended elsewhere. A `user.message` event with a run
 ID was typed in a terminal during that turn, and is never sent again as a reply.
+When a Codex terminal turn reports its model, the CLI saves it on the run and task so
+the next desktop reply can resume that session on the same model. At startup, the
+desktop also restores missing task models from older Codex terminal runs when no
+later model choice was recorded.
 
 | Data                  | Current storage and boundary                                                                                                                                                         |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

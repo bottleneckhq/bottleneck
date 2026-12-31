@@ -15,6 +15,7 @@ import { executionKey, permissionModeKey } from "../../shared/execution.js";
 import { cleanTags } from "../../shared/task-tags.js";
 import { taskWorktreeKey } from "../../shared/worktrees.js";
 import { transaction, type Database } from "../db/connection.js";
+import { lastOwnStart } from "../execution/turn-events.js";
 import { ApiError } from "../ipc/router.js";
 import { createEventsRepository } from "../repositories/events.js";
 import { createProjectsRepository } from "../repositories/projects.js";
@@ -170,12 +171,39 @@ export function createTasksService(
     }
   }
 
+  /** Older CLI hooks recorded Codex's model on the run but left the task unset. */
+  function restoreTerminalModel(task: Task) {
+    if (task.provider !== "codex" || task.model !== null) return;
+    const start = lastOwnStart(db, task.id);
+    if (!start) return;
+    const run = runs.get(String(start["run_id"]));
+    if (!run || !isExternal(run) || run.provider !== task.provider || sameModel(run.model, null))
+      return;
+    const edited = db
+      .prepare(
+        `SELECT 1 FROM events
+         WHERE task_id = ? AND id > ? AND deleted_at IS NULL
+           AND kind IN ('task.updated', 'task.status_changed')
+           AND (json_type(data, '$.switchContext') IS NOT NULL
+                OR EXISTS (SELECT 1 FROM json_each(data, '$.fields') WHERE value = 'model'))
+         LIMIT 1`,
+      )
+      .get(task.id, String(start["id"]));
+    if (!edited)
+      commit(touch(task, { ...task, model: run.model }), "task.updated", "Task model recorded", {
+        fields: ["model"],
+      });
+  }
+
   // Older cards inherited live defaults. Preserve their recorded run, or capture
   // the queued choice before settings can change. The event also distinguishes
   // an assigned CLI default (null) from an unresolved draft preference.
   transaction(db, () => {
     for (const previous of tasks.list()) {
-      if (hasAssignment(previous.id)) continue;
+      if (hasAssignment(previous.id)) {
+        restoreTerminalModel(previous);
+        continue;
+      }
       const run = startedRuns(previous.id)[0];
       if (!run && previous.status !== "queued") continue;
       const assigned = run
