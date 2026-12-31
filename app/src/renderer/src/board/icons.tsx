@@ -370,14 +370,12 @@ export function TaskIcon() {
   );
 }
 
-/** Lucide's git-fork (ISC, https://lucide.dev). */
+/** One path splitting into two arrows. */
 export function ForkIcon() {
   return (
     <Icon>
-      <circle cx="12" cy="18" r="3" />
-      <circle cx="6" cy="6" r="3" />
-      <circle cx="18" cy="6" r="3" />
-      <path d="M18 9v2a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V9M12 12v3" />
+      <path d="M4 12h8l8-8M12 12l8 8" />
+      <path d="M14.5 4H20v5.5M14.5 20H20v-5.5" />
     </Icon>
   );
 }
