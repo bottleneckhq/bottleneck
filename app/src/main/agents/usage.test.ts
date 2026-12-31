@@ -71,6 +71,21 @@ test("classifies a weekly-only primary by duration rather than position", async 
   expect(usage.weekly?.usedPercent).toBe(74);
 });
 
+test("keeps the last windows when running out of credits reports none", async () => {
+  const root = await fixture();
+  await writeFile(
+    join(root, "maxed.jsonl"),
+    [
+      report(now - 2000, { primary, secondary: weekly }),
+      report(now - 1000, { primary: null, secondary: null }),
+    ].join("\n"),
+  );
+  const usage = await getAgentUsage("codex", root, now);
+  expect(usage.observedAt).toBe(now - 2000);
+  expect(usage.primary?.usedPercent).toBe(32);
+  expect(usage.weekly?.usedPercent).toBe(74);
+});
+
 test("does not resurrect an older report when the newest windows have expired", async () => {
   const root = await fixture();
   await writeFile(

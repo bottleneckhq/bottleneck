@@ -589,6 +589,9 @@ export async function getAgentUsage(
             try {
               const report = reportSchema.safeParse(JSON.parse(line));
               if (!report.success) continue;
+              // Out of credits, Codex ends on a report with no windows. The one before it still holds.
+              const { primary, secondary } = report.data.payload.rate_limits;
+              if (!primary && !secondary) continue;
               const timestamp = Date.parse(report.data.timestamp);
               if (
                 !Number.isFinite(timestamp) ||
