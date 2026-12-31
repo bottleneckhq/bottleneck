@@ -9,6 +9,7 @@ export interface InboxItem {
   label: string;
   time: number;
   active: boolean;
+  taskUpdateId?: string;
 }
 
 const outcomes = {
@@ -51,6 +52,7 @@ export function inboxItems(tasks: Task[], runs: Run[], previews: Map<string, Tas
     const run = latest.get(task.id);
     const failure = previews.get(task.id)?.startFailure;
     const waiting = run?.status === "needs_input" ? run : undefined;
+    const taskUpdateId = inboxTaskUpdateId(task);
     const label =
       task.status === "pending_approval"
         ? "Ready for review"
@@ -61,9 +63,8 @@ export function inboxItems(tasks: Task[], runs: Run[], previews: Map<string, Tas
             : "Needs input";
     // A second permission request can arrive without leaving needs_input.
     items.push({
-      id:
-        failure?.id ??
-        (waiting ? waiting.id + ":" + waiting.updatedAt : task.id + ":" + task.updatedAt),
+      id: failure?.id ?? (waiting ? waiting.id + ":" + waiting.updatedAt : taskUpdateId),
+      ...(failure ? { taskUpdateId } : {}),
       task,
       label,
       active: true,
@@ -71,6 +72,25 @@ export function inboxItems(tasks: Task[], runs: Run[], previews: Map<string, Tas
     });
   }
   return items.sort((a, b) => b.time - a.time || b.id.localeCompare(a.id));
+}
+
+function inboxTaskUpdateId(task: Task): string {
+  return task.id + ":" + task.updatedAt;
+}
+
+export function inboxIdsForTask(
+  task: Task,
+  items: InboxItem[],
+  previews: Map<string, TaskActivityPreview>,
+): string[] {
+  const ids = items.filter((item) => item.task.id === task.id).map((item) => item.id);
+  // A start failure's event ID can arrive after its task status is already visible.
+  if (task.status === "needs_input" && !previews.has(task.id)) ids.push(inboxTaskUpdateId(task));
+  return ids;
+}
+
+export function isInboxItemRead(item: InboxItem, read: ReadonlySet<string>): boolean {
+  return read.has(item.id) || (item.taskUpdateId !== undefined && read.has(item.taskUpdateId));
 }
 
 export function readInboxIds(value: unknown): Set<string> {

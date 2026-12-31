@@ -1,7 +1,7 @@
 import type { Run, Task } from "#schema";
 import { expect, test } from "vitest";
 
-import { inboxItems, readInboxIds } from "./inbox-items";
+import { inboxIdsForTask, inboxItems, isInboxItemRead, readInboxIds } from "./inbox-items";
 
 const task = { id: "task", status: "pending_approval", updatedAt: 100 } as Task;
 const run = {
@@ -53,6 +53,35 @@ test("a failed retry without a run stays distinct from a previous error", () => 
     { id: "event", label: "Failed to start", active: true },
     { id: "first", active: false },
   ]);
+});
+
+test("opening a task clears its current items and leaves later results and other tasks unread", () => {
+  const other = { ...task, id: "other" };
+  const otherRun = { ...completed, id: "other-run", taskId: other.id };
+  const previews = new Map();
+  const items = inboxItems([task, other], [run, completed, otherRun], previews);
+  const read = new Set(inboxIdsForTask(task, items, previews));
+  const nextRun = { ...completed, id: "third", timing: { startedAt: 25, finishedAt: 30 } };
+  const next = inboxItems([task, other], [run, completed, otherRun, nextRun], previews);
+  expect([...read]).toEqual(["second", "first"]);
+  expect(next.filter((item) => !isInboxItemRead(item, read)).map(({ id }) => id)).toEqual([
+    "third",
+    "other-run",
+  ]);
+});
+
+test("opening a task before its start failure preview loads still clears that failure", () => {
+  const waiting = { ...task, status: "needs_input" } as const;
+  const items = inboxItems([waiting], [run], new Map());
+  const read = new Set(inboxIdsForTask(waiting, items, new Map()));
+  const preview = { text: "Setup failed", startFailure: { id: "event", time: 100 } };
+  const loaded = inboxItems([waiting], [run], new Map([[waiting.id, preview]]));
+  expect(loaded.every((item) => isInboxItemRead(item, read))).toBe(true);
+
+  const retried = { ...waiting, updatedAt: 200 };
+  const nextPreview = { ...preview, startFailure: { id: "next-event", time: 200 } };
+  const next = inboxItems([retried], [run], new Map([[retried.id, nextPreview]]));
+  expect(next.filter((item) => !isInboxItemRead(item, read))).toMatchObject([{ id: "next-event" }]);
 });
 
 test("cancellations and unavailable tasks do not enter history", () => {

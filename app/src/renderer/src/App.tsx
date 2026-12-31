@@ -65,6 +65,7 @@ import { epicTitlesById, errorMessage } from "./board/task-display";
 import { findColumn } from "../../shared/board-layout";
 import { mergeLayouts, workflowsInView } from "../../shared/workflows";
 import { useBoard } from "./board/use-board";
+import { useInbox } from "./board/use-inbox";
 import { useTheme } from "./theme/use-theme";
 import { UsageDialog } from "./usage/UsageDialog";
 import { useWindowControlsOverlay } from "./use-window-controls";
@@ -90,6 +91,7 @@ export function App() {
   const { toasts, announcement, publish, dismiss } = useToasts(toastPreferences.shows);
   const toastDuration = useToastDuration();
   const board = useBoard(publish);
+  const inbox = useInbox(board);
   const [agentOpen, setAgentOpen] = useState(false);
   const conversation = useConversation(agentOpen);
   const theme = useTheme();
@@ -442,6 +444,7 @@ export function App() {
       const tabId = await workspaceTabs.addWithLayout(item.title, layout);
       if (!tabId) return false;
       showView(tabId);
+      if (kind === "task") inbox.markTaskRead(id);
       return true;
     } catch (reason) {
       board.setError(errorMessage(reason));
@@ -512,14 +515,13 @@ export function App() {
     const id = taskWorkspaceId(taskId);
     // The journal closes when a task opens, so go back to the page under it.
     const from = journalOpen ? journalFrom : activeView;
-    if (from === id) {
-      setView(id);
-      return true;
+    if (from !== id) {
+      if (dirty && !window.confirm("Discard unsaved changes?")) return false;
+      setTaskWorkspaces((current) => openTask(current, taskId, from));
     }
-    if (dirty && !window.confirm("Discard unsaved changes?")) return false;
-    setTaskWorkspaces((current) => openTask(current, taskId, from));
     // An open project or epic page stays open under the workspace.
     setView(id);
+    inbox.markTaskRead(taskId);
     return true;
   }
   /** Leaves a task workspace for the last view on its trail that is still open. */
@@ -687,7 +689,7 @@ export function App() {
               icon={<span className={styles.pillSpinner} aria-hidden="true" />}
               onSelect={openTaskWorkspace}
             />
-            <Inbox board={board} onSelect={openTaskWorkspace} />
+            <Inbox board={board} inbox={inbox} onSelect={openTaskWorkspace} />
             <button
               className={styles.iconButton}
               aria-label="Settings"

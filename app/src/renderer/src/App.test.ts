@@ -43,6 +43,7 @@ const mocks = vi.hoisted(() => ({
   },
   loadCatalog: vi.fn(),
   apiCall: vi.fn(),
+  markTaskRead: vi.fn(),
   setState: vi.fn(),
   view: "board",
   taskWorkspaces: [] as object[],
@@ -60,6 +61,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("./api", () => ({ api: { call: mocks.apiCall } }));
 vi.mock("./board/use-board", () => ({ useBoard: () => mocks.board }));
+vi.mock("./board/use-inbox", () => ({ useInbox: () => ({ markTaskRead: mocks.markTaskRead }) }));
 vi.mock("./agent/use-conversation", () => ({ useConversation: () => ({ unread: false }) }));
 vi.mock("./theme/use-theme", () => ({ useTheme: () => ({ themeId: "default" }) }));
 vi.mock("./toasts/use-toast-duration", () => ({
@@ -466,10 +468,12 @@ it("opens a search result in the same task workspace as its board card", () => {
 
   const board = find(App(), Board)?.props as ReactModule.ComponentProps<typeof Board>;
   mocks.setState.mockClear();
+  mocks.markTaskRead.mockClear();
   board.onSelect(task.id);
   const [registerFromBoard, boardView] = shown();
   expect(boardView).toBe(view);
   expect(registerFromBoard(workspaces)).toEqual(workspaces);
+  expect(mocks.markTaskRead).toHaveBeenCalledExactlyOnceWith(task.id);
 });
 
 it("opens an epic search result on its detail page", () => {
@@ -579,6 +583,7 @@ it("opens a toast's task in a new navbar workspace tab on request", async () => 
 
   mocks.tabs.addWithLayout.mockRejectedValueOnce(new Error("Disk full"));
   await expect(host.onOpenTaskInTab("found")).resolves.toBe(false);
+  expect(mocks.markTaskRead).toHaveBeenCalledExactlyOnceWith("found");
 });
 
 it("opens a task reference link in the task's workspace, unless the task is gone", () => {

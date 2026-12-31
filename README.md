@@ -55,8 +55,9 @@ press ⌘J on any page to add a thought or to-do to a Markdown file that agents 
 can review with you. Press ⌘J again to open and edit the journal, and Esc to close it.
 Press ⌘B (Ctrl+B on Windows/Linux) to open or close Bot beside the current view.
 The **Inbox** beside Settings shows pending approvals, failures, and completed runs
-across projects, including work finished while the app was closed. Open an item to
-mark it read and go to its task.
+across projects, including work finished while the app was closed. It opens on
+**Unread**. Opening a task from the board or inbox marks its current items read.
+Choose **All** to see read items and run history.
 Toasts tell you when an agent finishes or needs you. Click a single-task toast to
 open the task, or ⌘-click (Ctrl-click on Windows/Linux) to open it in a new
 workspace tab named after the task.

@@ -712,8 +712,13 @@ or failure. Live permission requests use the waiting run ID and update time.
 Current start failures use the `run.start_failed` event ID from the activity
 preview. Other requests without a matching run use task ID and update time.
 Requests disappear when resolved, while run history remains until the task
-leaves the board data. The app-scoped `ui.inboxRead` array records IDs opened
-from the inbox or marked read together. Missing state means everything is unread.
+leaves the board data. The app-scoped `ui.inboxRead` array records seen IDs.
+Opening a task marks every item for that task in the current snapshot read.
+For tasks waiting for input whose activity preview is still loading, the inbox
+also records the task ID and update time to match a start failure once its event
+ID arrives. New requests and run results can become unread again. The inbox opens
+on **Unread**, and **All** includes read items. Missing state means everything
+is unread.
 
 The app-scoped boolean `ui.systemNotifications` defaults to false. When enabled,
 the unfocused shell sends a desktop notification for each batch of agents that
