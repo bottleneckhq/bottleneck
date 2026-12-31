@@ -24,7 +24,7 @@ const switches = [
     key: "conventionalBranches",
     label: "Use conventional branches",
     description:
-      "Name task branches feat/…, fix/…, or chore/…, based on the prompt, instead of bottleneck/….",
+      "Name task branches feature/…, bugfix/…, or chore/…, based on the prompt, instead of bottleneck/….",
   },
 ] as const;
 

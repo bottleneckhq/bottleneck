@@ -63,7 +63,7 @@ export type DirectoryConfig = WorktreeSetup & {
 /** The project folder's setup, and each extra directory's by its folder name, such as `api`. */
 export interface WorktreeConfig extends WorktreeSetup {
   conventionalCommits: boolean;
-  /** Names task branches like `feat/add-search-1a2b3c4d` instead of `bottleneck/…`. */
+  /** Names task branches like `feature/add-search-1a2b3c4d` instead of `bottleneck/…`. */
   conventionalBranches: boolean;
   /** Suggests a name when an epic gets a branch, such as `epic/{title}`. Empty suggests none. */
   epicBranchPattern: string;

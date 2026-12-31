@@ -655,8 +655,8 @@ test("a project can name task branches conventionally, which stay out of the pic
   const f = setup({ config: { conventionalBranches: true } });
   const task = f.queue(f.projectId, "Fix the login");
   await f.session(1);
-  const branch = `fix/fix-the-login-${task.id.slice(-8)}`;
-  expect(git(f.repo, "branch", "--list", "fix/*", "--format=%(refname:short)")).toBe(branch);
+  const branch = `bugfix/fix-the-login-${task.id.slice(-8)}`;
+  expect(git(f.repo, "branch", "--list", "bugfix/*", "--format=%(refname:short)")).toBe(branch);
   expect((await f.workspaces.branches(task.id)).branches).toEqual(["develop"]);
   const options = await f.handlers["projects.diffOptions"]!({ id: f.projectId });
   expect(options).toMatchObject({ branches: ["develop"] });

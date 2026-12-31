@@ -335,7 +335,7 @@ branch the folder has checked out. Existing worktrees and replies to merged task
 ## Project settings
 
 **Use conventional names for task branches** names new ones `<type>/<title>-<id>`, such as
-`fix/login-redirect-1a2b3c4d`. The type is `feat`, `fix`, `hotfix`, or `chore`, guessed from the
+`bugfix/login-redirect-1a2b3c4d`. The type is `feature`, `bugfix`, `hotfix`, or `chore`, guessed from the
 prompt's wording because the branch exists before the agent reads it. A prompt that starts with a
 Conventional Commits type, such as `docs:`, decides it. Existing task branches keep their names.
 
