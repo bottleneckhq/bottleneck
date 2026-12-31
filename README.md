@@ -143,7 +143,7 @@ Mods are **frontend-only, personal customization**, closer to VS Code settings p
 ### How mods work
 
 - A personal mod is a folder in `~/.bottleneck/app/mods/` containing a manifest, self-contained browser JavaScript, and optional CSS. `BOTTLENECK_MODS_DIR` overrides the folder. File edits hot-reload.
-- **Settings → Mods** installs one pasted JSON package, edits personal code, copies mods for sharing, and enables/disables pages. Settings and app data are excluded from copied packages. Framework code must be compiled before sharing.
+- **Settings → Mods** installs one pasted JSON package, edits personal code, copies mods for sharing, enables/disables pages, and chooses which mods new panes list. Settings and app data are excluded from copied packages. Framework code must be compiled before sharing.
 - **Delete** permanently removes a personal mod's whole source folder and saved mod data after confirmation. Bundled mods can be disabled; other mods and application projects/tasks stay intact.
 - The [mod format and SDK](docs/app-v1/mods.md) and [mod authoring instructions](app/src/renderer/mods/AGENTS.md) describe the current boundary. Bundled mods are independent of the board.
 - Disabling or reloading a mod keeps persisted settings but unloads unsent in-memory input. Mod-source sync, version-management UI, and compatibility testing are deferred; existing manifest version checks remain.

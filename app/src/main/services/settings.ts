@@ -7,6 +7,7 @@ import {
   modManifestSchema,
   modOrder,
   modsSettingKey,
+  newPaneMods,
   terminalEnabledModIds,
 } from "../../contract/mod/index.js";
 import { transaction, type Database } from "../db/connection.js";
@@ -94,7 +95,14 @@ export function createSettingsService(db: Database, deviceId: string, now = Date
         const ids = disabledModIds(previous?.value);
         const order = modOrder(previous?.value);
         const terminals = terminalEnabledModIds(previous?.value, deviceId);
-        if (ids.includes(id) || order.includes(id) || terminals.includes(id)) {
+        // A reinstalled mod starts over, so it isn't listed in new panes until turned on.
+        const { [id]: chosen, ...inNewPanes } = newPaneMods(previous?.value) ?? {};
+        if (
+          ids.includes(id) ||
+          order.includes(id) ||
+          terminals.includes(id) ||
+          chosen !== undefined
+        ) {
           const value = previous!.value as Record<string, unknown>;
           service.update({
             ...identity,
@@ -105,6 +113,7 @@ export function createSettingsService(db: Database, deviceId: string, now = Date
               ...(terminals.includes(id) && {
                 terminalEnabledIds: terminals.filter((item) => item !== id),
               }),
+              ...(chosen !== undefined && { inNewPanes }),
             },
           });
         }

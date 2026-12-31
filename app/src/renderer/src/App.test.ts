@@ -405,6 +405,7 @@ function text(node: unknown): string {
 const modPage = (id: string, title: string) => ({
   manifest: { id, page: { title } },
   bundled: true,
+  inNewPanes: true,
   enabled: true,
 });
 

@@ -11,6 +11,7 @@ test("copying exports only metadata and code, preserving source characters exact
     script: 'const text = "hello \\n 😀 </script>";',
     enabled: false,
     bundled: true,
+    inNewPanes: true,
     settings: { private: "secret" },
   };
   const text = copyableMod(mod);

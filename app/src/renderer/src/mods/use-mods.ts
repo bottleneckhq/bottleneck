@@ -65,6 +65,18 @@ export function useMods() {
       setBusy(false);
     }
   }
+  async function setInNewPanes(id: string, shown: boolean) {
+    if (writing.current) return;
+    writing.current = true;
+    setBusy(true);
+    try {
+      await configure({ action: "newPanes", modId: id, shown });
+    } finally {
+      await refresh();
+      writing.current = false;
+      setBusy(false);
+    }
+  }
   /** Saves the mod order shown in settings and the Workspace pane menu. */
   async function reorder(ids: string[]) {
     setCatalog((previous) => ({ ...previous, pages: sortModPages(previous.pages, ids) }));
@@ -104,6 +116,16 @@ export function useMods() {
       setBusy(false);
     }
   }
-  return { ...catalog, loading, busy, refresh, setEnabled, reorder, save, delete: deleteMod };
+  return {
+    ...catalog,
+    loading,
+    busy,
+    refresh,
+    setEnabled,
+    setInNewPanes,
+    reorder,
+    save,
+    delete: deleteMod,
+  };
 }
 export type ModsState = ReturnType<typeof useMods>;

@@ -6,15 +6,16 @@ import { exampleMod } from "./example";
 import { ModsSettings, movedId } from "./ModsSettings";
 import type { ModsState } from "./use-mods";
 
-function render(bundled: boolean, enabled: boolean, busy = false) {
+function render(bundled: boolean, enabled: boolean, busy = false, inNewPanes = true) {
   const mods: ModsState = {
-    pages: [{ ...exampleMod, bundled, enabled }],
+    pages: [{ ...exampleMod, bundled, enabled, inNewPanes }],
     sdk: "",
     errors: [],
     loading: false,
     busy,
     refresh: vi.fn(),
     setEnabled: vi.fn(),
+    setInNewPanes: vi.fn(),
     reorder: vi.fn(),
     save: vi.fn(),
     delete: vi.fn(),
@@ -44,6 +45,16 @@ test("mod cards are draggable and offer keyboard reordering", () => {
   expect(html).toContain('draggable="true"');
   expect(html).toContain(`aria-label="Move ${exampleMod.manifest.name}"`);
   expect(render(false, true, true)).toContain('draggable="false"');
+});
+
+test("the new panes switch shows what a blank pane lists", () => {
+  const toggle = (enabled: boolean, inNewPanes: boolean) =>
+    render(false, enabled, false, inNewPanes).match(/<input[^>]*role="switch"[^>]*>/)![0];
+  expect(toggle(true, true)).toContain('checked=""');
+  expect(toggle(true, false)).not.toContain("checked");
+  expect(toggle(true, false)).not.toContain("disabled");
+  expect(toggle(false, true)).toContain('disabled=""');
+  expect(toggle(false, true)).not.toContain("checked");
 });
 
 test("movedId moves an ID to a new position", () => {

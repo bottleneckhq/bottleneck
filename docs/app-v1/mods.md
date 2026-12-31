@@ -29,7 +29,8 @@ that task.
 
 A workspace starts with an empty pane that lists its available content. Click an
 enabled bundled or personal mod, Task Detail, Task List, [Files](#files), or [Browser](browser.md)
-to open it in that slot. Task Detail opens task search. Type in the focused
+to open it in that slot. [Settings → Mods](#mods-in-new-panes) chooses which mods
+are listed. Task Detail opens task search. Type in the focused
 search field to narrow the list, use ↑ or ↓ to highlight a match, and press
 Enter to open it. The list ends with **Close pane**, or **Close workspace** when
 it is the only pane. Each choice has an icon; a mod's comes from its manifest's
@@ -113,6 +114,21 @@ installed mod's permissions and storage namespace. Switching tabs hides
 the frames and keeps them mounted. Closing or replacing a mod pane unloads
 its frame and releases its terminal sessions. Terminal ships enabled and can be
 disabled in Settings → Mods, which removes it from the pane picker.
+
+### Mods in new panes
+
+Each card in Settings → Mods has a **Show in new panes** switch. Turning it off
+removes the mod from the blank pane's list and the pane menu. Unlike **Disable**,
+it changes nothing else: open and restored panes keep the mod, and Code Diff still
+opens from a task's line counts. A pane's menu always lists the pane's current mod.
+
+Bundled mods are listed by default. A newly added personal mod is not, however it
+was added, until its switch is turned on. Replacing a mod keeps the choice, and
+deleting it forgets it. The switch is off and unavailable while a mod is disabled.
+
+The choices are saved as `ui.mods.inNewPanes`, a map of mod ID to boolean. The
+first catalog scan without it records the personal mods already installed as
+listed, so upgrading hides nothing.
 
 ## Code Diff
 
@@ -555,7 +571,7 @@ Current behavior:
 This namespace applies to settings storage. Declared domain operations still
 provide the same task/project/run/event data as the public API, rather than a
 separate task database for each mod. The shell owns the `ui.mods` setting,
-`{ disabledIds, order, terminalDeviceId, terminalEnabledIds }`; runtime mods cannot change that core setting through
+`{ disabledIds, order, inNewPanes, terminalDeviceId, terminalEnabledIds }`; runtime mods cannot change that core setting through
 their namespace.
 
 Drag a card in Settings → Mods, or focus its grip and press the up or down
@@ -578,7 +594,7 @@ operation already accepted by core.
 Open **Settings → Mods → Add mod**, paste a complete mod, and click
 **Install mod**. **Use example mod** supplies a working task-count page that
 uses theme tokens and needs no build step. The new mod appears in the Workspace
-pane picker immediately. The installed Electron app loads personal code at runtime.
+pane picker once its **Show in new panes** switch is turned on. The installed Electron app loads personal code at runtime.
 
 **Copy mod** copies a JSON object containing `manifest`, `script`, and `css`.
 The manifest uses the folder format above; `script` is the browser JavaScript
@@ -628,7 +644,8 @@ accepted calls to finish before clearing settings. Frames cannot delete mods.
 
 Cleanup clears app-scoped `mod.<modId>:` settings' values and unknown extra
 payloads, records existing-schema tombstones and outbox entries transactionally,
-and removes only this ID from `ui.mods.disabledIds` and `ui.mods.order`. Child mod namespaces and
+and removes only this ID from `ui.mods.disabledIds`, `ui.mods.order`, and
+`ui.mods.inNewPanes`. Child mod namespaces and
 other settings are preserved. Projects, tasks, runs and events created through
 domain operations remain application data.
 
@@ -647,7 +664,7 @@ object for the same Add mod flow.
 
 ## Lifecycle and development
 
-The pane menu is generated from enabled manifests. Mods mount when first shown
+The pane menu is generated from the enabled manifests chosen for new panes. Mods mount when first shown
 and stay mounted while switching views or opening a task, preserving their
 unsent input. Disabling or removing a mod unloads it; unsent in-memory drafts
 are lost. Disabling or manually removing its folder retains saved preferences;

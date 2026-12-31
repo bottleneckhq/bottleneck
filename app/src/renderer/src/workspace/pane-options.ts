@@ -9,10 +9,15 @@ type PaneOption = {
   content: Exclude<PaneContent, { kind: "task" }> | { kind: "task" };
 };
 
-export function paneOptions(pages: readonly ModPage[], query = ""): PaneOption[] {
+export function paneOptions(
+  pages: readonly ModPage[],
+  query = "",
+  /** The pane's current mod, offered even when new panes don't list it. */
+  currentModId?: string | null,
+): PaneOption[] {
   const options: PaneOption[] = [
     ...pages
-      .filter((page) => page.enabled)
+      .filter((page) => page.enabled && (page.inNewPanes || page.manifest.id === currentModId))
       .map(({ manifest }) => ({
         key: `mod:${manifest.id}`,
         title: manifest.page.title,

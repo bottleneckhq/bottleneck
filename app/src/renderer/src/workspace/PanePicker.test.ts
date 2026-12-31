@@ -23,6 +23,7 @@ function modPage(id: string, title: string, enabled = true): ModPage {
     css: "",
     enabled,
     bundled: false,
+    inNewPanes: true,
   };
 }
 
@@ -72,4 +73,20 @@ test("pane suggestions prefer title prefixes and match case-insensitively", () =
   expect(paneOptions(pages, " BrO ").map(({ title }) => title)).toEqual(["Browser", "Web Browser"]);
   expect(paneOptions(pages, "detail").map(({ content }) => content)).toEqual([{ kind: "task" }]);
   expect(paneOptions(pages, "no match")).toEqual([]);
+});
+
+test("new panes offer only the mods chosen for them, plus a pane's current mod", () => {
+  const pages = [
+    modPage("personal.notes", "Notes"),
+    { ...modPage("personal.logs", "Logs"), inNewPanes: false },
+    { ...modPage("personal.off", "Off", false), inNewPanes: false },
+  ];
+  const mods = (current?: string) =>
+    paneOptions(pages, "", current)
+      .filter(({ content }) => content.kind === "mod")
+      .map(({ title }) => title);
+
+  expect(mods()).toEqual(["Notes"]);
+  expect(mods("personal.logs")).toEqual(["Notes", "Logs"]);
+  expect(mods("personal.off")).toEqual(["Notes"]);
 });

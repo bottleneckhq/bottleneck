@@ -173,12 +173,13 @@ variable overrides this directory. Name the folder after the mod ID.
 ```
 
 Bottleneck watches this directory. New, changed, and removed mods reload
-without a restart. Write the JavaScript and CSS before `manifest.json`. A
+without a restart. A new mod is not offered in panes until the user turns on its
+**Show in new panes** switch in Settings → Mods. Write the JavaScript and CSS before `manifest.json`. A
 manifest that names a missing file shows a load error until the file exists.
 
 **Return pasteable JSON** when you cannot write files, for example in a chat.
 The user opens **Settings → Mods → Add mod**, pastes it, and clicks
-**Install mod**. The object holds the manifest and the file contents as
+**Install mod**, then turns on its **Show in new panes** switch. The object holds the manifest and the file contents as
 strings:
 
 ```json
@@ -886,7 +887,8 @@ source is in
 7. You either wrote the folder, with the manifest last, or returned one
    complete JSON object. Updates keep the same `id`.
 
-Tell the user how to see the result: press Cmd/Ctrl+T for a new workspace
-and choose `page.title`. Load errors appear in Settings → Mods, where the user can also
+Tell the user how to see the result: turn on the mod's **Show in new panes**
+switch in Settings → Mods, then press Cmd/Ctrl+T for a new workspace and choose
+`page.title`. Load errors appear in Settings → Mods, where the user can also
 disable or edit the mod. If the page shows an error, ask the user for the
 error message before you change the code.

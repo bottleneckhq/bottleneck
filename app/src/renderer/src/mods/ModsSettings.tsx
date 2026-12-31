@@ -88,9 +88,9 @@ export function ModsSettings({
       <ImportMod
         mods={mods}
         onClose={() => setAdding(false)}
-        onInstalled={(name) => {
+        onInstalled={(name, hint) => {
           setAdding(false);
-          setNotice(`${name} installed.`);
+          setNotice(`${name} installed.${hint}`);
         }}
       />
     );
@@ -98,8 +98,8 @@ export function ModsSettings({
   return (
     <div className={styles.form}>
       <p className={styles.help}>
-        Paste a shared mod to add a Workspace pane. Edit personal mods and copy them to share your
-        changes.
+        Paste a shared mod to add a Workspace pane, and choose which mods new panes list. Edit
+        personal mods and copy them to share your changes.
       </p>
       <div className={modStyles.settingsActions}>
         <button
@@ -175,6 +175,24 @@ export function ModsSettings({
               </button>
               <strong>{page.manifest.name}</strong>
               <span className={styles.help}>{page.bundled ? "Bundled" : "Personal"}</span>
+              <label className={modStyles.newPanes}>
+                Show in new panes
+                <input
+                  type="checkbox"
+                  role="switch"
+                  className={styles.switch}
+                  aria-label={`Show ${page.manifest.name} in new panes`}
+                  title={page.enabled ? undefined : `Enable ${page.manifest.name} first`}
+                  checked={page.enabled && page.inNewPanes}
+                  disabled={mods.busy || !page.enabled}
+                  onChange={(event) => {
+                    setError(null);
+                    void mods
+                      .setInNewPanes(page.manifest.id, event.target.checked)
+                      .catch((reason) => setError(errorMessage(reason)));
+                  }}
+                />
+              </label>
             </header>
             <p className={styles.help}>
               API operations: {page.manifest.operations.join(", ") || "None"}
@@ -302,7 +320,7 @@ function ImportMod({
 }: {
   mods: ModsState;
   onClose: () => void;
-  onInstalled: (name: string) => void;
+  onInstalled: (name: string, hint: string) => void;
 }) {
   const [text, setText] = useState("");
   const [replace, setReplace] = useState(false);
@@ -322,7 +340,15 @@ function ImportMod({
     try {
       if (!parsed.mod) throw new Error(parsed.error ?? "Paste a mod first.");
       await mods.save(parsed.mod, replace);
-      onInstalled(parsed.mod.manifest.name);
+      // A replaced mod keeps its choice. Shell access has to be enabled before it can be listed.
+      onInstalled(
+        parsed.mod.manifest.name,
+        existing?.inNewPanes
+          ? ""
+          : parsed.mod.manifest.terminal
+            ? " Enable it, then turn on Show in new panes to list it there."
+            : " Turn on Show in new panes to list it there.",
+      );
     } catch (reason) {
       setError(errorMessage(reason));
     }

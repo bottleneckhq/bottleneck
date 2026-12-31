@@ -14,6 +14,7 @@ export const modSettingsRequestSchema = z.discriminatedUnion("action", [
     terminal: z.boolean(),
   }),
   z.object({ action: z.literal("reorder"), ids: z.array(z.string()) }),
+  z.object({ action: z.literal("newPanes"), modId: z.string(), shown: z.boolean() }),
 ]);
 export type ModSettingsRequest = z.infer<typeof modSettingsRequestSchema>;
 
@@ -80,6 +81,8 @@ export interface ModPage {
   css: string;
   enabled: boolean;
   bundled: boolean;
+  /** Whether a blank pane and the pane menu offer this mod, while it is enabled. */
+  inNewPanes: boolean;
 }
 export interface ModCatalog {
   pages: ModPage[];
@@ -193,6 +196,15 @@ export function terminalEnabledModIds(value: unknown, deviceId: string): string[
     .object({ terminalDeviceId: z.literal(deviceId), terminalEnabledIds: z.array(z.string()) })
     .safeParse(value);
   return result.success ? result.data.terminalEnabledIds : [];
+}
+
+/**
+ * The user's choices of which mods new panes list, from `ui.mods`. Null before the first
+ * catalog scan has recorded any.
+ */
+export function newPaneMods(value: unknown): Record<string, boolean> | null {
+  const result = z.object({ inNewPanes: z.record(z.string(), z.boolean()) }).safeParse(value);
+  return result.success ? result.data.inNewPanes : null;
 }
 
 /** The user's mod order from `ui.mods`. */

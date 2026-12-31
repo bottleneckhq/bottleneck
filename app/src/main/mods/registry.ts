@@ -24,6 +24,7 @@ import {
   modSettingsRequestSchema,
   modOrder,
   modsSettingKey,
+  newPaneMods,
   sortModPages,
   terminalEnabledModIds,
   type ModCatalog,
@@ -102,6 +103,7 @@ export function createModRegistry(options: {
     const errors: string[] = [];
     const next = new Map<string, { manifest: ModManifest; bundled: boolean; folder: string }>();
     const staged = new Map<string, { folder: string; mod: ModPackage }>();
+    let personalRead = true;
     for (const [root, bundled] of [
       [options.bundledRoot, true],
       [options.userRoot, false],
@@ -110,8 +112,10 @@ export function createModRegistry(options: {
       try {
         folders = await readdir(root, { withFileTypes: true });
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT")
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
           errors.push("Could not read the mods directory.");
+          if (!bundled) personalRead = false;
+        }
         continue;
       }
       for (const folder of folders.sort((a, b) => a.name.localeCompare(b.name))) {
@@ -159,6 +163,7 @@ export function createModRegistry(options: {
             css,
             bundled,
             enabled: false,
+            inNewPanes: false,
           });
         } catch (error) {
           errors.push(
@@ -171,7 +176,7 @@ export function createModRegistry(options: {
     for (const [id, item] of staged) {
       const index = pages.findIndex((page) => page.manifest.id === id);
       if (index !== -1) pages.splice(index, 1);
-      pages.push({ ...item.mod, bundled: false, enabled: false });
+      pages.push({ ...item.mod, bundled: false, enabled: false, inNewPanes: false });
       next.delete(id);
       errors.push(
         `${item.mod.manifest.name}: Deletion incomplete. Delete this mod again to finish cleanup.`,
@@ -181,16 +186,32 @@ export function createModRegistry(options: {
     const setting = modsSetting();
     const terminalIds = terminalEnabledModIds(setting, options.deviceId);
     const installed = terminalIds.filter((id) => next.get(id)?.manifest.terminal);
-    if (installed.length !== terminalIds.length)
+    // New panes list bundled mods by default and personal mods only once the user turns them
+    // on. The first scan records the personal mods already installed, so those stay listed.
+    const chosen = newPaneMods(setting);
+    const inNewPanes =
+      chosen ??
+      Object.fromEntries(
+        pages
+          .filter((page) => !page.bundled && next.has(page.manifest.id))
+          .map((page) => [page.manifest.id, true]),
+      );
+    const record = !chosen && personalRead;
+    if (record || installed.length !== terminalIds.length)
       options.settings.update({
         ...settingsIdentity,
-        value: { ...setting, terminalEnabledIds: installed },
+        value: {
+          ...setting,
+          ...(installed.length !== terminalIds.length && { terminalEnabledIds: installed }),
+          ...(record && { inNewPanes }),
+        },
       });
     const running = new Set<string>();
     for (const page of pages) {
       page.enabled =
         !deleting.has(page.manifest.id) && next.has(page.manifest.id) && isEnabled(page, setting);
       if (page.enabled && page.manifest.terminal) running.add(page.manifest.id);
+      page.inNewPanes = inNewPanes[page.manifest.id] ?? page.bundled;
     }
     options.terminals.retainMods(running);
     manifests = next;
@@ -209,6 +230,20 @@ export function createModRegistry(options: {
         options.settings.update({
           ...settingsIdentity,
           value: { ...modsSetting(), order: request.ids },
+        });
+        return;
+      }
+      if (request.action === "newPanes") {
+        // Scanning first records the mods installed earlier, so this can't drop them.
+        await scan();
+        if (!manifests.has(request.modId)) throw new Error("Mod is unavailable.");
+        const setting = modsSetting();
+        options.settings.update({
+          ...settingsIdentity,
+          value: {
+            ...setting,
+            inNewPanes: { ...newPaneMods(setting), [request.modId]: request.shown },
+          },
         });
         return;
       }

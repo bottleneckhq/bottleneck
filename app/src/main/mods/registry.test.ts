@@ -576,6 +576,7 @@ test.each([true, false])(
     expect(settings.get({ ...identity, key: "ui.mods" })?.value).toEqual({
       disabledIds: ["bottleneck.code-diff"],
       order: ["bottleneck.code-diff"],
+      inNewPanes: {},
       other: "keep",
     });
     await mods.save(original, false);
@@ -606,13 +607,16 @@ test("database failure rolls back cleanup and restores the complete folder", asy
   settings.update({ ...identity, value: "keep on failure" });
   const disabledIdentity = { ...identity, key: "ui.mods" };
   settings.update({ ...disabledIdentity, value: { disabledIds: [personal.id] } });
+  // The app lists mods at startup, which records the ones already installed.
+  await registry().list();
+  const before = settings.get(disabledIdentity)?.value;
   db.exec(
     "CREATE TRIGGER fail_cleanup BEFORE INSERT ON change_log WHEN NEW.entity_id IN (SELECT id FROM settings WHERE key = 'ui.mods') BEGIN SELECT RAISE(ABORT, 'Disk unavailable'); END;",
   );
   const mods = registry();
   await expect(mods.delete(personal.id)).rejects.toThrow("Disk unavailable");
   expect(settings.get(identity)?.value).toBe("keep on failure");
-  expect(settings.get(disabledIdentity)?.value).toEqual({ disabledIds: [personal.id] });
+  expect(settings.get(disabledIdentity)?.value).toEqual(before);
   expect(await readdir(join(root, "personal"))).toEqual([personal.id]);
   expect((await mods.list()).pages.find((page) => !page.bundled)?.enabled).toBe(false);
   db.exec("DROP TRIGGER fail_cleanup");
@@ -720,4 +724,38 @@ test("save and delete serialize, and a later reinstall starts clean", async () =
     mods.save(original, false),
   ]);
   expect((await mods.list()).pages.find((page) => !page.bundled)?.script).toBe(original.script);
+});
+
+test("new panes list bundled mods and earlier installs, but not newly added personal mods", async () => {
+  const added = { ...personal, id: "personal.added" };
+  const listed = async (source = registry()) =>
+    Object.fromEntries(
+      (await source.list()).pages.map((page) => [page.manifest.id, page.inNewPanes]),
+    );
+  expect(await listed()).toEqual({ [shipped.manifest.id]: true, [personal.id]: true });
+
+  const mods = registry();
+  await mods.save({ manifest: added, script: "// added", css: "" }, false);
+  await install("personal", { ...personal, id: "personal.copied" });
+  expect(await listed()).toEqual({
+    [shipped.manifest.id]: true,
+    [personal.id]: true,
+    [added.id]: false,
+    "personal.copied": false,
+  });
+
+  const show = (modId: string, shown: boolean) =>
+    mods.configure({ action: "newPanes", modId, shown });
+  await show(added.id, true);
+  await show(shipped.manifest.id, false);
+  expect(await listed()).toMatchObject({ [shipped.manifest.id]: false, [added.id]: true });
+  // Hiding a mod from new panes leaves it running.
+  expect((await mods.list()).pages.every((page) => page.enabled)).toBe(true);
+  await mods.save({ manifest: added, script: "// replaced", css: "" }, true);
+  expect(await listed()).toMatchObject({ [added.id]: true });
+  await expect(show("missing.mod", true)).rejects.toThrow("unavailable");
+
+  await mods.delete(added.id);
+  await mods.save({ manifest: added, script: "// added again", css: "" }, false);
+  expect(await listed()).toMatchObject({ [added.id]: false });
 });

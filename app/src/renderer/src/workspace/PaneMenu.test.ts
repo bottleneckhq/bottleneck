@@ -21,6 +21,7 @@ const terminal: ModPage = {
   css: "",
   enabled: true,
   bundled: true,
+  inNewPanes: true,
 };
 
 function render(

@@ -41,7 +41,7 @@ export function PaneMenu({
   const menu = useRef<HTMLDivElement>(null);
   const [nearTop, setNearTop] = useState(false);
   const modId = content?.kind === "mod" ? content.id : null;
-  const options = paneOptions(pages);
+  const options = paneOptions(pages, "", modId);
   const selected = options.find(({ content: option }) =>
     option.kind === "mod" ? option.id === modId : option.kind === content?.kind,
   );

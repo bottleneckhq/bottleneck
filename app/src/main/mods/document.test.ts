@@ -18,6 +18,7 @@ test("the shell and frame allow exactly the fixed inline bootstrap", () => {
     css: "",
     enabled: true,
     bundled: true,
+    inNewPanes: true,
   };
   const html = modDocument(page);
   expect(html).toContain(`script-src blob: 'sha256-${modBootstrapHash}'`);
@@ -33,6 +34,7 @@ test("mod assets cannot insert extra scripts into the frame document", () => {
     css: '</style><script>alert("css")</script>',
     enabled: true,
     bundled: false,
+    inNewPanes: true,
   });
   expect(html.replace(/<style>[\s\S]*?<\/style>/g, "").match(/<script>/g)).toHaveLength(1);
   expect(html.match(/<\/style>/g)).toHaveLength(1);
