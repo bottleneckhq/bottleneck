@@ -223,6 +223,7 @@
   display: flex;
   gap: 2px;
   margin: 4px 0 0 -5px;
+  transition: opacity 0.12s ease-out;
 }
 /* In the timeline they show only while their response is hovered or one of them has focus. Faded
    rather than removed, so nothing moves and the keyboard can still reach them. */
