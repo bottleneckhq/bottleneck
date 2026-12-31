@@ -39,6 +39,9 @@ func TestCodexUsageIsTheLatestReport(t *testing.T) {
 		"a.jsonl":     {report(3*time.Hour, 10) + "not JSON \"rate_limits\"\n", 0},
 		"day/b.jsonl": {report(2*time.Hour, 20) + report(time.Hour, 30), time.Hour},
 		"c.jsonl":     {report(4*time.Hour, 40), 4 * time.Hour},
+		// A blocked turn has no windows, so it replaces none.
+		"d.jsonl": {fmt.Sprintf(`{"timestamp":%q,"type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":null,"secondary":null}}}`+"\n",
+			now.Add(-time.Minute).UTC().Format(time.RFC3339Nano)), 0},
 	} {
 		path := filepath.Join(folder, name)
 		os.MkdirAll(filepath.Dir(path), 0o755)
@@ -50,5 +53,15 @@ func TestCodexUsageIsTheLatestReport(t *testing.T) {
 	got, err := codexUsage(folder, now)
 	if err != nil || got.Session.Percent != 30 || got.Week.Percent != 9 || got.Week.Resets.Unix() != now.Add(48*time.Hour).Unix() {
 		t.Errorf("got %+v, %v", got, err)
+	}
+
+	blocked := fmt.Sprintf(`{"timestamp":%q,"type":"event_msg","payload":{"type":"token_count","rate_limits":{"rate_limit_reached_type":"workspace_member_credits_depleted"}}}`+"\n",
+		now.UTC().Format(time.RFC3339Nano))
+	if err := os.WriteFile(filepath.Join(folder, "e.jsonl"), []byte(blocked), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err = codexUsage(folder, now)
+	if err != nil || got.Session.Percent != 100 || got.Week.Percent != 9 {
+		t.Errorf("blocked: got %+v, %v", got, err)
 	}
 }

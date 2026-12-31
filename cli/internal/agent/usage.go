@@ -92,26 +92,49 @@ func codexUsage(folder string, now time.Time) (Usage, error) {
 	slices.SortFunc(logs, func(a, b log) int { return b.changed.Compare(a.changed) })
 	var usage Usage
 	latest := oldest
+	// A blocked turn ends with a report that names the reason but has no windows,
+	// so the reason and the windows can come from different reports.
+	var last codexState
 	for _, l := range logs {
 		// A log can't hold a report newer than its last change.
 		if l.changed.Before(latest) {
 			break
 		}
-		if found, at := codexReport(l.path, now); at.After(latest) {
+		found, at, state := codexReport(l.path, now)
+		if at.After(latest) {
 			usage, latest = found, at
+		}
+		if state.at.After(last.at) {
+			last = state
 		}
 	}
 	if latest.Equal(oldest) {
 		return Usage{}, errors.New("no recent Codex usage was recorded")
 	}
+	// Codex can block a turn with a little left on paper. Show the fullest window as used up.
+	if last.blocked {
+		fullest := &usage.Session
+		if !fullest.Resets.After(now) || usage.Week.Resets.After(now) && usage.Week.Percent > fullest.Percent {
+			fullest = &usage.Week
+		}
+		if fullest.Resets.After(now) {
+			fullest.Percent = 100
+		}
+	}
 	return usage, nil
 }
 
-// codexReport reads the last limits in one session log.
-func codexReport(path string, now time.Time) (usage Usage, at time.Time) {
+// codexState is whether Codex was blocked as of its last report.
+type codexState struct {
+	at      time.Time
+	blocked bool
+}
+
+// codexReport reads the last limits and state in one session log.
+func codexReport(path string, now time.Time) (usage Usage, at time.Time, state codexState) {
 	file, err := os.Open(path)
 	if err != nil {
-		return usage, at
+		return usage, at, state
 	}
 	defer file.Close()
 	type limit struct {
@@ -128,25 +151,35 @@ func codexReport(path string, now time.Time) (usage Usage, at time.Time) {
 				Type      string
 				Payload   struct {
 					Type   string
-					Limits *struct{ Primary, Secondary *limit } `json:"rate_limits"`
+					Limits *struct {
+						Primary, Secondary *limit
+						Reached            string `json:"rate_limit_reached_type"`
+					} `json:"rate_limits"`
 				}
 			}
 			if json.Unmarshal(line, &report) == nil && report.Type == "event_msg" && report.Payload.Type == "token_count" &&
-				report.Payload.Limits != nil && !report.Timestamp.Before(at) && !report.Timestamp.After(now) {
-				usage, at = Usage{}, report.Timestamp
-				for _, l := range []*limit{report.Payload.Limits.Primary, report.Payload.Limits.Secondary} {
-					switch {
-					case l == nil:
-					case l.Minutes == 5*60:
-						usage.Session = Window{l.Percent, time.Unix(l.Resets, 0)}
-					case l.Minutes == 7*24*60:
-						usage.Week = Window{l.Percent, time.Unix(l.Resets, 0)}
+				report.Payload.Limits != nil && !report.Timestamp.After(now) {
+				limits := report.Payload.Limits
+				if !report.Timestamp.Before(state.at) {
+					state = codexState{report.Timestamp, limits.Reached != ""}
+				}
+				// A blocked turn reports no windows. Keep the last ones.
+				if (limits.Primary != nil || limits.Secondary != nil) && !report.Timestamp.Before(at) {
+					usage, at = Usage{}, report.Timestamp
+					for _, l := range []*limit{limits.Primary, limits.Secondary} {
+						switch {
+						case l == nil:
+						case l.Minutes == 5*60:
+							usage.Session = Window{l.Percent, time.Unix(l.Resets, 0)}
+						case l.Minutes == 7*24*60:
+							usage.Week = Window{l.Percent, time.Unix(l.Resets, 0)}
+						}
 					}
 				}
 			}
 		}
 		if err != nil {
-			return usage, at
+			return usage, at, state
 		}
 	}
 }

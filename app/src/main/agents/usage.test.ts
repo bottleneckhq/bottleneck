@@ -101,6 +101,28 @@ test("does not resurrect an older report when the newest windows have expired", 
   expect(usage.detail).toContain("expired");
 });
 
+test("keeps the last windows and says why when Codex blocks a turn", async () => {
+  const root = await fixture();
+  const blocked = {
+    primary: null,
+    secondary: null,
+    rate_limit_reached_type: "workspace_member_credits_depleted",
+  };
+  await writeFile(
+    join(root, "blocked.jsonl"),
+    [report(now - 2000, { primary, secondary: weekly }), report(now - 1000, blocked)].join("\n"),
+  );
+  const usage = await getAgentUsage("codex", root, now);
+  expect(usage.observedAt).toBe(now - 2000);
+  // Only the fullest window reads as used up.
+  expect(usage.primary?.usedPercent).toBe(32);
+  expect(usage.weekly?.usedPercent).toBe(100);
+  expect(usage.detail).toContain("out of credits");
+
+  await writeFile(join(root, "later.jsonl"), report(now - 500, { primary }));
+  expect((await getAgentUsage("codex", root, now)).detail).not.toContain("out of credits");
+});
+
 test("ignores invalid and stale reports and handles missing directories or unsupported agents", async () => {
   const root = await fixture();
   await writeFile(

@@ -540,6 +540,7 @@ const reportSchema = z.object({
     rate_limits: z.object({
       primary: windowSchema.nullable().optional(),
       secondary: windowSchema.nullable().optional(),
+      rate_limit_reached_type: z.string().nullable().optional(),
     }),
   }),
 });
@@ -569,6 +570,10 @@ export async function getAgentUsage(
   };
   if (provider !== "codex") return result;
   let latest: z.infer<typeof reportSchema> | undefined;
+  // A blocked turn ends with a report that names the reason but has no windows,
+  // so the reason and the windows can come from different reports.
+  let reached: string | null | undefined;
+  let reachedAt = 0;
   // Stream recent logs so larger sessions do not block Electron or load into memory.
   async function visit(directory: string): Promise<void> {
     const entries = await readdir(directory, { withFileTypes: true });
@@ -599,6 +604,13 @@ export async function getAgentUsage(
                 timestamp < now - 7 * 24 * 60 * 60 * 1000
               )
                 continue;
+              const { primary, secondary, rate_limit_reached_type } =
+                report.data.payload.rate_limits;
+              if (timestamp >= reachedAt) {
+                reached = rate_limit_reached_type;
+                reachedAt = timestamp;
+              }
+              if (!primary && !secondary) continue;
               if (result.observedAt === null || timestamp >= result.observedAt) {
                 latest = report.data;
                 result.observedAt = timestamp;
@@ -621,16 +633,31 @@ export async function getAgentUsage(
   } catch {
     return result;
   }
-  if (!latest) return result;
+  const blocked = !reached
+    ? ""
+    : reached.endsWith("credits_depleted")
+      ? "Codex reported that your workspace is out of credits."
+      : "Codex reported that you reached your usage limit.";
+  if (!latest) {
+    if (blocked) result.detail = blocked;
+    return result;
+  }
   for (const window of [latest.payload.rate_limits.primary, latest.payload.rate_limits.secondary]) {
     if (!window || window.resets_at * 1000 <= now) continue;
     const value = { usedPercent: window.used_percent, resetsAt: window.resets_at * 1000 };
     if (window.window_minutes === 10080) result.weekly = value;
     else if (window.window_minutes === 300) result.primary = value;
   }
+  // Codex can block a turn with a little left on paper. Show the fullest window as used up.
+  const fullest =
+    (result.weekly?.usedPercent ?? -1) > (result.primary?.usedPercent ?? -1)
+      ? result.weekly
+      : result.primary;
+  if (blocked && fullest) fullest.usedPercent = 100;
   result.detail =
     result.primary || result.weekly
       ? "From the official Codex quota report in local session logs."
       : "The last recorded Codex quota window has expired. Run Codex to refresh its report.";
+  if (blocked) result.detail = `${blocked} ${result.detail}`;
   return result;
 }
