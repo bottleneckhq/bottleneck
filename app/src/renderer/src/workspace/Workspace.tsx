@@ -499,7 +499,7 @@ export function Workspace({
                 epicTitle={epic?.title}
                 assignedTask={assignedTask}
                 onlyPane={panes.length === 1}
-                pages={pages}
+                entries={mods.paneEntries}
                 onChoose={(next) => choose(paneId, next)}
                 onPickTask={() => setPickingTask(paneId)}
                 onSplit={(direction) => split(paneId, direction)}
@@ -510,7 +510,7 @@ export function Workspace({
                   <OpenLinkInPane value={(url) => openBrowserPane(paneId, url)}>
                     {!content && (
                       <PanePicker
-                        pages={pages}
+                        entries={mods.paneEntries}
                         onlyPane={panes.length === 1}
                         onChoose={(next) => choose(paneId, next)}
                         onPickTask={() => setPickingTask(paneId)}

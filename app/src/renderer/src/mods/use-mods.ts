@@ -1,14 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
-  sortModPages,
+  shellPaneKinds,
+  sortPaneEntries,
   type ModCatalog,
   type ModSettingsRequest,
+  type PaneEntry,
 } from "../../../contract/mod/index";
 import type { ModPackage } from "../../../contract/mod/package";
 
+const emptyCatalog: ModCatalog = {
+  pages: [],
+  shellPanes: shellPaneKinds.map((kind) => ({ kind, inNewPanes: true })),
+  order: [],
+  sdk: "",
+  errors: [],
+};
+
 export function useMods() {
-  const [catalog, setCatalog] = useState<ModCatalog>({ pages: [], sdk: "", errors: [] });
+  const [catalog, setCatalog] = useState(emptyCatalog);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const request = useRef(0);
@@ -21,6 +31,8 @@ export function useMods() {
       const next = await window.bottleneck.listMods();
       if (current === request.current)
         setCatalog((previous) => ({
+          // The interface hot-reloads before the main process, which may not send every field yet.
+          ...emptyCatalog,
           ...next,
           pages: next.pages.map((page) => {
             const old = previous.pages.find((item) => item.manifest.id === page.manifest.id);
@@ -77,9 +89,13 @@ export function useMods() {
       setBusy(false);
     }
   }
-  /** Saves the mod order shown in settings and the Workspace pane menu. */
+  /** Saves the order of mods and built-in panes in settings and the Workspace pane menu. */
   async function reorder(ids: string[]) {
-    setCatalog((previous) => ({ ...previous, pages: sortModPages(previous.pages, ids) }));
+    setCatalog((previous) => ({
+      ...previous,
+      pages: sortPaneEntries(previous.pages, ids),
+      order: ids,
+    }));
     try {
       await configure({ action: "reorder", ids });
     } finally {
@@ -118,6 +134,11 @@ export function useMods() {
   }
   return {
     ...catalog,
+    /** Every mod and built-in pane, in the user's order. */
+    paneEntries: sortPaneEntries<PaneEntry>(
+      [...catalog.pages, ...catalog.shellPanes],
+      catalog.order,
+    ),
     loading,
     busy,
     refresh,

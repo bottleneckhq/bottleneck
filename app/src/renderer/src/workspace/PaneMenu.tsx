@@ -1,10 +1,10 @@
 import { useId, useRef, useState, type KeyboardEvent } from "react";
 
-import type { ModPage } from "../../../contract/mod/index";
+import type { PaneEntry } from "../../../contract/mod/index";
 import { CloseIcon } from "../board/icons";
 import type { PaneContent, SplitDirection } from "./layout";
 import { PaneIcon } from "./PaneIcon";
-import { paneOptions } from "./pane-options";
+import { paneOptionKey, paneOptions } from "./pane-options";
 import styles from "./Workspace.module.css";
 
 /**
@@ -18,7 +18,7 @@ export function PaneMenu({
   epicTitle,
   assignedTask = false,
   onlyPane = false,
-  pages,
+  entries,
   onChoose,
   onPickTask,
   onSplit,
@@ -30,7 +30,7 @@ export function PaneMenu({
   assignedTask?: boolean;
   /** Closing the workspace's only pane closes the workspace. */
   onlyPane?: boolean;
-  pages: readonly ModPage[];
+  entries: readonly PaneEntry[];
   onChoose: (content: PaneContent | null) => void;
   onPickTask: () => void;
   onSplit: (direction: SplitDirection) => void;
@@ -41,10 +41,9 @@ export function PaneMenu({
   const menu = useRef<HTMLDivElement>(null);
   const [nearTop, setNearTop] = useState(false);
   const modId = content?.kind === "mod" ? content.id : null;
-  const options = paneOptions(pages, "", modId);
-  const selected = options.find(({ content: option }) =>
-    option.kind === "mod" ? option.id === modId : option.kind === content?.kind,
-  );
+  const currentKey = paneOptionKey(content);
+  const options = paneOptions(entries, "", currentKey);
+  const selected = options.find(({ key }) => key === currentKey);
   const name =
     content?.kind === "task"
       ? taskTitle || "Task Detail"

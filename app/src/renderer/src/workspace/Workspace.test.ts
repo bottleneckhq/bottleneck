@@ -47,7 +47,9 @@ test.each<{ key: string; initialTaskId?: string }>([
     board: { tasks: [], projects: [] } as unknown as ReactModule.ComponentProps<
       typeof Workspace
     >["board"],
-    mods: { pages: [] } as unknown as ReactModule.ComponentProps<typeof Workspace>["mods"],
+    mods: { pages: [], paneEntries: [] } as unknown as ReactModule.ComponentProps<
+      typeof Workspace
+    >["mods"],
     theme: {} as ReactModule.ComponentProps<typeof Workspace>["theme"],
     onOpenTask: vi.fn(),
     onOpenProject: vi.fn(),
@@ -127,7 +129,10 @@ test.each([true, false])(
         active: false,
         initialTaskId: taskId,
         board: { tasks: [] } as unknown as Props["board"],
-        mods: { pages: [{ enabled, manifest: terminalMod.manifest }] } as Props["mods"],
+        mods: {
+          pages: [{ enabled, manifest: terminalMod.manifest }],
+          paneEntries: [],
+        } as unknown as Props["mods"],
         theme: {} as Props["theme"],
         onOpenTask: vi.fn(),
         onOpenProject: vi.fn(),
@@ -168,7 +173,7 @@ test("Cmd/Ctrl+W closes a pane, and the workspace with its last pane", async () 
       setting: tabLayoutSetting("first"),
       active: true,
       board: { tasks: [] } as unknown as Props["board"],
-      mods: { pages: [] } as unknown as Props["mods"],
+      mods: { pages: [], paneEntries: [] } as unknown as Props["mods"],
       theme: {} as Props["theme"],
       onOpenTask: vi.fn(),
       onOpenProject: vi.fn(),

@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
 
-import type { ModPage } from "../../../contract/mod/index";
+import { shellPaneKinds, type ModPage } from "../../../contract/mod/index";
 import type { PaneContent } from "./layout";
 import { PaneMenu } from "./PaneMenu";
 
@@ -36,7 +36,7 @@ function render(
       taskTitle,
       assignedTask,
       onlyPane,
-      pages: [terminal],
+      entries: [terminal, ...shellPaneKinds.map((kind) => ({ kind, inNewPanes: true }))],
       onChoose: vi.fn(),
       onPickTask: vi.fn(),
       onSplit: vi.fn(),

@@ -1,7 +1,13 @@
-import type { ModPage } from "../../../contract/mod/index";
+import {
+  paneEntryId,
+  shellPaneId,
+  type PaneEntry,
+  type ShellPaneKind,
+} from "../../../contract/mod/index";
 import type { PaneContent } from "./layout";
 
 type PaneOption = {
+  /** The mod's or built-in pane's ID. */
   key: string;
   title: string;
   /** The SVG from a mod's manifest. */
@@ -9,26 +15,42 @@ type PaneOption = {
   content: Exclude<PaneContent, { kind: "task" }> | { kind: "task" };
 };
 
+export const shellPaneTitles: Record<ShellPaneKind, string> = {
+  files: "Files",
+  browser: "Browser",
+  "task-list": "Task List",
+  task: "Task Detail",
+};
+
+/** The key of the option that shows this content. An epic has none. */
+export function paneOptionKey(content: PaneContent | null): string | null {
+  if (!content || content.kind === "epic") return null;
+  return content.kind === "mod" ? content.id : shellPaneId(content.kind);
+}
+
 export function paneOptions(
-  pages: readonly ModPage[],
+  entries: readonly PaneEntry[],
   query = "",
-  /** The pane's current mod, offered even when new panes don't list it. */
-  currentModId?: string | null,
+  /** The option for the pane's current content, offered even when new panes don't list it. */
+  currentKey?: string | null,
 ): PaneOption[] {
-  const options: PaneOption[] = [
-    ...pages
-      .filter((page) => page.enabled && (page.inNewPanes || page.manifest.id === currentModId))
-      .map(({ manifest }) => ({
-        key: `mod:${manifest.id}`,
-        title: manifest.page.title,
-        icon: manifest.icon,
-        content: { kind: "mod" as const, id: manifest.id },
-      })),
-    { key: "files", title: "Files", content: { kind: "files" } },
-    { key: "browser", title: "Browser", content: { kind: "browser" } },
-    { key: "task-list", title: "Task List", content: { kind: "task-list" } },
-    { key: "task", title: "Task Detail…", content: { kind: "task" } },
-  ];
+  const options = entries
+    .filter(
+      (entry) =>
+        (!("manifest" in entry) || entry.enabled) &&
+        (entry.inNewPanes || paneEntryId(entry) === currentKey),
+    )
+    .map((entry): PaneOption => {
+      const key = paneEntryId(entry);
+      if ("manifest" in entry) {
+        const { id, icon, page } = entry.manifest;
+        return { key, title: page.title, icon, content: { kind: "mod", id } };
+      }
+      const { kind } = entry;
+      // Choosing Task Detail asks for a task first.
+      const title = shellPaneTitles[kind] + (kind === "task" ? "…" : "");
+      return { key, title, content: { kind } };
+    });
   const term = query.trim().toLowerCase();
   if (!term) return options;
 

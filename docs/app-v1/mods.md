@@ -126,7 +126,14 @@ Bundled mods are listed by default. A newly added personal mod is not, however i
 was added, until its eye icon is clicked. Replacing a mod keeps the choice, and
 deleting it forgets it. The eye is closed and unavailable while a mod is disabled.
 
-The choices are saved as `ui.mods.inNewPanes`, a map of mod ID to boolean. The
+Files, Browser, Task List, and Task Detail are part of the shell, not mods. They appear
+in the same list, marked **Built-in**, with an eye icon and a place in the order, but
+no enable switch or menu. They are listed by default, and hiding one still lets it open
+elsewhere, such as Browser from a link.
+
+The choices are saved as `ui.mods.inNewPanes`, a map of mod ID to boolean. Built-in
+panes use the IDs `pane:files`, `pane:browser`, `pane:task-list`, and `pane:task`, here and in
+`ui.mods.order`. The
 first catalog scan without it records the personal mods already installed as
 listed, so upgrading hides nothing.
 
@@ -487,9 +494,9 @@ Available SDK methods:
 | `api.call(operation, input)`   | Typed public data API call, restricted to declared operations       |
 | `storage.get(key)`             | Read this mod's JSON setting; missing values return `undefined`     |
 | `storage.set(key, value)`      | Save this mod's JSON setting through core                           |
-| `openTask(taskId)`             | Open the task's workspace from the active mod page                   |
-| `openPane(modId, data?)`       | Open or update an adjacent Workspace mod pane with JSON data       |
-| `onPaneData(listener)`         | Report the current pane data and later changes                     |
+| `openTask(taskId)`             | Open the task's workspace from the active mod page                  |
+| `openPane(modId, data?)`       | Open or update an adjacent Workspace mod pane with JSON data        |
+| `onPaneData(listener)`         | Report the current pane data and later changes                      |
 | `savePaneData(data)`           | Replace the pane's data, saved with its workspace                   |
 | `getTaskId()`                  | Task the frame was opened for, else its task workspace's, or `null` |
 | `terminal`                     | Open and control this frame's local shell sessions                  |
@@ -609,7 +616,7 @@ Drag a row in Settings → Mods, or focus its grip and press the up or down
 arrow key, to reorder mods. The order is saved as `ui.mods.order` and the
 catalog returns mods in that order, which the Workspace pane menu and picker
 follow. Mods missing from the order, such as new installs, follow the ordered
-ones in folder-scan order.
+entries in folder-scan order, then any built-in panes missing from it.
 
 The navbar lists **Board**, then each workspace tab. Cmd/Ctrl+1–9 and
 Cmd/Ctrl+Shift+`[` and `]` follow the navbar. Every mod, bundled or personal, opens

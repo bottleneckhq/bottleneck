@@ -25,7 +25,9 @@ import {
   modOrder,
   modsSettingKey,
   newPaneMods,
-  sortModPages,
+  shellPaneId,
+  shellPaneKinds,
+  sortPaneEntries,
   terminalEnabledModIds,
   type ModCatalog,
   type ModManifest,
@@ -216,7 +218,12 @@ export function createModRegistry(options: {
     options.terminals.retainMods(running);
     manifests = next;
     stagedDeletes = staged;
-    return { pages: sortModPages(pages, modOrder(setting)), sdk, errors };
+    const order = modOrder(setting);
+    const shellPanes = shellPaneKinds.map((kind) => ({
+      kind,
+      inNewPanes: inNewPanes[shellPaneId(kind)] ?? true,
+    }));
+    return { pages: sortPaneEntries(pages, order), shellPanes, order, sdk, errors };
   }
 
   function list(): Promise<ModCatalog> {
@@ -236,7 +243,8 @@ export function createModRegistry(options: {
       if (request.action === "newPanes") {
         // Scanning first records the mods installed earlier, so this can't drop them.
         await scan();
-        if (!manifests.has(request.modId)) throw new Error("Mod is unavailable.");
+        const builtIn = shellPaneKinds.some((kind) => shellPaneId(kind) === request.modId);
+        if (!builtIn && !manifests.has(request.modId)) throw new Error("Mod is unavailable.");
         const setting = modsSetting();
         options.settings.update({
           ...settingsIdentity,

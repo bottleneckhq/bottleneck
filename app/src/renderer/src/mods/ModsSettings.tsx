@@ -1,6 +1,11 @@
 import { useId, useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
 
-import { sortModPages, type ModPage } from "../../../contract/mod/index";
+import {
+  paneEntryId,
+  sortPaneEntries,
+  type ModPage,
+  type PaneEntry,
+} from "../../../contract/mod/index";
 import { copyableMod, parseModPackage } from "../../../contract/mod/package";
 import styles from "../App.module.css";
 import { errorMessage } from "../board/task-display";
@@ -17,6 +22,7 @@ import {
   TrashIcon,
 } from "../board/icons";
 import { handleMenuKeys } from "../board/menu-focus";
+import { shellPaneTitles } from "../workspace/pane-options";
 import { ModEditor } from "./ModEditor";
 import modStyles from "./ModsSettings.module.css";
 import { exampleMod } from "./example";
@@ -37,8 +43,8 @@ export function ModsSettings({
   const cancelDelete = useRef<HTMLButtonElement>(null);
   const [dragging, setDragging] = useState<string | null>(null);
   const [preview, setPreview] = useState<string[] | null>(null);
-  const savedIds = mods.pages.map((page) => page.manifest.id);
-  const pages = preview ? sortModPages(mods.pages, preview) : mods.pages;
+  const savedIds = mods.paneEntries.map(paneEntryId);
+  const entries = preview ? sortPaneEntries(mods.paneEntries, preview) : mods.paneEntries;
 
   function reorder(ids: string[]) {
     setError(null);
@@ -109,8 +115,8 @@ export function ModsSettings({
   return (
     <div className={styles.form}>
       <p className={styles.help}>
-        Paste a shared mod to add a Workspace pane. New panes list the mods with an open eye, in
-        this order. Drag to reorder, or click a mod for details.
+        Paste a shared mod to add a Workspace pane. New panes list everything here with an open eye,
+        in this order. Drag to reorder, or click a name for details.
       </p>
       <div className={modStyles.settingsActions}>
         <button
@@ -150,56 +156,58 @@ export function ModsSettings({
           if (preview) reorder(preview);
         }}
       >
-        {pages.map((page, index) => (
-          <div
-            className={`${modStyles.row} ${dragging === page.manifest.id ? modStyles.dragging : ""}`}
-            key={page.manifest.id}
-            draggable={!mods.busy}
-            onDragStart={(event) => {
-              event.dataTransfer.setData("application/x-bottleneck-mod", page.manifest.id);
-              event.dataTransfer.effectAllowed = "move";
-              setDragging(page.manifest.id);
-            }}
-            onDragOver={(event) => dragOver(event, page.manifest.id)}
-            onDragEnd={() => {
-              setDragging(null);
-              setPreview(null);
-            }}
-          >
-            <ModRow
-              page={page}
-              busy={mods.busy}
-              onMove={(step) => {
-                const to = index + step;
-                if (to >= 0 && to < savedIds.length)
-                  reorder(movedId(savedIds, page.manifest.id, to));
+        {entries.map((entry, index) => {
+          const id = paneEntryId(entry);
+          return (
+            <div
+              className={`${modStyles.row} ${dragging === id ? modStyles.dragging : ""}`}
+              key={id}
+              draggable={!mods.busy}
+              onDragStart={(event) => {
+                event.dataTransfer.setData("application/x-bottleneck-mod", id);
+                event.dataTransfer.effectAllowed = "move";
+                setDragging(id);
               }}
-              onSetInNewPanes={(shown) => {
-                setError(null);
-                void mods
-                  .setInNewPanes(page.manifest.id, shown)
-                  .catch((reason) => setError(errorMessage(reason)));
+              onDragOver={(event) => dragOver(event, id)}
+              onDragEnd={() => {
+                setDragging(null);
+                setPreview(null);
               }}
-              onSetEnabled={(enabled) => {
-                setError(null);
-                void mods
-                  .setEnabled(page.manifest.id, enabled, Boolean(page.manifest.terminal))
-                  .catch((reason) => setError(errorMessage(reason)));
-              }}
-              onCopy={() => void copy(page)}
-              onEdit={() => {
-                setError(null);
-                setNotice(null);
-                setEditing(page);
-              }}
-              onDelete={() => {
-                setError(null);
-                setNotice(null);
-                setDeleting(page);
-              }}
-            />
-          </div>
-        ))}
+            >
+              <PaneRow
+                entry={entry}
+                busy={mods.busy}
+                onMove={(step) => {
+                  const to = index + step;
+                  if (to >= 0 && to < savedIds.length) reorder(movedId(savedIds, id, to));
+                }}
+                onSetInNewPanes={(shown) => {
+                  setError(null);
+                  void mods
+                    .setInNewPanes(id, shown)
+                    .catch((reason) => setError(errorMessage(reason)));
+                }}
+                onSetEnabled={(page, enabled) => {
+                  setError(null);
+                  void mods
+                    .setEnabled(id, enabled, Boolean(page.manifest.terminal))
+                    .catch((reason) => setError(errorMessage(reason)));
+                }}
+                onCopy={(page) => void copy(page)}
+                onEdit={(page) => {
+                  setError(null);
+                  setNotice(null);
+                  setEditing(page);
+                }}
+                onDelete={(page) => {
+                  setError(null);
+                  setNotice(null);
+                  setDeleting(page);
+                }}
+              />
+            </div>
+          );
+        })}
       </div>
       {mods.errors.map((message) => (
         <p key={message} className={styles.error} role="alert">
@@ -253,9 +261,12 @@ export function ModsSettings({
   );
 }
 
-/** A mod's controls on one line, with its declared access below once expanded. */
-function ModRow({
-  page: { manifest, bundled, enabled, inNewPanes },
+/**
+ * The controls of a mod or built-in pane on one line, with details below once expanded. A
+ * built-in pane is part of the shell, so it has nothing to disable or copy.
+ */
+function PaneRow({
+  entry,
   busy,
   onMove,
   onSetInNewPanes,
@@ -264,21 +275,23 @@ function ModRow({
   onEdit,
   onDelete,
 }: {
-  page: ModPage;
+  entry: PaneEntry;
   busy: boolean;
   onMove: (step: -1 | 1) => void;
   onSetInNewPanes: (shown: boolean) => void;
-  onSetEnabled: (enabled: boolean) => void;
-  onCopy: () => void;
-  onEdit: () => void;
-  onDelete: () => void;
+  onSetEnabled: (page: ModPage, enabled: boolean) => void;
+  onCopy: (page: ModPage) => void;
+  onEdit: (page: ModPage) => void;
+  onDelete: (page: ModPage) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const menu = useRef<HTMLDivElement>(null);
   const id = useId();
-  const { name } = manifest;
+  const mod = "manifest" in entry ? entry : null;
+  const name = "manifest" in entry ? entry.manifest.name : shellPaneTitles[entry.kind];
+  const enabled = mod?.enabled ?? true;
   // A disabled mod can't be opened, so new panes never list it.
-  const listed = enabled && inNewPanes;
+  const listed = enabled && entry.inNewPanes;
 
   function choose(action: () => void) {
     menu.current?.hidePopover();
@@ -292,7 +305,7 @@ function ModRow({
           type="button"
           className={`${styles.iconButton} ${modStyles.grip}`}
           aria-label={`Move ${name}`}
-          title="Drag to reorder mods, or press the up and down arrow keys"
+          title="Drag to reorder, or press the up and down arrow keys"
           disabled={busy}
           onKeyDown={(event) => {
             if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
@@ -311,11 +324,13 @@ function ModRow({
         >
           <ChevronIcon />
           <strong>{name}</strong>
-          {bundled && <span className={modStyles.bundled}>Bundled</span>}
+          {(!mod || mod.bundled) && (
+            <span className={modStyles.bundled}>{mod ? "Bundled" : "Built-in"}</span>
+          )}
         </button>
         <button
           type="button"
-          className={styles.iconButton}
+          className={`${styles.iconButton} ${mod ? "" : modStyles.onlyEye}`}
           aria-label={`Show ${name} in new panes`}
           aria-pressed={listed}
           title={
@@ -326,76 +341,91 @@ function ModRow({
                 : "Hidden from new panes. Click to show"
           }
           disabled={busy || !enabled}
-          onClick={() => onSetInNewPanes(!inNewPanes)}
+          onClick={() => onSetInNewPanes(!entry.inNewPanes)}
         >
           {listed ? <EyeIcon /> : <EyeOffIcon />}
         </button>
-        <input
-          type="checkbox"
-          role="switch"
-          className={styles.switch}
-          aria-label={`Enable ${name}`}
-          title={`${enabled ? "Disable" : "Enable"} ${name}${
-            manifest.terminal ? ". Can run local commands and read terminal output." : ""
-          }`}
-          checked={enabled}
-          disabled={busy}
-          onChange={(event) => onSetEnabled(event.target.checked)}
-        />
-        <button
-          type="button"
-          className={styles.iconButton}
-          popoverTarget={`${id}-menu`}
-          aria-haspopup="menu"
-          aria-label={`More actions for ${name}`}
-          title="More actions"
-          disabled={busy}
-        >
-          <MoreIcon />
-        </button>
-        <div
-          ref={menu}
-          id={`${id}-menu`}
-          popover="auto"
-          role="menu"
-          aria-label={`${name} actions`}
-          className={`${styles.contextMenu} ${modStyles.menu}`}
-          onKeyDown={(event) => handleMenuKeys(event, () => menu.current?.hidePopover())}
-          onToggle={(event) => {
-            if (event.newState === "open") event.currentTarget.querySelector("button")?.focus();
-          }}
-        >
-          <button type="button" role="menuitem" onClick={() => choose(onCopy)}>
-            <CopyIcon /> Copy mod
-          </button>
-          {!bundled && (
-            <>
-              <button type="button" role="menuitem" onClick={() => choose(onEdit)}>
-                <PencilIcon /> Edit mod
+        {mod && (
+          <>
+            <input
+              type="checkbox"
+              role="switch"
+              className={styles.switch}
+              aria-label={`Enable ${name}`}
+              title={`${enabled ? "Disable" : "Enable"} ${name}${
+                mod.manifest.terminal ? ". Can run local commands and read terminal output." : ""
+              }`}
+              checked={enabled}
+              disabled={busy}
+              onChange={(event) => onSetEnabled(mod, event.target.checked)}
+            />
+            <button
+              type="button"
+              className={styles.iconButton}
+              popoverTarget={`${id}-menu`}
+              aria-haspopup="menu"
+              aria-label={`More actions for ${name}`}
+              title="More actions"
+              disabled={busy}
+            >
+              <MoreIcon />
+            </button>
+            <div
+              ref={menu}
+              id={`${id}-menu`}
+              popover="auto"
+              role="menu"
+              aria-label={`${name} actions`}
+              className={`${styles.contextMenu} ${modStyles.menu}`}
+              onKeyDown={(event) => handleMenuKeys(event, () => menu.current?.hidePopover())}
+              onToggle={(event) => {
+                if (event.newState === "open") event.currentTarget.querySelector("button")?.focus();
+              }}
+            >
+              <button type="button" role="menuitem" onClick={() => choose(() => onCopy(mod))}>
+                <CopyIcon /> Copy mod
               </button>
-              <button
-                type="button"
-                role="menuitem"
-                className={styles.dangerText}
-                onClick={() => choose(onDelete)}
-              >
-                <TrashIcon /> Delete mod
-              </button>
-            </>
-          )}
-        </div>
+              {!mod.bundled && (
+                <>
+                  <button type="button" role="menuitem" onClick={() => choose(() => onEdit(mod))}>
+                    <PencilIcon /> Edit mod
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={styles.dangerText}
+                    onClick={() => choose(() => onDelete(mod))}
+                  >
+                    <TrashIcon /> Delete mod
+                  </button>
+                </>
+              )}
+            </div>
+          </>
+        )}
       </div>
       <div id={`${id}-details`} className={modStyles.details} hidden={!expanded}>
-        <p className={styles.help}>API operations: {manifest.operations.join(", ") || "None"}</p>
-        {manifest.terminal && (
-          <p className={styles.help}>Can run local commands and read terminal output.</p>
-        )}
-        {manifest.comments && (
-          <p className={styles.help}>Can add code comments to your unsent task replies.</p>
-        )}
-        {bundled && (
+        {mod ? (
+          <>
+            <p className={styles.help}>
+              API operations: {mod.manifest.operations.join(", ") || "None"}
+            </p>
+            {mod.manifest.terminal && (
+              <p className={styles.help}>Can run local commands and read terminal output.</p>
+            )}
+            {mod.manifest.comments && (
+              <p className={styles.help}>Can add code comments to your unsent task replies.</p>
+            )}
+            {mod.bundled && (
+              <p className={styles.help}>
+                To install a personal copy, copy this mod and change its manifest ID before pasting.
+              </p>
+            )}
+          </>
+        ) : (
           <p className={styles.help}>
-            To install a personal copy, copy this mod and change its manifest ID before pasting.
+            Built into Bottleneck, so it can’t be disabled or copied. You can hide it from new
+            panes.
           </p>
         )}
       </div>

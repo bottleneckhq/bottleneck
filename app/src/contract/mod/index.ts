@@ -14,6 +14,7 @@ export const modSettingsRequestSchema = z.discriminatedUnion("action", [
     terminal: z.boolean(),
   }),
   z.object({ action: z.literal("reorder"), ids: z.array(z.string()) }),
+  // `modId` is a mod's ID or a built-in pane's `shellPaneId`.
   z.object({ action: z.literal("newPanes"), modId: z.string(), shown: z.boolean() }),
 ]);
 export type ModSettingsRequest = z.infer<typeof modSettingsRequestSchema>;
@@ -84,8 +85,30 @@ export interface ModPage {
   /** Whether a blank pane and the pane menu offer this mod, while it is enabled. */
   inNewPanes: boolean;
 }
+/** The panes built into the shell, in the order they follow mods by default. */
+export const shellPaneKinds = ["files", "browser", "task-list", "task"] as const;
+export type ShellPaneKind = (typeof shellPaneKinds)[number];
+export interface ShellPane {
+  kind: ShellPaneKind;
+  /** Whether a blank pane and the pane menu offer this pane. */
+  inNewPanes: boolean;
+}
+export type PaneEntry = ModPage | ShellPane;
+
+/** A built-in pane's ID in `ui.mods`. No mod ID contains a colon, so the two can't collide. */
+export function shellPaneId(kind: ShellPaneKind): string {
+  return `pane:${kind}`;
+}
+
+export function paneEntryId(entry: PaneEntry): string {
+  return "manifest" in entry ? entry.manifest.id : shellPaneId(entry.kind);
+}
+
 export interface ModCatalog {
   pages: ModPage[];
+  shellPanes: ShellPane[];
+  /** The user's order of mod and built-in pane IDs. It may omit some. */
+  order: string[];
   sdk: string;
   errors: string[];
 }
@@ -199,7 +222,7 @@ export function terminalEnabledModIds(value: unknown, deviceId: string): string[
 }
 
 /**
- * The user's choices of which mods new panes list, from `ui.mods`. Null before the first
+ * The user's choices of which mods and built-in panes new panes list, from `ui.mods`. Null before the first
  * catalog scan has recorded any.
  */
 export function newPaneMods(value: unknown): Record<string, boolean> | null {
@@ -207,20 +230,17 @@ export function newPaneMods(value: unknown): Record<string, boolean> | null {
   return result.success ? result.data.inNewPanes : null;
 }
 
-/** The user's mod order from `ui.mods`. */
+/** The user's order of mods and built-in panes from `ui.mods`. */
 export function modOrder(value: unknown): string[] {
   const result = z.object({ order: z.array(z.string()) }).safeParse(value);
   return result.success ? result.data.order : [];
 }
 
-/** Puts ordered pages first; pages missing from the order, such as new installs, follow. */
-export function sortModPages<T extends { manifest: { id: string } }>(
-  pages: T[],
-  order: string[],
-): T[] {
-  const rank = (page: T) => {
-    const index = order.indexOf(page.manifest.id);
+/** Puts ordered entries first; entries missing from the order, such as new installs, follow. */
+export function sortPaneEntries<T extends PaneEntry>(entries: T[], order: string[]): T[] {
+  const rank = (entry: T) => {
+    const index = order.indexOf(paneEntryId(entry));
     return index === -1 ? order.length : index;
   };
-  return [...pages].sort((a, b) => rank(a) - rank(b));
+  return [...entries].sort((a, b) => rank(a) - rank(b));
 }

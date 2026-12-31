@@ -2,13 +2,22 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
 
+import type { PaneEntry } from "../../../contract/mod/index";
 import { exampleMod } from "./example";
 import { ModsSettings, movedId } from "./ModsSettings";
 import type { ModsState } from "./use-mods";
 
 function render(bundled: boolean, enabled: boolean, busy = false, inNewPanes = true) {
+  const page = { ...exampleMod, bundled, enabled, inNewPanes };
+  return renderEntries([page], busy);
+}
+
+function renderEntries(paneEntries: PaneEntry[], busy = false) {
   const mods: ModsState = {
-    pages: [{ ...exampleMod, bundled, enabled, inNewPanes }],
+    pages: [],
+    shellPanes: [],
+    order: [],
+    paneEntries,
     sdk: "",
     errors: [],
     loading: false,
@@ -76,6 +85,19 @@ test("the eye shows what a blank pane lists", () => {
   expect(eye(true, false)).not.toContain("disabled");
   expect(eye(false, true)).toContain('disabled=""');
   expect(eye(false, true)).toContain('aria-pressed="false"');
+});
+
+test("built-in panes can be moved and hidden, but not disabled or copied", () => {
+  const html = renderEntries([
+    { kind: "files", inNewPanes: true },
+    { kind: "task", inNewPanes: false },
+  ]);
+  expect(html).toContain("Built-in");
+  expect(html).toContain('aria-label="Move Files"');
+  expect(html).toMatch(/aria-label="Show Files in new panes" aria-pressed="true"/);
+  expect(html).toMatch(/aria-label="Show Task Detail in new panes" aria-pressed="false"/);
+  expect(html).not.toContain('role="switch"');
+  expect(html).not.toContain("Copy mod");
 });
 
 test("movedId moves an ID to a new position", () => {

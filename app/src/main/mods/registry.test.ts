@@ -776,3 +776,21 @@ test("new panes list bundled mods and earlier installs, but not newly added pers
   await mods.save({ manifest: added, script: "// added again", css: "" }, false);
   expect(await listed()).toMatchObject({ [added.id]: false });
 });
+
+test("built-in panes are listed by default, and can be hidden and ordered among mods", async () => {
+  const mods = registry();
+  const files = async () =>
+    (await mods.list()).shellPanes.find(({ kind }) => kind === "files")?.inNewPanes;
+  expect((await mods.list()).shellPanes.every(({ inNewPanes }) => inNewPanes)).toBe(true);
+  await mods.configure({ action: "newPanes", modId: "pane:files", shown: false });
+  expect(await files()).toBe(false);
+  // Recording a built-in pane keeps the choices for mods installed earlier.
+  expect((await mods.list()).pages.every(({ inNewPanes }) => inNewPanes)).toBe(true);
+
+  const order = ["pane:files", shipped.manifest.id, "pane:task"];
+  await mods.configure({ action: "reorder", ids: order });
+  expect((await mods.list()).order).toEqual(order);
+  await expect(
+    mods.configure({ action: "newPanes", modId: "pane:epic", shown: false }),
+  ).rejects.toThrow("unavailable");
+});

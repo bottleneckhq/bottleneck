@@ -57,6 +57,11 @@
   white-space: nowrap;
 }
 
+/* Keeps the eye in its column where a mod's switch and menu would follow. */
+.controls .onlyEye {
+  margin-right: 70px;
+}
+
 .bundled {
   flex: none;
   color: var(--text-dim);

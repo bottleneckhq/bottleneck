@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 
-import type { ModPage } from "../../../contract/mod/index";
+import type { PaneEntry } from "../../../contract/mod/index";
 import { CloseIcon } from "../board/icons";
 import type { PaneContent } from "./layout";
 import { paneOptions } from "./pane-options";
@@ -8,13 +8,13 @@ import { PaneIcon } from "./PaneIcon";
 import styles from "./Workspace.module.css";
 
 export function PanePicker({
-  pages,
+  entries,
   onlyPane = false,
   onChoose,
   onPickTask,
   onClose,
 }: {
-  pages: readonly ModPage[];
+  entries: readonly PaneEntry[];
   /** Closing the workspace's only pane closes the workspace. */
   onlyPane?: boolean;
   onChoose: (content: PaneContent) => void;
@@ -27,7 +27,7 @@ export function PanePicker({
   const listId = useId();
   const closeTitle = onlyPane ? "Close workspace" : "Close pane";
   const matches = [
-    ...paneOptions(pages, query),
+    ...paneOptions(entries, query),
     ...(closeTitle.toLowerCase().includes(query.trim().toLowerCase())
       ? [{ key: "close", title: closeTitle, icon: undefined, content: null }]
       : []),
