@@ -54,9 +54,10 @@ The experimental journal is off by default. Turn it on in Settings → Experimen
 press ⌘J on any page to add a thought or to-do to a Markdown file that agents in General
 can review with you. Press ⌘J again to open and edit the journal, and Esc to close it.
 Press ⌘B (Ctrl+B on Windows/Linux) to open or close Bot beside the current view.
-The **Inbox** beside Settings shows pending approvals, failures, and completed runs
-across projects, including work finished while the app was closed. It opens on
-**Unread**. Opening a task from the board or inbox marks its current items read.
+The **Inbox** beside Settings shows pending approvals, failures, and completed runs,
+including work finished while the app was closed. It follows the project filter:
+select a project or group to see only its items, or **All projects** to see
+everything. It opens on **Unread**. Opening a task from the board or inbox marks its current items read.
 Choose **All** to see read items and run history.
 Toasts tell you when an agent finishes or needs you. Click a single-task toast to
 open the task, or ⌘-click (Ctrl-click on Windows/Linux) to open it in a new

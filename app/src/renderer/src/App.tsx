@@ -689,7 +689,12 @@ export function App() {
               icon={<span className={styles.pillSpinner} aria-hidden="true" />}
               onSelect={openTaskWorkspace}
             />
-            <Inbox board={board} inbox={inbox} onSelect={openTaskWorkspace} />
+            <Inbox
+              board={board}
+              inbox={inbox}
+              projectInFilter={projectInFilter}
+              onSelect={openTaskWorkspace}
+            />
             <button
               className={styles.iconButton}
               aria-label="Settings"

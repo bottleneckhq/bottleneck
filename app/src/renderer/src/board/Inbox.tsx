@@ -14,14 +14,19 @@ const pageSize = 50;
 export function Inbox({
   board,
   inbox,
+  projectInFilter,
   onSelect,
 }: {
   board: BoardState;
   inbox: ReturnType<typeof useInbox>;
+  /** Whether the project or group filter includes a project. */
+  projectInFilter: (projectId: string) => boolean;
   onSelect: (id: string) => boolean;
 }) {
   const { inboxMenu: menu } = board;
-  const { items, unreadItems, read, error, markAllRead } = inbox;
+  const { read, error, markItemsRead } = inbox;
+  const items = inbox.items.filter((item) => projectInFilter(item.task.projectId));
+  const unreadItems = inbox.unreadItems.filter((item) => projectInFilter(item.task.projectId));
   const [historyLimit, setHistoryLimit] = useState(pageSize);
   const [section, setSection] = useState<"attention" | "history" | null>(null);
   const [unreadOnly, setUnreadOnly] = useState(true);
@@ -91,7 +96,7 @@ export function Inbox({
               Unread <span>{unread}</span>
             </button>
           </div>
-          <button type="button" disabled={!unread} onClick={markAllRead}>
+          <button type="button" disabled={!unread} onClick={() => markItemsRead(unreadItems)}>
             Mark all read
           </button>
         </div>

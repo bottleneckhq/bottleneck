@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { api } from "../api";
-import { inboxIdsForTask, inboxItems, isInboxItemRead, readInboxIds } from "./inbox-items";
+import {
+  inboxIdsForTask,
+  inboxItems,
+  isInboxItemRead,
+  readInboxIds,
+  type InboxItem,
+} from "./inbox-items";
 import { errorMessage } from "./task-display";
 import type { BoardState } from "./use-board";
 
@@ -60,6 +66,6 @@ export function useInbox({ tasks, runs, activityPreviews }: BoardState) {
     read,
     error,
     markTaskRead,
-    markAllRead: () => markRead(unreadItems.map(({ id }) => id)),
+    markItemsRead: (shown: InboxItem[]) => markRead(shown.map(({ id }) => id)),
   };
 }
