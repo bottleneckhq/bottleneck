@@ -1310,6 +1310,58 @@ export function TaskDetail({
     </p>
   );
 
+  const draftEditor = editableDraft && (
+    <div
+      {...images.handlers}
+      className={`${detail.editor} ${images.dragging ? styles.dropTarget : ""}`}
+      data-fork={task.forkedFrom ? "" : undefined}
+    >
+      {task.forkedFrom && (
+        <p className={`${styles.help} ${detail.forkedFrom}`}>
+          Forked from{" "}
+          {board.tasks.some(({ id }) => id === task.forkedFrom?.taskId) ? (
+            <ReferenceText text={formatTaskReference(task.forkedFrom.taskId)} />
+          ) : (
+            "an earlier conversation"
+          )}
+          . The agent starts with that conversation, so write only what to do next.
+        </p>
+      )}
+      <PromptInput
+        inputClassName={detail.prompt}
+        ariaLabel="Task prompt"
+        label={false}
+        placeholder={
+          task.forkedFrom
+            ? "Write your next message. Paste or drop images to attach them."
+            : "Describe the work to do. Paste or drop images to attach them."
+        }
+        rows={8}
+        value={draft}
+        disabled={board.busy}
+        onChange={setDraft}
+        projects={board.projects}
+        defaults={board.defaults}
+        rules={{ ...promptRules, commands: worktreeCommands }}
+        onKeyDown={cycleMode}
+      />
+      <AttachmentList
+        attachments={promptImages}
+        uploading={images.uploading}
+        onRemove={
+          board.busy
+            ? undefined
+            : (id) => setPromptImages((current) => current.filter((image) => image.id !== id))
+        }
+      />
+      {images.error && (
+        <p role="alert" className={styles.error}>
+          {images.error}
+        </p>
+      )}
+    </div>
+  );
+
   return (
     <aside
       ref={root}
@@ -1478,59 +1530,11 @@ export function TaskDetail({
           </div>
         </div>
       </header>
-      {editableDraft && (
-        <div
-          {...images.handlers}
-          className={`${detail.editor} ${images.dragging ? styles.dropTarget : ""}`}
-        >
-          {task.forkedFrom && (
-            <p className={`${styles.help} ${detail.forkedFrom}`}>
-              Forked from{" "}
-              {board.tasks.some(({ id }) => id === task.forkedFrom?.taskId) ? (
-                <ReferenceText text={formatTaskReference(task.forkedFrom.taskId)} />
-              ) : (
-                "an earlier conversation"
-              )}
-              . The agent starts with that conversation, so write only what to do next.
-            </p>
-          )}
-          <PromptInput
-            inputClassName={detail.prompt}
-            ariaLabel="Task prompt"
-            label={false}
-            placeholder={
-              task.forkedFrom
-                ? "Write your next message. Paste or drop images to attach them."
-                : "Describe the work to do. Paste or drop images to attach them."
-            }
-            rows={8}
-            value={draft}
-            disabled={board.busy}
-            onChange={setDraft}
-            projects={board.projects}
-            defaults={board.defaults}
-            rules={{ ...promptRules, commands: worktreeCommands }}
-            onKeyDown={cycleMode}
-          />
-          <AttachmentList
-            attachments={promptImages}
-            uploading={images.uploading}
-            onRemove={
-              board.busy
-                ? undefined
-                : (id) => setPromptImages((current) => current.filter((image) => image.id !== id))
-            }
-          />
-          {images.error && (
-            <p role="alert" className={styles.error}>
-              {images.error}
-            </p>
-          )}
-        </div>
-      )}
+      {!task.forkedFrom && draftEditor}
       <TaskActivity
         key={task.id}
         taskId={task.id}
+        forkedFrom={task.forkedFrom}
         onOpenFile={onOpenFile}
         runs={runs}
         prompt={editableDraft ? null : task.body}
@@ -1560,6 +1564,7 @@ export function TaskDetail({
           }))
         }
       />
+      {task.forkedFrom && draftEditor}
       {!editableDraft && (
         <TaskReply
           execution={execution}

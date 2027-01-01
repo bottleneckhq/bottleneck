@@ -1,4 +1,4 @@
-import type { AttachmentArtifact, Event, Run } from "#schema";
+import type { AttachmentArtifact, Event, Run, Task } from "#schema";
 import {
   useCallback,
   useContext,
@@ -14,6 +14,7 @@ import styles from "../App.module.css";
 import { activityTurns } from "./activity-events";
 import { AttachmentList, type ImagePreview } from "./Attachments";
 import { CiteButton } from "./CiteButton";
+import { ForkHistory } from "./ForkHistory";
 import { forkableRun, ForkNavigation, latestForkPoint, type ForkPoint } from "./fork-task";
 import { openTaskFileLink, type OpenFileLink, type TaskFilePreview } from "./links";
 import { TaskActivityTimeline } from "./TaskActivityTimeline";
@@ -35,6 +36,7 @@ export interface ContextUsage {
 
 export function TaskActivity({
   taskId,
+  forkedFrom,
   onOpenFile,
   runs,
   prompt,
@@ -51,6 +53,7 @@ export function TaskActivity({
   onAddToReply,
 }: {
   taskId: string;
+  forkedFrom?: Task["forkedFrom"];
   onOpenFile: (preview: TaskFilePreview) => void;
   runs: readonly Run[] | undefined;
   /** Null while the prompt is edited above the activity. */
@@ -286,7 +289,7 @@ export function TaskActivity({
     </div>
   );
   return (
-    <div className={detail.split} data-draft={prompt === null ? "" : undefined}>
+    <div className={detail.split} data-draft={prompt === null && !forkedFrom ? "" : undefined}>
       <section className={detail.activity} aria-label="Task activity">
         <div
           className={detail.feed}
@@ -318,6 +321,14 @@ export function TaskActivity({
           }}
         >
           {error?.page === "older" && activityError}
+          {forkedFrom && !hasOlder && loading !== "latest" && (
+            <ForkHistory
+              key={forkedFrom.eventId}
+              fork={forkedFrom}
+              openFile={openFile}
+              fold={fold}
+            />
+          )}
           <TaskActivityTimeline
             turns={turns}
             waiting={waiting}

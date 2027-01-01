@@ -199,15 +199,21 @@
   color: var(--danger);
 }
 /* Where a new session, model, or agent took over. */
-.what .divider {
+.what .divider,
+.historyDivider {
   display: flex;
   align-items: center;
   gap: 10px;
   color: var(--text-dim);
   font-size: 11px;
 }
+.historyDivider {
+  padding: 8px 16px;
+}
 .divider::before,
-.divider::after {
+.divider::after,
+.historyDivider::before,
+.historyDivider::after {
   content: "";
   flex: 1;
   min-width: 10px;
@@ -515,6 +521,11 @@
   gap: 8px;
   overflow: auto;
   background: var(--bg);
+}
+.editor[data-fork] {
+  flex: 0 1 auto;
+  max-height: 50%;
+  border-top: 1px solid var(--border);
 }
 /* The same font as the prompt, so that both columns are equally wide. */
 .editor > .forkedFrom {

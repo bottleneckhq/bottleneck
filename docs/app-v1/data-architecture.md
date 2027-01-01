@@ -455,6 +455,11 @@ response's `run.exited` event, in `extra`. The main process accepts only complet
 In either reply box, choose `/fork` from the shortcut menu or send it on its own to open
 the same dialog for the latest forkable response in the loaded conversation.
 
+Task Detail shows the earlier conversation above the fork's own messages, including while
+the fork is a draft. It reads each source through the response named in `forkedFrom`, following
+that link through nested forks. Replies queued for later turns and tool activity stay out of
+this view. If a source is archived or unavailable, Task Detail shows the history it can read.
+
 The conversation is copied when the draft's first turn starts, not when it is created:
 
 - **Kept everything.** Claude and Codex copy the original session up to that response, including
