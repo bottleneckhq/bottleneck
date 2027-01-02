@@ -676,13 +676,16 @@ async function checkedOutAt(worktree: string, branch: string): Promise<string | 
 
 // Git has the actual refs locked at this point. A same-tip checkout or a rewind
 // between discovery and merge must never advance a different ref or parent.
-const guardFastForward = `#!/bin/sh
+export const guardFastForward = `#!/bin/sh
 [ "$1" = prepared ] || exit 0
 head=0
 branch=0
 while read -r old new ref; do
   case "$ref" in
-    HEAD) head=1 ;;
+    HEAD)
+      head=1
+      # Git 2.46 and 2.47 give no old value here. The branch's line has it.
+      case "$old" in *[!0]*) ;; *) old=$BOTTLENECK_LAND_PARENT ;; esac ;;
     refs/heads/*)
       [ "$ref" = "$BOTTLENECK_LAND_REF" ] || exit 1
       branch=1 ;;
