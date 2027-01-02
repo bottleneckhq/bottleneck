@@ -566,6 +566,8 @@ export function Workspace({
                             closeWorkspace();
                             return;
                           }
+                          // A saved task stays in the tab that shows it.
+                          if (reason === "saved") return;
                           // The task's disappearance closes its workspace after archiving.
                           if (assignedTask) return;
                           changeLayout((current) => {

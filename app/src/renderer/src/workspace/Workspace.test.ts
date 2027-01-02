@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, test, vi } from "vitest";
 
 import { terminalMod } from "../../mods/terminal/manifest";
+import type { TaskDetail } from "../board/TaskDetail";
 import type { BrowserPane } from "../browser/BrowserPane";
 import { tabLayoutSetting, taskLayoutSetting, type Layout } from "./layout";
 import { Workspace, type WorkspaceHandle } from "./Workspace";
@@ -13,7 +14,9 @@ const mocks = vi.hoisted(() => ({
   useState: vi.fn((initial: unknown) => [initial, vi.fn()]),
   useEffect: vi.fn((effect: () => void | (() => void)) => effect()),
   useImperativeHandle: vi.fn<(ref: unknown, create: () => WorkspaceHandle) => void>(),
+  taskDetail: vi.fn<(props: ReactModule.ComponentProps<typeof TaskDetail>) => null>(() => null),
 }));
+vi.mock("../board/TaskDetail", () => ({ TaskDetail: mocks.taskDetail }));
 vi.mock("../api", () => ({ api: { call: mocks.call } }));
 vi.mock("../browser/BrowserPane", () => ({ BrowserPane: mocks.browserPane }));
 vi.mock("react", async (importOriginal) => ({
@@ -104,6 +107,38 @@ test.each<{ key: string; initialTaskId?: string }>([
 
   expect((await restore()).url).toBe(finalUrl);
   expect(mocks.call).toHaveBeenLastCalledWith("settings.get", setting);
+});
+
+test("saving a draft in a workspace tab keeps its pane", () => {
+  vi.stubGlobal("window", { addEventListener: vi.fn() });
+  const setLayout = vi.fn();
+  const layout: Layout = { paneId: "task", content: { kind: "task", id: taskId } };
+  mocks.useState.mockReturnValueOnce([layout, setLayout]);
+  mocks.useEffect.mockImplementation(() => {});
+  type Props = ReactModule.ComponentProps<typeof Workspace>;
+  const onCloseWorkspace = vi.fn();
+  try {
+    renderToStaticMarkup(
+      Workspace({
+        setting: tabLayoutSetting("first"),
+        active: true,
+        board: { tasks: [{ id: taskId }], projects: [], epics: [] } as unknown as Props["board"],
+        mods: { pages: [], paneEntries: [] } as unknown as Props["mods"],
+        theme: {} as Props["theme"],
+        onOpenTask: vi.fn(),
+        onOpenProject: vi.fn(),
+        onOpenEpic: vi.fn(),
+        onCloseWorkspace,
+        ref: null,
+      }),
+    );
+  } finally {
+    mocks.useEffect.mockImplementation((effect) => effect());
+  }
+
+  mocks.taskDetail.mock.lastCall![0].onClose("saved");
+  expect(setLayout).not.toHaveBeenCalled();
+  expect(onCloseWorkspace).not.toHaveBeenCalled();
 });
 
 test.each([true, false])(

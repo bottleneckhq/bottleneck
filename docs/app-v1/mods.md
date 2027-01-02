@@ -80,7 +80,8 @@ launch with their split layout, sizes, and selections. A missing task or disable
 pane available for a new selection.
 
 In a task workspace, Cmd/Ctrl+S and **Save draft** save the
-task and leave the workspace. **Done**, or Cmd/Ctrl+Shift+Enter when it is the main button, leaves it
+task and leave the workspace. In a workspace tab, they save the task and keep it
+open in its pane. **Done**, or Cmd/Ctrl+Shift+Enter when it is the main button, leaves it
 once the task is marked done, including when its worktree finishes with nothing
 to merge. Deleting the assigned task also leaves it. With that pane
 focused, Cmd/Ctrl+W and the pane menu's **Close workspace** action leave the
