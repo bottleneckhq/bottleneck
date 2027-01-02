@@ -736,7 +736,8 @@ For tasks waiting for input whose activity preview is still loading, the inbox
 also records the task ID and update time to match a start failure once its event
 ID arrives. New requests and run results can become unread again. The inbox opens
 on **Unread**, and **All** includes read items. Missing state means everything
-is unread.
+is unread. Both sections list the newest first. Clicking **Needs attention** while it is showing
+switches it between newest and oldest first; reopening the inbox resets it.
 
 The app-scoped boolean `ui.systemNotifications` defaults to false. When enabled,
 the unfocused shell sends a desktop notification for each batch of agents that

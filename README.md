@@ -26,7 +26,7 @@ The desktop window opens on the board. To launch it again, run `pnpm dev` from `
 
 ## Work across projects
 
-- **Find what needs you.** Choose **All projects** and open **Inbox → Needs attention** to see questions, failed runs, and reviews. Open a task to reply or request another change.
+- **Find what needs you.** Choose **All projects** and open **Inbox → Needs attention** to see questions, failed runs, and reviews. Click **Needs attention** again to put the oldest first. Open a task to reply or request another change.
 - **Run tasks in parallel.** Give each task its own [Git worktree](docs/app-v1/worktrees.md) so agents can edit the same repository independently. Inspect changes in **Code Diff**, test them in **Terminal**, and merge when ready.
 - **Break down a larger change.** Ask an agent for a plan, then reply [`/delegate`](docs/app-v1/epics.md#splitting-a-plan-into-tasks) to turn it into draft tasks. Group related tasks in an [epic](docs/app-v1/epics.md).
 - **Set up your workspace.** [Customize board columns and actions](app/README.md#customize-the-board) or open [Browser](docs/app-v1/browser.md), Files, or [Notes](docs/app-v1/mods.md) alongside a task.

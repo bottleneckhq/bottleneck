@@ -30,6 +30,8 @@ export function Inbox({
   const [historyLimit, setHistoryLimit] = useState(pageSize);
   const [section, setSection] = useState<"attention" | "history" | null>(null);
   const [unreadOnly, setUnreadOnly] = useState(true);
+  /** Lists the longest-waiting tasks first in Needs attention. Run history stays newest first. */
+  const [oldestFirst, setOldestFirst] = useState(false);
   const [openedAt, setOpenedAt] = useState<number | null>(null);
   const id = useId();
   const taskIdMenuProps = useTaskIdMenuProps();
@@ -47,7 +49,7 @@ export function Inbox({
   const attention = visible.filter((item) => item.active);
   const history = visible.filter((item) => !item.active);
   const active = section ? section === "attention" : attention.length > 0 || !history.length;
-  const group = active ? attention : history;
+  const group = active ? (oldestFirst ? [...attention].reverse() : attention) : history;
   const label = read ? `Inbox · ${unread} unread` : "Inbox";
   const projects = new Map(board.projects.map((project) => [project.id, project.name]));
   return (
@@ -84,6 +86,7 @@ export function Inbox({
           setHistoryLimit(pageSize);
           setUnreadOnly(true);
           setSection(null);
+          setOldestFirst(false);
         }}
       >
         <div className={styles.inboxHeader}>
@@ -101,14 +104,29 @@ export function Inbox({
           </button>
         </div>
         <div className={styles.inboxSections} role="group" aria-label="Inbox sections">
-          <button type="button" aria-pressed={active} onClick={() => setSection("attention")}>
+          <button
+            type="button"
+            aria-pressed={active}
+            title={
+              active
+                ? oldestFirst
+                  ? "Oldest first. Click to sort newest first."
+                  : "Newest first. Click to sort oldest first."
+                : undefined
+            }
+            onClick={() => {
+              if (active) setOldestFirst(!oldestFirst);
+              setSection("attention");
+            }}
+          >
             Needs attention <span className={styles.menuCount}>{attention.length}</span>
+            {active && <span aria-hidden="true"> {oldestFirst ? "↑" : "↓"}</span>}
           </button>
           <button type="button" aria-pressed={!active} onClick={() => setSection("history")}>
             Run history <span className={styles.menuCount}>{history.length}</span>
           </button>
         </div>
-        <div className={styles.inboxList} key={String(active) + String(unreadOnly)}>
+        <div className={styles.inboxList} key={`${active} ${unreadOnly} ${oldestFirst}`}>
           {error && (
             <p role="alert" className={styles.error}>
               {error}
