@@ -52,6 +52,7 @@ import { StatusBadge } from "./StatusBadge";
 import { ReferenceText, TaskLink } from "./TaskReferences";
 import { StatusMenu } from "./StatusMenu";
 import { useTaskIdMenuProps } from "./TaskIdMenu";
+import { useCloseOnFrameFocus } from "./use-close-on-frame-focus";
 import { MoreIcon, OpenInNewIcon } from "./icons";
 import { AgentFields, RefreshModelsButton } from "./TaskFields";
 import { Modal } from "./Modal";
@@ -198,6 +199,7 @@ export function TaskDetail({
   const [finishing, setFinishing] = useState(false);
   const root = useRef<HTMLElement>(null);
   const actions = useRef<HTMLDivElement>(null);
+  const actionsId = useId();
   /** The task these edits started from: the last one received or autosaved. */
   const previousTask = useRef(task);
   const autosaving = useRef(Promise.resolve(true));
@@ -725,15 +727,11 @@ export function TaskDetail({
     if (JSON.stringify(next) !== JSON.stringify(draft)) setDraft(next);
   }, [task, draft, title]);
 
-  useEffect(() => {
-    if (!actionsOpen) return;
-    const dismiss = (event: PointerEvent) => {
-      if (event.target instanceof Node && !actions.current?.contains(event.target))
-        setActionsOpen(false);
-    };
-    document.addEventListener("pointerdown", dismiss);
-    return () => document.removeEventListener("pointerdown", dismiss);
-  }, [actionsOpen]);
+  useCloseOnFrameFocus(actions, actionsOpen);
+
+  function closeActions() {
+    actions.current?.hidePopover();
+  }
 
   /** Starting a task before its prerequisites are done is allowed, but rarely meant. */
   function confirmEarlyStart(): boolean {
@@ -1126,7 +1124,7 @@ export function TaskDetail({
       if (event.key === "Escape" && actionsOpen) {
         event.preventDefault();
         event.stopImmediatePropagation();
-        setActionsOpen(false);
+        closeActions();
         return;
       }
       if (isFocusInput(event)) {
@@ -1466,89 +1464,103 @@ export function TaskDetail({
             reference={{ kind: "task", id: task.id }}
             onError={setError}
           />
-          <div className={styles.detailMenu} ref={actions}>
+          <button
+            type="button"
+            className={styles.iconButton}
+            aria-label="Task actions"
+            aria-haspopup="menu"
+            popoverTarget={actionsId}
+          >
+            <MoreIcon />
+          </button>
+          {/* A popover, so a narrow pane can't clip it. */}
+          <div
+            ref={actions}
+            id={actionsId}
+            popover="auto"
+            role="menu"
+            aria-label="Task actions"
+            // Focusable so a click on its background keeps focus in the task.
+            tabIndex={-1}
+            className={`${styles.agentMenu} ${styles.detailMenuPanel}`}
+            onToggle={(event) => setActionsOpen(event.newState === "open")}
+          >
             <button
-              className={styles.iconButton}
-              aria-label="Task actions"
-              aria-haspopup="menu"
-              aria-expanded={actionsOpen}
-              onClick={() => setActionsOpen(!actionsOpen)}
+              role="menuitem"
+              disabled={board.busy}
+              onClick={() => {
+                closeActions();
+                setEditing(true);
+              }}
             >
-              <MoreIcon />
+              Edit task
             </button>
-            {actionsOpen && (
-              <div className={styles.detailMenuPanel} role="menu">
-                <button
-                  role="menuitem"
-                  disabled={board.busy}
-                  onClick={() => {
-                    setActionsOpen(false);
-                    setEditing(true);
-                  }}
-                >
-                  Edit task
-                </button>
-                <button
-                  role="menuitem"
-                  disabled={board.busy}
-                  onClick={() => {
-                    setActionsOpen(false);
-                    setAddingTag(true);
-                  }}
-                >
-                  Add tag
-                </button>
-                {offersFinish && !finishButton && !offersOwnMerge && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    disabled={!canFinish}
-                    onClick={() => {
-                      setActionsOpen(false);
-                      finish();
-                    }}
-                  >
-                    Mark done {!hasMain && <kbd>⌘⇧↵</kbd>}
-                  </button>
-                )}
-                {(mergeable || leavesUnmerged) && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    disabled={board.busy || editsDirty}
-                    onClick={() => {
-                      setActionsOpen(false);
-                      void changeStatus("done");
-                    }}
-                  >
-                    Done without merging
-                  </button>
-                )}
-                <button role="menuitem" onClick={onOpenProject}>
-                  View project
-                </button>
-                {epic && (
-                  <button
-                    role="menuitem"
-                    onClick={(event) => {
-                      if (!openInTab(event, { kind: "epic", id: epic.id })) onOpenEpic(epic.id);
-                    }}
-                  >
-                    View epic
-                  </button>
-                )}
-                <button
-                  role="menuitem"
-                  disabled={board.busy}
-                  onClick={() => {
-                    setActionsOpen(false);
-                    setConfirmArchive(true);
-                  }}
-                >
-                  Archive task
-                </button>
-              </div>
+            <button
+              role="menuitem"
+              disabled={board.busy}
+              onClick={() => {
+                closeActions();
+                setAddingTag(true);
+              }}
+            >
+              Add tag
+            </button>
+            {offersFinish && !finishButton && !offersOwnMerge && (
+              <button
+                type="button"
+                role="menuitem"
+                disabled={!canFinish}
+                onClick={() => {
+                  closeActions();
+                  finish();
+                }}
+              >
+                Mark done {!hasMain && <kbd>⌘⇧↵</kbd>}
+              </button>
             )}
+            {(mergeable || leavesUnmerged) && (
+              <button
+                type="button"
+                role="menuitem"
+                disabled={board.busy || editsDirty}
+                onClick={() => {
+                  closeActions();
+                  void changeStatus("done");
+                }}
+              >
+                Done without merging
+              </button>
+            )}
+            <button
+              role="menuitem"
+              onClick={() => {
+                closeActions();
+                onOpenProject();
+              }}
+            >
+              View project
+            </button>
+            {epic && (
+              <button
+                role="menuitem"
+                onClick={(event) => {
+                  closeActions();
+                  if (!openInTab(event, { kind: "epic", id: epic.id })) onOpenEpic(epic.id);
+                }}
+              >
+                View epic
+              </button>
+            )}
+            <button
+              role="menuitem"
+              disabled={board.busy}
+              onClick={() => {
+                closeActions();
+                setConfirmArchive(true);
+              }}
+            >
+              Archive task
+            </button>
           </div>
         </div>
       </header>
