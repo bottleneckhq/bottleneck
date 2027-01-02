@@ -5,7 +5,12 @@ import styles from "../App.module.css";
 import { permissionModes } from "../../../shared/permission-modes";
 import { AgentSearchSetting } from "./AgentSearchSetting";
 import { SwitchContextSetting } from "./SwitchContext";
-import { hiddenModes, providerVisible, type AgentVisibility } from "./agent-visibility";
+import {
+  configuredPermissionMode,
+  hiddenModes,
+  providerVisible,
+  type AgentVisibility,
+} from "./agent-visibility";
 import { ChevronIcon } from "./icons";
 import { errorMessage, providerLabels } from "./task-display";
 import { useAgentCatalog } from "./use-agent-catalog";
@@ -76,6 +81,7 @@ function ProviderSettings({
   ];
   const modes = permissionModes(provider);
   const disabledModes = hiddenModes(visibility, provider);
+  const defaultMode = configuredPermissionMode(visibility, provider);
   const enabledModes = modes.filter((mode) => !disabledModes.includes(mode.id)).length;
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<"models" | "modes">("models");
@@ -211,34 +217,56 @@ function ProviderSettings({
             <ul className={styles.agentModelList}>
               {modes.map((mode) => {
                 const visible = !disabledModes.includes(mode.id);
+                const isDefault = defaultMode === mode.id;
                 return (
-                  <li key={mode.id}>
-                    <label className={styles.agentToggle}>
-                      <span className={styles.agentModeText}>
-                        <span>{mode.label}</span>
-                        <small>{mode.description}</small>
-                      </span>
-                      <input
-                        type="checkbox"
-                        role="switch"
-                        className={styles.switch}
-                        aria-label={`${label}: ${mode.label}`}
-                        checked={visible}
-                        // At least one mode stays visible so new tasks have a default.
-                        disabled={board.busy || !enabled || (visible && enabledModes === 1)}
-                        onChange={(event) =>
-                          onSave({
-                            ...visibility,
-                            disabledModes: {
-                              ...visibility.disabledModes,
-                              [provider]: event.target.checked
-                                ? disabledModes.filter((id) => id !== mode.id)
-                                : [...disabledModes, mode.id],
-                            },
-                          })
-                        }
-                      />
-                    </label>
+                  <li key={mode.id} className={styles.agentModeRow}>
+                    <span className={styles.agentModeText}>
+                      <span>{mode.label}</span>
+                      <small>{mode.description}</small>
+                    </span>
+                    {provider !== "opencode" && (
+                      <label className={styles.agentModeDefault}>
+                        <input
+                          type="checkbox"
+                          aria-label={`Use ${mode.label} as the default for ${label}`}
+                          checked={isDefault}
+                          disabled={board.busy || !enabled || !visible}
+                          onChange={(event) =>
+                            onSave({
+                              ...visibility,
+                              defaultModes: {
+                                ...visibility.defaultModes,
+                                [provider]: event.target.checked ? mode.id : null,
+                              },
+                            })
+                          }
+                        />
+                        Default
+                      </label>
+                    )}
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      className={styles.switch}
+                      aria-label={`Show ${label}: ${mode.label}`}
+                      checked={visible}
+                      // At least one mode stays visible so new tasks have a default.
+                      disabled={board.busy || !enabled || (visible && enabledModes === 1)}
+                      onChange={(event) =>
+                        onSave({
+                          ...visibility,
+                          disabledModes: {
+                            ...visibility.disabledModes,
+                            [provider]: event.target.checked
+                              ? disabledModes.filter((id) => id !== mode.id)
+                              : [...disabledModes, mode.id],
+                          },
+                          ...(isDefault && {
+                            defaultModes: { ...visibility.defaultModes, [provider]: null },
+                          }),
+                        })
+                      }
+                    />
                   </li>
                 );
               })}
@@ -246,9 +274,11 @@ function ProviderSettings({
           )}
           <div className={styles.agentSettingsFooter}>
             <p className={styles.help}>
-              {modes.length
-                ? "Hidden modes leave mode pickers and Shift+Tab. New tasks start in the first visible mode; tasks already in a hidden mode keep it."
-                : `${label} has no native permission modes.`}
+              {provider === "opencode"
+                ? "Choose OpenCode’s mode on each new task."
+                : modes.length
+                  ? "Check Default to preselect a mode for new tasks and drafts. Hidden modes leave mode pickers and Shift+Tab."
+                  : `${label} has no native permission modes.`}
             </p>
             {modes[0] && (
               <a href={modes[0].documentationUrl} target="_blank" rel="noreferrer">

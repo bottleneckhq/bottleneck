@@ -34,7 +34,7 @@ import type { AgentDraft } from "./task-draft";
 import { draftTitle, followTask, promptDraftFor, saveTaskEdits } from "./task-edits";
 import { cachedCatalog, catalogModelLabel, defaultEffort, selectedModel } from "./agent-catalog";
 import { useAgentCatalog } from "./use-agent-catalog";
-import { hiddenModes, visibleModes } from "./agent-visibility";
+import { preferredPermissionMode, visibleModes } from "./agent-visibility";
 import {
   canSaveTaskEdits,
   errorMessage,
@@ -104,7 +104,6 @@ import {
   useTaskExecution,
 } from "./TaskPermissions";
 import {
-  defaultPermissionMode,
   isModeShortcut,
   nextPermissionMode,
   permissionModes,
@@ -404,8 +403,7 @@ export function TaskDetail({
   function cycleMode(event: ReactKeyboardEvent) {
     if (reserveModeShortcut(event)) rotateMode();
   }
-  const draftModeValue =
-    pendingMode ?? defaultPermissionMode(provider, hiddenModes(board.visibility, provider));
+  const draftModeValue = pendingMode ?? preferredPermissionMode(board.visibility, provider);
   const draftModes = visibleModes(board.visibility, provider, permissionModes(provider), [
     draftModeValue,
   ]);

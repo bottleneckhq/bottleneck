@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import {
   initialVisibility,
   modelVisible,
+  preferredPermissionMode,
   providerVisible,
   readVisibility,
   visibilityValue,
@@ -13,6 +14,18 @@ test("defaults to visible choices and tolerates malformed settings", () => {
     expect(providerVisible(visibility, "grok")).toBe(true);
     expect(modelVisible(visibility, "claude", "opus")).toBe(true);
   }
+});
+
+test("only visible, recognized modes can override a provider's usual default", () => {
+  const visibility = readVisibility({
+    defaultModes: { codex: "fullAccess", claude: "unknown", opencode: "openCodeNative" },
+  });
+  expect(preferredPermissionMode(visibility, "codex")).toBe("fullAccess");
+  expect(preferredPermissionMode(visibility, "claude")).toBe("manual");
+  expect(preferredPermissionMode(visibility, "opencode")).toBeNull();
+  expect(
+    preferredPermissionMode({ ...visibility, disabledModes: { codex: ["fullAccess"] } }, "codex"),
+  ).toBe("default");
 });
 
 test("provider and per-provider model exclusions survive JSON round trips", () => {

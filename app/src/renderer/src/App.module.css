@@ -3244,6 +3244,32 @@ button kbd {
   font-size: 11px;
 }
 
+.agentModeRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 5px 12px 5px 36px;
+  overflow-wrap: anywhere;
+}
+
+.agentModeRow > .switch {
+  grid-column: 3;
+}
+
+.agentModeDefault {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.agentModeDefault:has(input:disabled) {
+  color: var(--text-dim);
+  cursor: default;
+}
+
 .agentModelList {
   margin: 0;
   padding: 0;

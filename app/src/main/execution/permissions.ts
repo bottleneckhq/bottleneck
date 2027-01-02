@@ -4,6 +4,12 @@ import { z } from "zod";
 
 import { executionStateSchema } from "../../contract/api/execution.js";
 import {
+  configuredPermissionMode,
+  hiddenModes,
+  readVisibility,
+  visibilityKey,
+} from "../../shared/agent-visibility.js";
+import {
   defaultPermissionMode,
   fullAccessMode,
   lastPermissionModesKey,
@@ -66,8 +72,9 @@ export function createExecutionPermissions(
     projectId: tasks.get(id).projectId,
     key: permissionModeKey(id),
   });
-  function selected(id: string, provider: ExecutionState["provider"]) {
-    const value = settings.get(identity(id))?.value;
+  function selection(id: string, provider: ExecutionState["provider"], startingRunId?: string) {
+    const key = identity(id);
+    const value = settings.get(key)?.value;
     if (
       value &&
       typeof value === "object" &&
@@ -75,21 +82,23 @@ export function createExecutionPermissions(
       value["provider"] === provider &&
       typeof value["mode"] === "string"
     )
-      return value["mode"];
-    if (provider === "opencode") return defaultPermissionMode(provider);
-    const legacy = settings.get({ ...identity(id), key: executionKey(id) });
-    return legacy && readAccess(legacy.value) === "read-only"
-      ? "plan"
-      : defaultPermissionMode(provider, hiddenModes(provider));
-  }
-  /** Modes hidden in Settings → Models are skipped as defaults; saved choices still run. */
-  function hiddenModes(provider: ExecutionState["provider"]): string[] {
-    const value = settings.get({ scope: "app", projectId: null, key: "agent.visibility" })?.value;
-    const modes =
-      value && typeof value === "object" && !Array.isArray(value) ? value["disabledModes"] : null;
-    const ids =
-      modes && typeof modes === "object" && !Array.isArray(modes) ? modes[provider] : null;
-    return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
+      return { mode: value["mode"] };
+    if (provider === "opencode") return { mode: null };
+    const legacy = settings.get({ ...key, key: executionKey(id) });
+    if (legacy && readAccess(legacy.value) === "read-only") return { mode: "plan" };
+    const visibility = readVisibility(
+      settings.get({ scope: "app", projectId: null, key: visibilityKey })?.value,
+    );
+    const configured = configuredPermissionMode(visibility, provider);
+    // Existing sessions keep their permissions when the app default changes.
+    if (
+      configured &&
+      !store.runs
+        .list({ taskId: id })
+        .some((run) => run.provider === provider && run.id !== startingRunId)
+    )
+      return { mode: configured, configured: true };
+    return { mode: defaultPermissionMode(provider, hiddenModes(visibility, provider)) };
   }
   /** The question that can outlive this run. Secret answers must never reach the timeline. */
   function pausable(current: Live): Pending | undefined {
@@ -165,7 +174,7 @@ export function createExecutionPermissions(
     return {
       taskId: id,
       provider,
-      selectedMode: provider === "custom" ? null : selected(id, provider),
+      selectedMode: provider === "custom" ? null : (current?.mode ?? selection(id, provider).mode),
       effectiveMode: current?.effective ?? null,
       pendingMode: current?.pendingMode ?? null,
       runId: current?.run.id ?? null,
@@ -228,10 +237,11 @@ export function createExecutionPermissions(
   return {
     get,
     begin(run: Run, request: SessionRequest): SessionRequest {
-      const mode = selected(run.taskId, run.provider);
+      const { mode, configured } = selection(run.taskId, run.provider, run.id);
       const modes = permissionModes(run.provider);
       if (!mode || !modes.some((value) => value.id === mode && value.available))
         throw new ApiError("invalid_input", "The selected native permission mode is unavailable.");
+      if (configured) saveMode(run, mode);
       const current: Live = {
         run,
         mode,

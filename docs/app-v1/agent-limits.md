@@ -64,9 +64,11 @@ change, the previous effective mode stays visible with a pending target.
 Live mode-change failures preserve the confirmed state and show an inline
 error. If a continuation fails at startup, the task shows the provider error
 and the selected mode stays available to change. Inactive mode
-changes never start an agent. New prompts preview the provider's initial mode;
-choosing one saves it on the created draft for that provider without assigning
-the draft's agent. A mode
+changes never start an agent. Check **Default** beside a visible mode in
+**Settings → Models → Modes** to use it for new prompts and drafts that have no
+saved mode for that provider. It overrides the last-used mode in New task. OpenCode requires
+a mode choice on each task. Choosing a mode in New task saves it on the created
+draft for that provider without assigning the draft's agent. A mode
 save failure leaves the task as a draft instead of queueing it under another
 policy.
 

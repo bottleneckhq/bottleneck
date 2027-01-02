@@ -96,6 +96,41 @@ test("choosing a mode on an unassigned draft keeps its agent unassigned", async 
   expect(request).toMatchObject({ permissionMode: "manual" });
 });
 
+test("a provider default applies to unassigned drafts and is saved when they start", async () => {
+  const f = fixture();
+  const visibility = { scope: "app", projectId: null, key: "agent.visibility" } as const;
+  const task = f.tasks.create({ projectId: f.task.projectId, title: "Draft", body: "Work" });
+  f.settings.update({ ...visibility, value: { defaultModes: { codex: "fullAccess" } } });
+
+  expect(f.permissions.get(task.id).selectedMode).toBe("fullAccess");
+  expect(f.permissions.get(f.task.id).selectedMode).toBe("manual");
+  await f.permissions.setMode(f.task.id, "plan");
+
+  f.tasks.update({ id: task.id, status: "queued" });
+  const turn = f.store.start(f.tasks.get(task.id));
+  expect(f.permissions.begin(turn.run, turn.request).permissionMode).toBe("fullAccess");
+  f.store.finish(turn.run.id, { ok: true, cancelled: false, message: "Done" });
+  f.permissions.end(turn.run.id);
+
+  f.settings.update({ ...visibility, value: { defaultModes: { codex: "plan", claude: "auto" } } });
+  expect(f.permissions.get(task.id).selectedMode).toBe("fullAccess");
+  expect(f.permissions.get(f.task.id).selectedMode).toBe("plan");
+});
+
+test("setting a default leaves a previously started task on its original fallback", () => {
+  const f = fixture();
+  const { run } = f.start();
+  f.store.finish(run.id, { ok: true, cancelled: false, message: "Done" });
+  f.permissions.end(run.id);
+  f.settings.update({
+    scope: "app",
+    projectId: null,
+    key: "agent.visibility",
+    value: { defaultModes: { claude: "fullAccess" } },
+  });
+  expect(f.permissions.get(f.task.id).selectedMode).toBe("manual");
+});
+
 test.each([
   ["a saved Plan mode", "permissionMode", { provider: "claude", mode: "plan" }],
   ["legacy read-only access", "execution", { sandbox: "read-only" }],

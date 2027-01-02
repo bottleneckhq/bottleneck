@@ -70,3 +70,19 @@ test("offers epics for projects but not for General", () => {
   expect(render(project.id)).toContain('aria-label="Epic: none"');
   expect(render(GENERAL_PROJECT_ID)).not.toContain('aria-label="Epic: none"');
 });
+
+test("previews the configured mode before the last-used mode", () => {
+  const html = renderToStaticMarkup(
+    createElement(Composer, {
+      projects: [project],
+      projectId: project.id,
+      board: {
+        ...board,
+        visibility: { ...board.visibility, defaultModes: { codex: "fullAccess" } },
+        lastModes: { codex: "plan" },
+      },
+      onClose: vi.fn(),
+    }),
+  );
+  expect(html).toContain('aria-label="Permission mode: Full Access"');
+});

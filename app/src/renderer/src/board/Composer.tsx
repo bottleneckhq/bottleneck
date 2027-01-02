@@ -19,7 +19,7 @@ import { PromptInput } from "./PromptInput";
 import { Modal } from "./Modal";
 import { AttachmentList, useImageAttachments } from "./Attachments";
 import { hasCommand } from "./shortcuts";
-import { hiddenModes, visibleModes } from "./agent-visibility";
+import { configuredPermissionMode, hiddenModes, visibleModes } from "./agent-visibility";
 import { epicCommand, toggleWorktreeCommand } from "./prompt-shortcuts";
 import { errorMessage, titleFromPrompt } from "./task-display";
 import { AddTagButton, TagFields } from "./TaskTags";
@@ -90,13 +90,16 @@ export function Composer({
   const permissionProvider = agentProviderSchema.parse(draft.provider || board.defaults.provider);
   const hidden = hiddenModes(board.visibility, permissionProvider);
   const fallbackMode = defaultPermissionMode(permissionProvider, hidden);
+  const configuredMode = configuredPermissionMode(board.visibility, permissionProvider);
   const lastMode = lastPermissionMode(board.lastModes, permissionProvider);
-  const startingMode = lastMode && !hidden.includes(lastMode) ? lastMode : fallbackMode;
+  const rememberedMode = lastMode && !hidden.includes(lastMode) ? lastMode : fallbackMode;
+  const startingMode = configuredMode ?? rememberedMode;
   const chosenMode =
     draft.permissionProvider === permissionProvider ? draft.permissionMode : undefined;
   const permissionMode = chosenMode || startingMode;
-  // The provider default needs no saved mode; the agent's last chosen mode is saved.
-  const savedMode = chosenMode || (startingMode !== fallbackMode ? startingMode : null);
+  // Main resolves defaults for the task's assigned provider.
+  const savedMode =
+    chosenMode || (!configuredMode && rememberedMode !== fallbackMode ? rememberedMode : null);
   const modes = visibleModes(
     board.visibility,
     permissionProvider,

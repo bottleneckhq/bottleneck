@@ -92,6 +92,9 @@ pickers and shell `#` suggestions. A skips disabled agents. Saved selections
 remain visible, marked disabled where applicable, until explicitly changed;
 these visibility preferences do not block execution or alter existing tasks.
 Settings retains disabled and saved unverified models so they can be re-enabled.
+On a provider’s **Modes** tab, check **Default** beside a visible mode to
+preselect it for new tasks and drafts that have no mode of their own.
+Uncheck it to restore the usual selection.
 Model dropdowns refresh from the installed CLI when opened. The refresh
 icon in the agent dropdowns and the task detail's agent dialog, or **Refresh models** in
 Settings, retries discovery. Codex effort choices follow the selected model's reported
