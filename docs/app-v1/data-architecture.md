@@ -446,7 +446,8 @@ beside an earlier CLI, which keeps the field but doesn't show it.
 
 Task search ranks titles and prompts in the renderer (`task-search.ts`), and the CLI
 has the same ranking in `match.go`; change both together. Neither searches replies or
-agent messages. Agent search uses desktop IPC, which mods can't call. The shell sends the
+agent messages. A full ID, a copied task link, or at least the first or last eight
+characters of an ID puts that task first, within the tasks being searched. Agent search uses desktop IPC, which mods can't call. The shell sends the
 agent, the search, and the IDs in scope, and main reads the tasks and runs Claude or Codex once in an
 empty temporary folder with tools, MCP servers, hooks, and session saving off. The prompt
 holds up to 200,000 characters of titles and prompt openings. Large boards get shorter

@@ -2,6 +2,8 @@ package board
 
 import (
 	"cmp"
+	"math"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -77,11 +79,23 @@ func isTypo(first, second string) bool {
 		len(a) > 1 && len(b) > 1 && a[0] == b[1] && a[1] == b[0] && slices.Equal(a[2:], b[2:])
 }
 
+// wholeID matches a task ID, alone or in a copied link.
+var wholeID = regexp.MustCompile(`^(?:bottleneck-(?:task|epic)#)?([0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$`)
+
+// shortestIDPart is the fewest characters from either end of an ID that find
+// it. Branch names end in eight.
+const shortestIDPart = 8
+
+func matchesID(id, wanted string) bool {
+	return len(wanted) >= shortestIDPart && (strings.HasPrefix(id, wanted) || strings.HasSuffix(id, wanted))
+}
+
 // taskQuery is a search split into words. A task with none of the telling
 // words needs to match every word.
 type taskQuery struct {
 	phrase string
 	words  []queryWord
+	id     string // What to look for in IDs.
 }
 
 type queryWord struct {
@@ -92,6 +106,12 @@ type queryWord struct {
 
 func parseQuery(text string) taskQuery {
 	q := taskQuery{phrase: collapse(text)}
+	q.id = q.phrase
+	// A whole ID or copied link names one task, so its pieces aren't words to look for.
+	if found := wholeID.FindStringSubmatch(q.phrase); found != nil {
+		q.id = found[1]
+		return q
+	}
 	all := uniqueWords(q.phrase)
 	kept := slices.DeleteFunc(slices.Clone(all), func(w string) bool { return commonWords[w] })
 	if len(kept) == 0 {
@@ -140,6 +160,10 @@ func (q queryWord) best(words []string) int {
 
 // score sorts first by kind of match, then by how well each word fits. 0 is no match.
 func (q taskQuery) score(t store.Task) int {
+	// An ID match comes before any match in the text.
+	if matchesID(t.ID, q.id) {
+		return math.MaxInt
+	}
 	title, body := collapse(t.Title), collapse(t.Body)
 	titleWords, bodyWords := uniqueWords(title), uniqueWords(body)
 	total, found, telling := 0, 0, false
@@ -167,8 +191,8 @@ func (q taskQuery) score(t store.Task) int {
 	return kind*1_000_000 + total
 }
 
-// rankTasks returns the tasks matching the text in their title or prompt, best
-// first: the exact text, then every word, then some of the words. Ties, and
+// rankTasks returns the tasks matching the text in their ID, title, or prompt,
+// best first: the ID, then the exact text, then every word, then some of the words. Ties, and
 // every task when the text is empty, keep their order.
 func rankTasks(tasks []store.Task, text string) []store.Task {
 	q := parseQuery(text)

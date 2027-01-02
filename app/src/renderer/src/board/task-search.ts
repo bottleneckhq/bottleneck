@@ -1,5 +1,6 @@
 import type { Epic, Task } from "#schema";
 
+import { formatTaskReference, parseReference } from "../../../shared/task-references";
 import { compareBoardTasks } from "./task-display";
 
 // The CLI ranks the same way, in cli/internal/board/match.go. Change both together.
@@ -56,17 +57,29 @@ function fit(wanted: string, word: string): number {
   return isTypo(wanted, word) || isTypo(wantedStem, wordStem) ? 1 : 0;
 }
 
+/** The fewest characters from either end of an ID that find it. Branch names end in eight. */
+const shortestIdPart = 8;
+
 interface Query {
   phrase: string;
   words: string[];
+  /** What to look for in IDs. */
+  id: string;
 }
 
 function parseQuery(query: string): Query {
   const phrase = collapse(query).toLowerCase();
+  // A whole ID or copied link names one thing, so its pieces aren't words to look for.
+  const linked = parseReference(phrase)?.id;
+  if (linked || parseReference(formatTaskReference(phrase)))
+    return { phrase, words: [], id: linked ?? phrase };
   const all = [...new Set(phrase.match(wordPattern))];
   const telling = all.filter((word) => !commonWords.has(word));
-  return { phrase, words: telling.length ? telling : all };
+  return { phrase, words: telling.length ? telling : all, id: phrase };
 }
+
+const matchesId = (id: string, wanted: string) =>
+  wanted.length >= shortestIdPart && (id.startsWith(wanted) || id.endsWith(wanted));
 
 /** A word that can make a task a match when the others are missing. */
 const isTelling = (word: string) => word.length >= 3 && !commonWords.has(word);
@@ -117,8 +130,9 @@ function score(
 }
 
 /**
- * Tasks matching the text in their title or prompt, best first: the exact text, then every word,
- * then some of the words. Recent activity breaks ties, and orders every task when the text is empty.
+ * Tasks matching the text in their ID, title, or prompt, best first: the ID, then the exact text,
+ * then every word, then some of the words. Recent activity breaks ties, and orders every task when
+ * the text is empty.
  */
 export function searchTasks(tasks: readonly Task[], text: string): Task[] {
   return rankMatches(tasks, text, (task) => task.body);
@@ -126,7 +140,10 @@ export function searchTasks(tasks: readonly Task[], text: string): Task[] {
 
 type SearchResult = ({ kind: "task" } & Task) | ({ kind: "epic" } & Epic);
 
-/** Ranks task titles and prompts alongside epic titles. An empty query shows recent tasks. */
+/**
+ * Ranks task titles and prompts alongside epic titles, and finds either by ID. An empty query shows
+ * recent tasks.
+ */
 export function searchBoard(tasks: readonly Task[], epics: readonly Epic[], text: string) {
   const results: SearchResult[] = tasks.map((task) => ({ ...task, kind: "task" }));
   if (text.trim()) for (const epic of epics) results.push({ ...epic, kind: "epic" });
@@ -141,11 +158,20 @@ function rankMatches<T extends Pick<Task, "id" | "createdAt" | "updatedAt" | "ti
   const query = parseQuery(text);
   if (!query.phrase) return [...items].sort(compareBoardTasks);
   const words = query.words.map((word) => ({ telling: isTelling(word), best: fitter(word) }));
-  return items
-    .map((item) => ({ item, score: score(query.phrase, words, item.title, bodyFor(item)) }))
-    .filter((match) => match.score > 0)
-    .sort((a, b) => b.score - a.score || compareBoardTasks(a.item, b.item))
-    .map(({ item }) => item);
+  return (
+    items
+      .map((item) => ({
+        item,
+        // An ID match comes before any match in the text.
+        score: matchesId(item.id, query.id)
+          ? Infinity
+          : score(query.phrase, words, item.title, bodyFor(item)),
+      }))
+      .filter((match) => match.score > 0)
+      // Subtracting two infinite scores gives NaN, which also falls through to the tiebreak.
+      .sort((a, b) => b.score - a.score || compareBoardTasks(a.item, b.item))
+      .map(({ item }) => item)
+  );
 }
 
 export interface TextPart {

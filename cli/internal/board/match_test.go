@@ -2,6 +2,7 @@ package board
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/bottleneckhq/bottleneck/cli/internal/store"
@@ -67,5 +68,34 @@ func TestWordMatches(t *testing.T) {
 		if got := isTypo("search", other); got != want {
 			t.Errorf("typo %q: %v", other, got)
 		}
+	}
+}
+
+func TestRankTasksByID(t *testing.T) {
+	id := "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+	tasks := []store.Task{
+		{ID: "0190ffff-0000-7000-8000-000000000000", Title: "Other task"},
+		{ID: "mention", Title: "Follow up", Body: "After bottleneck-task#" + id},
+		{ID: id, Title: "Wanted"},
+	}
+	found := func(search string) (ids []string) {
+		for _, task := range rankTasks(tasks, search) {
+			ids = append(ids, task.ID)
+		}
+		return ids
+	}
+	for _, search := range []string{id, " " + strings.ToUpper(id) + " ", "bottleneck-task#" + id} {
+		if got := found(search); !slices.Equal(got, []string{id, "mention"}) {
+			t.Errorf("%q found %v", search, got)
+		}
+	}
+	for _, search := range []string{"0190a1b2", "2e3f4a5b"} {
+		if got := found(search); len(got) == 0 || got[0] != id {
+			t.Errorf("%q found %v", search, got)
+		}
+	}
+	tasks = []store.Task{tasks[0], tasks[2]}
+	if got := found("3f4a5b"); len(got) != 0 {
+		t.Errorf("a short part found %v", got)
 	}
 }

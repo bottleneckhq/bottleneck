@@ -38,6 +38,23 @@ test("breaks ties by recent activity, and lists every task without a search", ()
   expect(ids(tasks, " ")).toEqual(["other", "newer", "older"]);
 });
 
+test("finds a task by its ID, a copied link, or either end of the ID", () => {
+  const id = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
+  const tasks = [
+    task("0190ffff-0000-7000-8000-000000000000", 3, "Other task"),
+    task(id, 1, "Wanted"),
+    task("mention", 2, "Follow up", `After bottleneck-task#${id}`),
+  ];
+  for (const query of [id, ` ${id.toUpperCase()} `, `bottleneck-task#${id}`])
+    expect(ids(tasks, query)).toEqual([id, "mention"]);
+  expect(ids(tasks, "2e3f4a5b")[0]).toBe(id);
+  expect(ids(tasks, "0190a1b2")[0]).toBe(id);
+  expect(ids(tasks.slice(0, 2), "3f4a5b")).toEqual([]);
+  expect(highlightMatches("Other task", `bottleneck-task#${id}`)).toEqual([
+    { text: "Other task", match: false },
+  ]);
+});
+
 test.each([
   ["switch", "Model switching", true],
   ["switches", "Model switching", true],
