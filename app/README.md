@@ -1,15 +1,14 @@
 # Bottleneck desktop app
 
-All JavaScript source and tooling live in this directory. The local foundation
+The desktop app’s JavaScript source and tooling live in this directory. The local foundation
 uses Electron, React, electron-vite, CSS Modules, Zod, and built-in `node:sqlite`.
 It has no separate SQLite driver or root JavaScript workspace.
 
-Run commands from `app/`, with Node 22.13 or later and the pnpm version declared
-in `package.json`:
+Run commands from `app/`. Use the Node version in [`.nvmrc`](.nvmrc) and the
+pnpm version in [`package.json`](package.json). The app requires Node 22.13 or later.
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm exec install-electron
 pnpm dev
 ```
 
@@ -22,10 +21,10 @@ pnpm start
 ```
 
 `build` creates bundles in `out/`; it does not create a signed installer.
-Electron 44 requires an explicit `pnpm exec install-electron` to download its
-platform executable. Installing the JavaScript dependency alone does not fetch
-that executable. Run the installer again after changing Electron versions; it
-does nothing when the matching executable is already installed.
+The postinstall script downloads the Electron platform executable. If install
+scripts were skipped or the download failed, run `pnpm exec install-electron`
+before starting the app.
+
 The app displays a board with [columns you can change](#customize-the-board), project filtering, search, a task composer,
 and a full-width task workspace with paginated activity. On wide panes, Task Detail
 centers the activity column and draft prompt text. Project creation, saved
@@ -112,7 +111,8 @@ the defaults: the task is saved unassigned and resolves its defaults at first
 queue entry.
 
 Press ⌘N or click the **New task** icon to compose a task. Drag a card between columns, or
-open it and click a button at the bottom, such as **Queue** or **Done**, to move it. Shift-click task cards to select or deselect them, then drag any
+open it and click a button at the bottom, such as **Queue** or **Done**, to move it. Shift-click to select
+a range of cards or Cmd/Ctrl-click to toggle individual cards. Drag any
 selected card to move the group to another column. Click an empty spot on the board
 or press Esc while a board card has focus to clear the selection. Changes and activity persist across
 restarts; no demo records are inserted into the user's database.
@@ -124,14 +124,16 @@ verification. A multi-card drop summarizes the confirmed outcomes, and the board
 reports any individual failures. Notifications pause while hovered, focused, or
 behind a dialog.
 
-Open **Inbox** next to Settings to catch up across projects. The badge counts
-unread items. **Needs attention** shows current requests, reviews, and failures.
-**Run history** shows past results, including earlier runs of the same task
-and runs from the CLI. Select an item to open its task and mark it read. **Mark all read** covers
-both sections, including older runs. Reading a request never approves or dismisses it.
-Select **Unread** to see unread items or **All** to return to the full inbox.
+Open **Inbox** next to Settings to catch up. It follows the project filter, so choose
+**All projects** to see everything. The badge counts unread items. **Needs attention**
+shows current requests, reviews, and failures. **Run history** shows past results,
+including earlier runs of the same task and runs from the CLI. The inbox opens on
+**Unread**; choose **All** to include read items. Opening a task from the board or the
+inbox marks its current items read. **Mark all read** covers both sections of the
+filtered projects, including older runs. Reading a request never approves or dismisses it.
 
-In **Settings → Notifications**, turn on **System notifications** to receive
+In **Settings → Notifications**, choose which actions show an in-app toast and how long
+toasts stay on screen. Turn on **System notifications** to receive
 alerts for new agent toasts while the app is running in the background.
 These can show task titles. Click one to open the inbox. When the app is
 closed, check the inbox on your next launch.
@@ -212,11 +214,14 @@ Applying a suggestion removes its shortcut text and updates the existing
 controls. New task saves the prompt and selections together for recovery.
 
 The draft prompt editor, Edit task dialog, and task-detail replies
-all support these shortcuts. Project, agent, and model can change before the
-first run. Once work starts they stay fixed, including across retries and
-restarts; effort can still change between runs. Queued tasks that have never
-started can change their settings; working tasks and queued follow-ups wait
-until the turn finishes. Unavailable suggestions explain these restrictions.
+all support these shortcuts. Once a task starts, its project stays fixed.
+Between turns you can change the model or effort, or switch the task to
+Claude, Codex, or Grok. Click the agent name in Task Detail to review
+[how much context to carry over](../docs/app-v1/data-architecture.md#switching-model-or-agent).
+The new agent can receive earlier messages. Full Access does not carry
+over to another agent. **Stop and switch** interrupts an app run and queues
+the next one. Stop a terminal run in that terminal first.
+
 Save edits or send the reply to apply the selections. Reply settings are saved
 before the reply is submitted; failures keep the reply text and selections.
 
@@ -232,13 +237,13 @@ your text.
 
 Install and authenticate the Codex or Claude CLI in a terminal first (for
 Codex, use `codex login`). Select the provider in the task or agent defaults,
-then move a card to **Queued** on the board
+then click **Queue** in New task
 or press Cmd/Ctrl+Enter in task detail to save and queue a draft or retry a task
 waiting on input. Cmd/Ctrl+Shift+Enter presses the column's main button. In Review that is
 usually **Merge**, then **Done** on a second press. Cmd/Ctrl+W or Esc
 closes task detail. The dispatcher starts the selected CLI automatically, and
-**Working** reflects a running attempt. Manually moving a card to Working
-requests a queued attempt and respects the same concurrency limits.
+the default board shows a running attempt in **Working**. On a custom
+board, check the column's arrival action before dragging a task there.
 
 Task detail has one line at the top with the title, links to the project and epic,
 tags, a button that copies the task's reference, and the task actions. **Task actions → Add
@@ -277,15 +282,16 @@ at a time. It is the column's main button until you write a reply, and then **Se
 
 For tasks in Queued, Working, Needs input, Review, or Done, a reply box
 appears at the bottom. Type a follow-up and click **Send** or
-press Cmd/Ctrl+Enter to continue the recorded local provider session. Each reply is saved
+press Cmd/Ctrl+Enter to request another turn. Each reply is saved
 in the activity feed; the original task title and prompt stay unchanged. Replies
 sent while queued or working are added to the next turn after the current turn
 succeeds. You can send multiple replies and keep iterating. Failed sends preserve
 your text. **Retry last attempt** retries a failed turn without adding a message.
 
-The board and activity refresh automatically. Successful attempts move to
-**Pending approval** for review. A failed launch or run moves to **Needs input**
-with the explanation in Activity. After fixing it, queue a new attempt.
+The board and activity refresh automatically. On the default board,
+successful runs go to **Review** and failures go to **Needs input**.
+Custom boards can [route tasks to other columns](#customize-the-board).
+Check the activity for the cause of a failure before retrying.
 
 Press ⌘T, or click **+** in the navbar, to open a workspace in a new tab. It shows
 mods and task details side by side in split panes.
@@ -322,17 +328,9 @@ reserved until the child process closes. Quitting the app also stops its runs.
 
 Agent, model, and effort defaults are captured when a task first enters Queued.
 Changing defaults affects future queue entries and leaves assigned cards alone.
-Once the first run starts, its project, agent, and model stay fixed for retries and
-follow-ups, even after stopping the task or restarting the app. Effort can still
-be edited while the task is inactive.
 
-By default there is no overall limit on runs, and one runs per project. The app-scoped
-`execution.limits` setting accepts `{ "global": 2, "perProject": 1 }` through
-the existing settings API; each limit must be an integer from 1 to 32,
-and a null `global` means no limit. Agent
-preferences resolve from task, project, then app defaults at queue entry. The
-task detail uses task actions and keyboard shortcuts for execution, without
-status/reason dropdowns or a separate run-settings panel in task detail.
+By default the dispatcher runs one task per project at a time, with no
+overall limit. Adjust these limits in **Settings → General**.
 
 Startup marks abandoned attempts interrupted and does not silently resume them.
 Cards previously advanced to Working without a real run move to Needs input;
@@ -340,14 +338,11 @@ queue them to start. If a remembered process ID still exists after a crash,
 Bottleneck conservatively holds its slot until it exits instead of starting a
 duplicate or signalling an unverified process. Check Activity for details.
 
-Codex uses its JSONL command interface; Claude uses its streaming JSON CLI
-interface without an SDK dependency. Follow-up turns resume the exact saved
-local session for that provider and device. If no provider session is
-available, the next turn receives the original task and saved user/agent messages
-as context. Interactive approval escalation, live steering within a running turn,
-budgets, and a full terminal remain later work. Explicit model overrides are
-stored in runs; when the CLI chooses its model, the run records `cli-default`
-rather than guessing an actual model name. Cost remains null when not reported.
+For live approvals, Codex uses app-server and Claude uses streaming JSON
+with host controls. Follow-ups can resume a recorded session on this device.
+When no usable session is available, the app can rebuild context from saved
+messages. See [agent limits](../docs/app-v1/agent-limits.md) for approval,
+sandbox, and session behavior.
 Grok, Antigravity, and OpenCode run over ACP; Antigravity requires macOS. Custom providers exist in the contract but cannot execute yet.
 See the [official CLI reference](https://learn.chatgpt.com/docs/developer-commands?surface=cli)
 for the underlying execution flags.
@@ -386,8 +381,8 @@ ones. Projects retain unknown fields and write their change-log entry in the
 same transaction. The change log is groundwork for later sync, not a sync engine.
 Task changes likewise commit their record, timeline event, and both outbox rows
 together. Unchanged updates produce no duplicate event. Leaving `needs_input`
-clears the reason; entering it requires a reason. All status moves use the
-existing update API and go through the same service.
+clears the reason; entering it requires a reason. Board moves use `tasks.move` to apply the
+column or button action. See [board columns](../docs/app-v1/data-architecture.md#board-columns).
 
 The preload also exposes `pickFolder()` for the desktop's native directory
 dialog. It accepts no paths or arbitrary options and is restricted to the
@@ -405,14 +400,15 @@ These desktop IPC additions do not change the domain API snapshot.
 ## Local data
 
 The app stores `bottleneck.db` and images in `~/.bottleneck/data`, shared with the
-[CLI](../cli/README.md). It copies them once from Electron's application-data
-directory, where earlier builds kept them, and leaves the originals. The device identifier is persisted there across restarts.
+[CLI](../cli/README.md). If the shared database is missing, the app can copy
+the database and images from Electron's application-data directory, where
+earlier builds kept them. It leaves the originals in place.
 Only one app instance can own the same profile.
 
 Use a separate data directory for development or manual testing:
 
 ```sh
-BOTTLENECK_USER_DATA=/absolute/path/to/test-profile pnpm dev
+BOTTLENECK_USER_DATA="$(mktemp -d)" pnpm dev
 ```
 
 Coding agents' development copies open behind your other windows and don't take the
@@ -421,7 +417,11 @@ keyboard. The app treats a launch as an agent's when its environment has
 which Claude Code sets. Click the copy's window or Dock icon to use it. A packaged
 app always opens in front.
 
-The override's directory is created when necessary. `ELECTRON_RENDERER_URL` is
+For tests involving personal mods or worktrees, set `BOTTLENECK_MODS_DIR`
+and `BOTTLENECK_WORKTREES_DIR` to separate test directories as well.
+The journal and provider configuration still use their usual paths.
+
+`ELECTRON_RENDERER_URL` is
 used by electron-vite in development; packaged apps ignore it. The production
 HTML restricts scripts to bundled code. Development additionally permits the
 inline React refresh preamble.
@@ -504,6 +504,15 @@ new navbar workspace tab, click **Open in new tab** in its header or Cmd-click
 Press Esc to return to the board. Terminals in the workspace keep running until you mark the task done,
 close their pane, or quit Bottleneck. Closing the last pane also closes it, and
 resets the layout to the task details alone.
+
+The built-in [Files pane](../docs/app-v1/mods.md#files) browses the task’s checkout,
+opens linked Markdown and code beside the conversation, and edits text files inside
+the checkout.
+
+Press **⌘B** (**Ctrl+B** on Windows/Linux) to open or close Bot beside the current
+view. After a long break, Bot continues a large conversation in a fresh session with
+its recent messages, which uses less than resending everything. Choose **Keep full
+context** to resend it, or **New topic** to start fresh at any time.
 
 ### Running an OpenCode task
 
