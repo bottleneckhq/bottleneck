@@ -1,52 +1,43 @@
-# Bottleneck
+# ![Bottleneck](docs/images/banner.svg)
 
-**[bottleneck.sh](https://bottleneck.sh)** · See what your coding agents need from you, across every project and tool.
+[Bottleneck](https://bottleneck.sh) is a desktop board for coding agents. Queue tasks across projects, see which agents need an answer, and review their changes before you merge.
 
-Bottleneck puts coding-agent work on one board. Use the terminal board to track Claude Code and Codex sessions or start new ones. Use the desktop app to queue work, review changes, and merge tasks from Git worktrees.
+## Run from source
 
-Bottleneck is a **source-first preview**. The CLI and desktop app run independently and can share a local SQLite database. If you use them together, build both from the same checkout and restart both after updating. The desktop app [updates an installed CLI](cli/README.md#stay-up-to-date) for you when it starts. The [database upgrade](docs/app-v1/data-architecture.md#contracts-and-storage) for agent switching prevents older clients from writing to the shared database.
-
-## Try the CLI
-
-Install Git, Go 1.26 or later, and Make. Add `$HOME/.local/bin` to your `PATH`. Install tmux if you want agents to keep running when you leave their sessions. Install and authenticate Claude Code or Codex before starting an agent task.
+This preview runs from a local checkout. Install Git, [Node.js 22.16.0](app/.nvmrc), and [pnpm 10.33.4](app/package.json), then run these commands in a terminal.
 
 ```sh
 git clone https://github.com/bottleneckhq/bottleneck.git
-cd bottleneck/cli
-make install
-bottleneck
-```
-
-Press **n** to write a task, type **#** to choose an agent, and press **Ctrl+R** to start it. The board shows when the agent is working, needs you, or has changes to review.
-
-To track interactive Claude Code and Codex sessions you start in other terminals, run `bottleneck install`. This adds hooks to supported agent settings and backs up the settings it changes. Run `bottleneck uninstall` to remove the hooks and keep your tasks. In the desktop app, **Settings → General → Track terminal sessions** does both, and installs the CLI first if you have Go. See the [CLI guide](cli/README.md) for setup and troubleshooting.
-
-## Try the desktop app
-
-Install Git, the Node version in [`app/.nvmrc`](app/.nvmrc), and the pnpm version in [`app/package.json`](app/package.json). From the checkout root:
-
-```sh
-cd app
+cd bottleneck/app
 pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-Install and authenticate a supported agent CLI. Open the project filter and select **+ Create project**. Choose a folder, open **New task**, write a prompt, and select the agent. Click **Queue** and open the card to follow its activity.
+The desktop window opens on the board. To launch it again, run `pnpm dev` from `bottleneck/app`. If Electron failed to download, run `pnpm exec install-electron` there and try again.
 
-The desktop app can run Codex, Claude, Grok, Antigravity, and OpenCode through local CLIs. Antigravity requires macOS. [OpenCode](app/README.md#running-an-opencode-task) requires an explicit per-task choice to run without a sandbox. **Full Access** also runs without a sandbox.
+## Run your first task
 
-The [desktop guide](app/README.md) covers setup and troubleshooting. You can [customize the board](app/README.md#customize-the-board), group tasks in an [epic](docs/app-v1/epics.md), and use [worktrees](docs/app-v1/worktrees.md) to keep changes separate. Named workflows let a project or group have its own columns and rules. Open **Inbox** to catch up on requests and completed runs, and reply [`/delegate`](docs/app-v1/epics.md#splitting-a-plan-into-tasks) to a task to split its plan into draft tasks.
+1. Install and sign in to a supported agent in your terminal. For example, if you have Codex installed, run `codex login`. Bottleneck also supports Claude Code, Grok, Antigravity (macOS), and [OpenCode](app/README.md#running-an-opencode-task).
+2. On the board, press **P** to open the project picker. Choose **+ Create project** and select a local project folder.
+3. Open **New task**, select your agent, and try a prompt like “Find the tests for this project and explain how to run them without changing any files.”
+4. Click **Queue**. When the agent starts, open its card in **Working** to follow the commands it runs and read its replies.
 
-## Browser and workspace tools
+![Example board with tasks in Drafts, Working, Needs input, Review, and Done. A question about the default date range is waiting for an answer.](docs/images/board.png)
 
-Open [Browser](docs/app-v1/browser.md) or Files beside a task to review a page or edit files. The bundled [mods](docs/app-v1/mods.md) include Terminal, Code Diff, Git Visualizer, Notes, and Performance.
+## Work across projects
+
+- **Find what needs you.** Choose **All projects** and open **Inbox → Needs attention** to see questions, failed runs, and reviews. Open a task to reply or request another change.
+- **Run tasks in parallel.** Give each task its own [Git worktree](docs/app-v1/worktrees.md) so agents can edit the same repository independently. Inspect changes in **Code Diff**, test them in **Terminal**, and merge when ready.
+- **Break down a larger change.** Ask an agent for a plan, then reply [`/delegate`](docs/app-v1/epics.md#splitting-a-plan-into-tasks) to turn it into draft tasks. Group related tasks in an [epic](docs/app-v1/epics.md).
+- **Set up your workspace.** [Customize board columns and actions](app/README.md#customize-the-board) or open [Browser](docs/app-v1/browser.md), Files, or [Notes](docs/app-v1/mods.md) alongside a task.
 
 ## Local data and agent access
 
-Bottleneck stores tasks, prompts, activity, and attachments under `~/.bottleneck/data` by default. Agent CLIs handle authentication and can send prompts and context to their providers. Their CLI settings and your selected permission mode govern what each agent can access. See [agent limits](docs/app-v1/agent-limits.md) for provider-specific behavior and [data architecture](docs/app-v1/data-architecture.md) for storage boundaries.
+Bottleneck stores tasks, prompts, activity, and attachments under `~/.bottleneck/data` by default. Agents can send prompts and project context to their providers. **Full Access** runs without a sandbox. OpenCode requires you to accept unsandboxed execution for each task. See [agent permissions](docs/app-v1/agent-limits.md) and [data storage](docs/app-v1/data-architecture.md).
 
 ## Contribute and get help
 
+- [Desktop guide](app/README.md) for setup, shortcuts, and troubleshooting.
 - [Contributing guide](CONTRIBUTING.md) for setup, checks, and how to propose changes.
 - [GitHub Issues](https://github.com/bottleneckhq/bottleneck/issues) for usage questions, bugs, and proposals.
 - [Security policy](SECURITY.md) for private vulnerability reports.

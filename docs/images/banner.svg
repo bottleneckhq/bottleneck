@@ -1,0 +1,24 @@
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 190" width="1080" height="190">
+  <title>Bottleneck</title>
+  <defs>
+    <pattern id="grid" width="16" height="16" patternUnits="userSpaceOnUse">
+      <circle cx="8" cy="8" r="1" fill="#303035"/>
+    </pattern>
+    <g id="tracks" fill="none" stroke-width="2">
+      <path stroke="#ff5a1f" d="M0 95h285"/>
+      <path stroke="#ff884d" d="M0 49h130c70 0 75 34 155 34"/>
+      <path stroke="#ffc04a" d="M0 3h92c87 0 104 68 193 68"/>
+      <path stroke="#a084ff" d="M0 141h130c70 0 75-34 155-34"/>
+      <path stroke="#57cf94" d="M0 187h92c87 0 104-68 193-68"/>
+      <circle fill="#ff5a1f" cx="210" cy="95" r="5"/>
+      <circle fill="#ff884d" cx="102" cy="49" r="5"/>
+      <circle fill="#a084ff" cx="65" cy="141" r="5"/>
+    </g>
+  </defs>
+  <rect width="1080" height="190" fill="#09090c"/>
+  <rect width="1080" height="190" fill="url(#grid)"/>
+  <use xlink:href="#tracks"/>
+  <use xlink:href="#tracks" transform="translate(1080 190) rotate(180)"/>
+  <path d="M325 62q21 33 0 66M379 62q-21 33 0 66" fill="none" stroke="#ff5a1f" stroke-width="12"/>
+  <text x="410" y="120" font-family="Arial, sans-serif" font-size="70" font-weight="bold" letter-spacing="-3" fill="#fafafa">Bottleneck</text>
+</svg>
