@@ -1,4 +1,5 @@
 import { mkdirSync } from "node:fs";
+import { homedir, userInfo } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -31,6 +32,7 @@ import { registerPermissions } from "./permissions.js";
 import { registerBrowser } from "./browser.js";
 import { createMergeConfirmation } from "./merge-confirmation.js";
 import { isBackgroundLaunch } from "./background-launch.js";
+import { createTerminalTracking } from "./terminal-tracking.js";
 import { createMainWindow } from "./window.js";
 import { registerAppMenu } from "./app-menu.js";
 import { searchTasksWithAgent } from "./agents/agent-search.js";
@@ -373,6 +375,12 @@ async function start(): Promise<void> {
   function readMergeAgent(taskId: string) {
     return mergeAgent(db, deviceId, tasks.get(taskId), readCache, Date.now());
   }
+  // A test copy may change the CLI and agent settings only in a home folder of its own.
+  const testCopy = backgroundLaunch || Boolean(process.env["BOTTLENECK_USER_DATA"]);
+  const terminalTracking = createTerminalTracking({
+    checkout: app.isPackaged ? null : join(app.getAppPath(), ".."),
+    allowed: !testCopy || homedir() !== userInfo().homedir,
+  });
   revealWindow = async () => {
     // A packaged macOS app takes its Dock icon from the bundle; until then, set it here.
     if (process.platform === "darwin" && !app.isPackaged) app.dock?.setIcon(icon);
@@ -482,6 +490,8 @@ async function start(): Promise<void> {
         );
       },
       sideQuestions.handle,
+      (enabled) =>
+        enabled === undefined ? terminalTracking.status() : terminalTracking.set(enabled),
     );
     const bundledRoot = join(here, "../mods");
     await registerMods({
@@ -513,6 +523,15 @@ async function start(): Promise<void> {
   };
   if (wantsWindow) await (openingWindow ??= revealWindow());
   else app.dock?.hide();
+  // An app run from source keeps the installed CLI up to date.
+  void terminalTracking.keepCurrent().then(
+    (update) => {
+      if (update?.result === "updated") console.log("Updated the Bottleneck CLI");
+      if (update?.result === "kept")
+        console.warn(`Did not update the Bottleneck CLI: ${update.reason}`);
+    },
+    (error: unknown) => console.error("Could not update the Bottleneck CLI", error),
+  );
   // Before any agent starts, so a task from an older version resumes on the model it last used.
   try {
     for (const entry of execution.unrecordedClaudeModels()) {

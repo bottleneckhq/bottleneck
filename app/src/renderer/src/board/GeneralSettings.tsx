@@ -14,6 +14,7 @@ import { ConversationSettings } from "./ConversationSettings";
 import { LinkSettings } from "./LinkSettings";
 import { errorMessage } from "./task-display";
 import { TerminalFolderSettings } from "./TerminalFolderSettings";
+import { TerminalTrackingSettings } from "./TerminalTrackingSettings";
 import type { BoardState } from "./use-board";
 
 const identity = { scope: "app", projectId: null, key: executionLimitsKey } as const;
@@ -138,6 +139,7 @@ export function GeneralSettings({ board }: { board: BoardState }) {
         rate limits.
       </p>
       <ConversationSettings board={board} />
+      <TerminalTrackingSettings />
       <TerminalFolderSettings />
       <LinkSettings board={board} />
     </div>

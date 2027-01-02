@@ -20,10 +20,31 @@ bottleneck     # Opens the board
 ```
 
 If you use the desktop app with the CLI, build both from the same checkout and
-update them together. When upgrading from a desktop build that predates the
+update them together. The app [updates the CLI for you](#stay-up-to-date). When upgrading from a desktop build that predates the
 shared data directory, open the updated app once **before starting the CLI**.
 It copies the old database and attachments only if the shared database does
 not already exist.
+
+### Stay up to date
+
+If you run the desktop app from source, it updates the CLI that `make install` or the app
+put in `~/.local/bin`. After you pull, start or restart the app. When `cli/` has newer commits
+than the installed CLI was built from, the app builds it with Go in the background and
+replaces it. Restart an open board to use the new version. If you track terminal
+sessions, the app also runs `bottleneck install` again, in case the new version has new
+hooks.
+
+Updating doesn't install a missing CLI. The app also leaves the CLI alone when:
+
+- the app is running from a linked Git worktree, or is a test copy (`BOTTLENECK_USER_DATA`
+  is set, or a coding agent launched it)
+- the CLI was built from a commit that isn't in your checkout's history, such as another
+  branch. Run `make install` once to get back on track
+- `cli/` has uncommitted changes
+- `~/.local/bin/bottleneck` is a link or another program
+
+The app's terminal output says why it didn't update, or why a build failed. If you
+don't run the app, run `make install` after pulling.
 
 Codex asks you to trust Bottleneck's hooks the first time. Open the card and choose
 **Trust all and continue**. Until you do, the card waits in Needs you.
@@ -205,6 +226,15 @@ what happened and asks before using an agent turn to fix it.
 The CLI doesn't make worktrees. Tasks started here work in the project folder.
 
 ## Track sessions from other terminals
+
+With the desktop app, turn on **Settings → General → Track terminal sessions**. It runs
+`bottleneck install` for you, first building and installing the CLI with Go if you don't
+have it. Turning it off runs `bottleneck uninstall`.
+
+Installing is unavailable without Go, from a linked Git worktree, or while `cli/` has
+uncommitted changes. The switch says which. A CLI that's already installed needs no Go.
+
+Or from the terminal:
 
 ```sh
 bottleneck install      # Adds hooks to Claude Code and Codex

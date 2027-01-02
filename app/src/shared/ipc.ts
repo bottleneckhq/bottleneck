@@ -66,6 +66,8 @@ export const SAVE_JOURNAL_CHANNEL = "bottleneck:save-journal";
 export const SEARCH_TASKS_CHANNEL = "bottleneck:search-tasks";
 /** Desktop-only questions beside a task's conversation; see `createSideChats`. */
 export const SIDE_CHAT_CHANNEL = "bottleneck:side-chat";
+/** Desktop-only switch for tracking sessions in a terminal; see `createTerminalTracking`. */
+export const TERMINAL_TRACKING_CHANNEL = "bottleneck:terminal-tracking";
 /** Desktop-only control of the Browser pane's pages; see `registerBrowser`. */
 export const BROWSER_CHANNEL = "bottleneck:browser";
 /** Main-process notification of a Browser page's state, focus, or a shell shortcut. */
@@ -262,7 +264,16 @@ export interface SearchTasksRequest {
 }
 
 /** What the preload exposes as `window.bottleneck`. */
+/** Whether Claude Code and Codex sessions in the user's own terminal show on the board. */
+export interface TerminalTracking {
+  enabled: boolean;
+  /** Why it can't be changed here, or null. */
+  blocked: { reason: string; help?: { label: string; url: string } } | null;
+}
+
 export interface BottleneckBridge {
+  /** Reads terminal tracking, after turning it on or off when `enabled` is given. */
+  terminalTracking(enabled?: boolean): Promise<TerminalTracking>;
   invoke(request: ApiRequest): Promise<InvokeResult>;
   pickFolder(): Promise<string | null>;
   /** Lets the user select several folders. Empty when they cancel. */

@@ -4,7 +4,7 @@
 
 Bottleneck puts coding-agent work on one board. Use the terminal board to track Claude Code and Codex sessions or start new ones. Use the desktop app to queue work, review changes, and merge tasks from Git worktrees.
 
-Bottleneck is a **source-first preview**. The CLI and desktop app run independently and can share a local SQLite database. If you use them together, build both from the same checkout and restart both after updating. The [database upgrade](docs/app-v1/data-architecture.md#contracts-and-storage) for agent switching prevents older clients from writing to the shared database.
+Bottleneck is a **source-first preview**. The CLI and desktop app run independently and can share a local SQLite database. If you use them together, build both from the same checkout and restart both after updating. The desktop app [updates an installed CLI](cli/README.md#stay-up-to-date) for you when it starts. The [database upgrade](docs/app-v1/data-architecture.md#contracts-and-storage) for agent switching prevents older clients from writing to the shared database.
 
 ## Try the CLI
 
@@ -19,7 +19,7 @@ bottleneck
 
 Press **n** to write a task, type **#** to choose an agent, and press **Ctrl+R** to start it. The board shows when the agent is working, needs you, or has changes to review.
 
-To track interactive Claude Code and Codex sessions you start in other terminals, run `bottleneck install`. This adds hooks to supported agent settings and backs up the settings it changes. Run `bottleneck uninstall` to remove the hooks and keep your tasks. See the [CLI guide](cli/README.md) for setup and troubleshooting.
+To track interactive Claude Code and Codex sessions you start in other terminals, run `bottleneck install`. This adds hooks to supported agent settings and backs up the settings it changes. Run `bottleneck uninstall` to remove the hooks and keep your tasks. In the desktop app, **Settings → General → Track terminal sessions** does both, and installs the CLI first if you have Go. See the [CLI guide](cli/README.md) for setup and troubleshooting.
 
 ## Try the desktop app
 

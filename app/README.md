@@ -395,7 +395,23 @@ project's folder and extra directories on this device, for the project page and
 Edit project form; `projects.update` saves them. `openFile(taskId, href)` opens a
 file link from a task's output, resolving relative links from the task's project
 folder.
+`terminalTracking(enabled?)` reads, and optionally switches, terminal session tracking.
+It accepts only a boolean, and runs the CLI's `install` or `uninstall`.
 These desktop IPC additions do not change the domain API snapshot.
+
+## The installed CLI
+
+**Settings → General → Track terminal sessions** installs the
+[CLI](../cli/README.md) and its agent hooks, so sessions from your own terminal show on
+the board. The agents' settings files say whether it's on.
+
+An app run from source also rebuilds an installed CLI at startup when `cli/` has
+[newer commits](../cli/README.md#stay-up-to-date). Building needs Go.
+
+Test copies can't change the CLI or agent settings unless `HOME` points to another
+folder. A packaged app has no CLI source: it can switch tracking for a CLI that is
+already installed, but can't install or update one. Release packaging has to include a
+prebuilt CLI and install and update it from that copy, so people don't need Go.
 
 ## Local data
 

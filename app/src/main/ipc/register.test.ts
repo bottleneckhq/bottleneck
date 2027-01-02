@@ -27,6 +27,7 @@ import {
   SAVE_JOURNAL_CHANNEL,
   SEARCH_TASKS_CHANNEL,
   SIDE_CHAT_CHANNEL,
+  TERMINAL_TRACKING_CHANNEL,
   SET_EPIC_BRANCH_CHANNEL,
   type SearchTasksRequest,
 } from "../../shared/ipc.js";
@@ -61,6 +62,7 @@ const createBranch = vi.fn();
 const setEpicBranch = vi.fn();
 const sideChat = vi.fn((_request: SideChatRequest): SideChat[] => []);
 const searchTasks = vi.fn(async (_request: SearchTasksRequest) => [taskId]);
+const terminalTracking = vi.fn(async (_enabled?: boolean) => ({ enabled: true, blocked: null }));
 const event = {
   sender: { id: 7 },
   senderFrame: { parent: null, url },
@@ -102,6 +104,7 @@ beforeEach(() => {
     join(root, "journal.md"),
     searchTasks,
     sideChat,
+    terminalTracking,
   );
 });
 
@@ -149,6 +152,7 @@ test("opens a native folder dialog attached to the app window and returns the se
     SAVE_JOURNAL_CHANNEL,
     SEARCH_TASKS_CHANNEL,
     SIDE_CHAT_CHANNEL,
+    TERMINAL_TRACKING_CHANNEL,
   ]);
 });
 
@@ -444,4 +448,13 @@ test("side questions come only from the window and are checked before they reach
   expect(sideChat).not.toHaveBeenCalled();
   void ask(event, request);
   expect(sideChat).toHaveBeenCalledWith({ ...request, question: "Why?" });
+});
+
+test("switches terminal tracking only for the app window, and only with a boolean", async () => {
+  const track = handler(TERMINAL_TRACKING_CHANNEL);
+  expect(() => track({ ...event, senderFrame: null }, true)).toThrow("only available");
+  expect(() => track(event, "yes")).toThrow();
+  expect(terminalTracking).not.toHaveBeenCalled();
+  await track(event, false);
+  expect(terminalTracking).toHaveBeenCalledWith(false);
 });

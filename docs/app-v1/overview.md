@@ -1,6 +1,6 @@
 # Bottleneck desktop architecture
 
-The [desktop app](../../app/README.md) and [CLI](../../cli/README.md) can run independently. They share a database, so a change to one can affect the other even when only one is running.
+The [desktop app](../../app/README.md) and [CLI](../../cli/README.md) can run independently. They share a database, so a change to one can affect the other even when only one is running. An app run from source can also [install the CLI to track terminal sessions](../../cli/README.md#track-sessions-from-other-terminals) and [keep it up to date](../../cli/README.md#stay-up-to-date).
 
 ## Follow a task through the app
 

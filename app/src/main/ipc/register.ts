@@ -28,7 +28,9 @@ import {
   SAVE_JOURNAL_CHANNEL,
   SEARCH_TASKS_CHANNEL,
   SIDE_CHAT_CHANNEL,
+  TERMINAL_TRACKING_CHANNEL,
   type JournalSave,
+  type TerminalTracking,
   type ResumeEstimate,
   type ResumeProvider,
   type ProjectPaths,
@@ -116,6 +118,7 @@ export function registerIpc(
   journalPath: string,
   searchTasks: (request: SearchTasksRequest) => Promise<string[]>,
   sideChat: (request: SideChatRequest) => SideChat[],
+  terminalTracking: (enabled?: boolean) => Promise<TerminalTracking>,
 ): void {
   const trusted = (event: IpcMainInvokeEvent) =>
     isTrustedAppSender(event.sender.id, event.senderFrame, window.webContents.id, isTrustedUrl);
@@ -300,5 +303,10 @@ export function registerIpc(
     if (!trusted(event))
       throw new Error("Side questions are only available in Bottleneck's window");
     return sideChat(sideChatRequestSchema.parse(request));
+  });
+  ipcMain.handle(TERMINAL_TRACKING_CHANNEL, (event, enabled: unknown) => {
+    if (!trusted(event))
+      throw new Error("Terminal tracking is only available in Bottleneck's window");
+    return terminalTracking(z.boolean().optional().parse(enabled));
   });
 }
