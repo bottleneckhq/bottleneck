@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import {
   inboxIdsForTask,
+  inboxItemIds,
   inboxItems,
   isInboxItemRead,
   readInboxIds,
@@ -66,6 +67,6 @@ export function useInbox({ tasks, runs, activityPreviews }: BoardState) {
     read,
     error,
     markTaskRead,
-    markItemsRead: (shown: InboxItem[]) => markRead(shown.map(({ id }) => id)),
+    markItemsRead: (shown: InboxItem[]) => markRead(shown.flatMap(inboxItemIds)),
   };
 }

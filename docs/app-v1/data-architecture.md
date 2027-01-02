@@ -711,15 +711,17 @@ follows another before the next refresh shows no second toast. The bot's convers
 instead.
 
 The shell rebuilds the inbox from `tasks.list` and `runs.list` on each board
-refresh, including the first one. Each non-cancelled exit for a listed task
-has one entry keyed by run ID. The latest result can double as a current review
-or failure. Live permission requests use the waiting run ID and update time.
+refresh, including the first one. Each listed task has at most one entry. A task
+that needs attention shows only that; otherwise its last non-cancelled exit is
+its run history entry, keyed by run ID. That result can double as a current
+review or failure. Live permission requests use the waiting run ID and update time.
 Current start failures use the `run.start_failed` event ID from the activity
 preview. Other requests without a matching run use task ID and update time.
 Requests disappear when resolved, while run history remains until the task
 leaves the board data. The inbox lists and counts only items in the project
 filter's projects, and **Mark all read** leaves the others unread. The app-scoped `ui.inboxRead` array records seen IDs.
-Opening a task marks every item for that task in the current snapshot read.
+Opening a task, or **Mark all read**, also records the IDs of the task's finished
+runs, so an earlier result does not return as unread.
 For tasks waiting for input whose activity preview is still loading, the inbox
 also records the task ID and update time to match a start failure once its event
 ID arrives. New requests and run results can become unread again. The inbox opens

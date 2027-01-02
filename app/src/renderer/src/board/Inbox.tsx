@@ -165,7 +165,7 @@ export function Inbox({
               ))}
               {!active && group.length > historyLimit && (
                 <button type="button" onClick={() => setHistoryLimit((limit) => limit + pageSize)}>
-                  Show older runs
+                  Show older tasks
                 </button>
               )}
             </>

@@ -1,7 +1,13 @@
 import type { Run, Task } from "#schema";
 import { expect, test } from "vitest";
 
-import { inboxIdsForTask, inboxItems, isInboxItemRead, readInboxIds } from "./inbox-items";
+import {
+  inboxIdsForTask,
+  inboxItemIds,
+  inboxItems,
+  isInboxItemRead,
+  readInboxIds,
+} from "./inbox-items";
 
 const task = { id: "task", status: "pending_approval", updatedAt: 100 } as Task;
 const run = {
@@ -19,17 +25,32 @@ const completed = {
   timing: { startedAt: 15, finishedAt: 20 },
 } as const;
 
-test("a cold start includes missed attempts once and keeps review read after moving the task", () => {
+test("a task with several runs is listed once and stays read after moving", () => {
   const runs = [run, completed];
   const items = inboxItems([task], runs, new Map());
   expect(items).toMatchObject([
     { id: "second", active: true, label: "Ready for review", time: 20 },
-    { id: "first", active: false, label: "Run failed", time: 12 },
   ]);
-  const read = readInboxIds(JSON.parse(JSON.stringify([items[0]!.id])));
+  const read = readInboxIds(JSON.parse(JSON.stringify(inboxItemIds(items[0]!))));
+  expect([...read]).toEqual(["second", "first"]);
   const history = inboxItems([{ ...task, status: "done" }], runs, new Map());
-  expect(history.filter((item) => !read.has(item.id))).toMatchObject([{ id: "first" }]);
-  expect(history[0]).toMatchObject({ active: false, label: "Completed" });
+  expect(history).toMatchObject([{ id: "second", active: false, label: "Completed" }]);
+  expect(isInboxItemRead(history[0]!, read)).toBe(true);
+});
+
+test("reading a request also reads the runs before it", () => {
+  const waiting = { ...task, status: "needs_input" } as const;
+  const live = { ...run, id: "live", status: "needs_input", exitReason: null } as const;
+  const items = inboxItems([waiting], [run, { ...live, updatedAt: 30 }], new Map());
+  expect(items).toMatchObject([{ id: "live:30", active: true }]);
+  const read = new Set(items.flatMap(inboxItemIds));
+  const resumed = inboxItems(
+    [{ ...task, status: "working" }],
+    [run, { ...live, status: "running" }],
+    new Map(),
+  );
+  expect(resumed).toMatchObject([{ id: "first", active: false }]);
+  expect(isInboxItemRead(resumed[0]!, read)).toBe(true);
 });
 
 test("a new approval on the same run is unread and resolved requests disappear", () => {
@@ -49,10 +70,9 @@ test("a failed retry without a run stays distinct from a previous error", () => 
   const previews = new Map([
     [task.id, { text: "Setup failed", startFailure: { id: "event", time: 30 } }],
   ]);
-  expect(inboxItems([waiting], [run], previews)).toMatchObject([
-    { id: "event", label: "Failed to start", active: true },
-    { id: "first", active: false },
-  ]);
+  const items = inboxItems([waiting], [run], previews);
+  expect(items).toMatchObject([{ id: "event", label: "Failed to start", active: true }]);
+  expect(items).toHaveLength(1);
 });
 
 test("opening a task clears its current items and leaves later results and other tasks unread", () => {
