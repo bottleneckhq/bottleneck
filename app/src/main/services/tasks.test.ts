@@ -372,3 +372,26 @@ test("queue assignment uses the new project's defaults after moving an unstarted
   });
   expect(tasks.get(task.id).projectId).toBe(target.id);
 });
+
+test("saves what a task depends on, and refuses loops and other projects' tasks", async () => {
+  const { client, db, project } = setup();
+  const create = async (title: string, projectId = project.id) =>
+    (await client.call("tasks.create", { projectId, title, body: "" })).task;
+  const other = createProjectsRepository(db).insert({ ...project, id: uuidv7(), name: "other" });
+  const [a, b, c] = [await create("A"), await create("B"), await create("C")];
+  const elsewhere = await create("Elsewhere", other.id);
+  const needs = async (id: string, dependsOn: string[]) =>
+    (await client.call("tasks.update", { id, dependsOn })).task;
+
+  expect((await needs(b.id, [a.id, a.id])).dependsOn).toEqual([a.id]);
+  await needs(c.id, [b.id]);
+  await expect(needs(a.id, [c.id])).rejects.toThrow("already depends on this task");
+  await expect(needs(a.id, [a.id])).rejects.toThrow("can't depend on itself");
+  await expect(needs(a.id, [elsewhere.id])).rejects.toThrow("tasks in its project");
+
+  // An archived prerequisite doesn't get in the way of other changes to the list.
+  await client.call("tasks.delete", { id: b.id });
+  expect((await needs(c.id, [b.id, a.id])).dependsOn).toEqual([b.id, a.id]);
+  const { task: moved } = await client.call("tasks.update", { id: c.id, projectId: other.id });
+  expect(moved).not.toHaveProperty("dependsOn");
+});

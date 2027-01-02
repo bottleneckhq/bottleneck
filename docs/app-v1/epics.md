@@ -49,22 +49,46 @@ A dialog lets you edit the directions and choose where the tasks go: a new epic,
 epic if it has one, or no epic. General offers only no epic.
 
 The task's agent then spends one turn dividing the work. Bottleneck creates a draft for each part,
-with a prompt that stands alone and a suggested agent, model, and effort. The task's activity
-lists the drafts. Nothing starts until you start it, and you can edit or delete any draft first.
+with a prompt that stands alone, a suggested agent, model, and effort, and
+[the tasks it depends on](#the-order-to-run-tasks-in). The task's activity
+lists the drafts by step. Nothing starts until you start it, and you can edit or delete any draft first.
 
 - If a plan is waiting for approval, `/delegate` sets it aside without approving it, and the task
   keeps its mode. Answer any other request from the agent first.
 - Suggestions come from the visible models of Claude, Codex, Grok, and Antigravity. OpenCode
   is left out, because each of its tasks needs you to choose running without a sandbox. A suggested
   model that isn't available becomes the default, and the list says so.
-- A new epic's notes hold the goal, shared decisions, and order. They link to the task that
+- A new epic's notes hold the goal and shared decisions. They link to the task that
   planned it. Each prompt links to the epic, or to that task if there is no epic.
 - If the agent doesn't return a list Bottleneck can read, no tasks or epic are created and the task
-  moves to Needs input. Retry asks again.
+  moves to Needs input. Retry asks again. The same happens if a task depends on one that isn't in
+  the list, or tasks wait for each other.
 
-Bottleneck doesn't start, order, or merge the parts for you. If one builds on another, merge the
-earlier one first. [Set a branch](#a-branch-for-the-epic) to keep them all off your main branch
+Bottleneck doesn't start or merge the parts for you. [Set a branch](#a-branch-for-the-epic) to keep them all off your main branch
 until the epic is done. The command isn't available in Bot's conversation or the CLI's board.
+
+## The order to run tasks in
+
+A task can depend on others in its project. `/delegate` sets this for the drafts it creates. To
+change it, choose **Edit task** in a task's actions menu and use **Depends on**. Tasks that would
+end up waiting for each other can't be chosen.
+
+- The epic's page groups its tasks into steps. Merge each step before you start the next; tasks in
+  the same step can run together, up to the project's limit on running agents, which is one unless
+  you raise it in Settings. An epic whose tasks have no known order lists the latest
+  activity first, as before.
+- A draft's card says **Ready**, or which task it is **Waiting for**. Its task detail links to
+  every task it waits for.
+- **Start ready tasks** on the epic's page queues every draft that isn't waiting, in order. It leaves
+  out tasks you stopped.
+- A dependency counts until its task is done, not when its agent stops, because the next task's
+  worktree wouldn't have its work before it is merged. Archived tasks no longer count.
+- Starting a waiting task asks first, but you can go ahead. Nothing starts by itself when a
+  task becomes ready.
+
+Moving a task to another project clears what it depends on. The CLI shows what a draft is waiting
+for, in `bottleneck tasks`, `bottleneck epics`, and its board, but doesn't edit it or ask before
+starting one early.
 
 ## A branch for the epic
 
@@ -117,7 +141,7 @@ Bottleneck doesn't fetch, so update the default branch first if you need its new
 Epics have their own `epics` table and `Epic` type. An epic has a project, a title, and its
 notes in `body`. An optional `branch`, kept in `extra`, names its Git branch. The app sets it
 over desktop-only IPC, so mods can read it but not create or rename branches. It has no status, agent, runs, or timeline. Its tasks carry `epicId` in
-`extra`. Up to migration 8, an epic was a task record marked with `epic`. Migration 9 moves
+`extra`, and the IDs of the tasks they depend on in `dependsOn`. Up to migration 8, an epic was a task record marked with `epic`. Migration 9 moves
 those to the table with the same IDs, and drops their timeline events. Upgrade the desktop
 app and CLI together. The CLI labels epic tasks, reads epics, and
 sets a task's `epicId`. It leaves creating and editing epics to the app.

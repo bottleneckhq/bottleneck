@@ -1152,6 +1152,20 @@ button kbd {
   font-weight: 600;
 }
 
+.readiness {
+  align-self: flex-start;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--text-dim);
+  font-size: 11px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.readiness[data-ready] {
+  color: var(--status-done);
+}
+
 .taskLabels {
   display: flex;
   flex-wrap: wrap;
@@ -3586,6 +3600,42 @@ button kbd {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
+}
+
+.epicStep {
+  display: grid;
+  gap: 8px;
+}
+.epicStep + .epicStep {
+  margin-top: 14px;
+}
+.epicStep h4 {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.prerequisites {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.prerequisites ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.prerequisites li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.prerequisites li > :first-child {
+  flex: 1;
 }
 
 .epicForm label {

@@ -29,6 +29,7 @@ export function Board({
   runningTaskIds,
   cliTaskIds,
   activityPreviews,
+  waitingFor,
   cardWorkspaces,
   terminalTaskIds,
   showWarmCacheIndicators = false,
@@ -50,6 +51,8 @@ export function Board({
   runningTaskIds: ReadonlySet<string>;
   cliTaskIds: ReadonlySet<string>;
   activityPreviews: ReadonlyMap<string, TaskActivityPreview>;
+  /** The unfinished tasks that each draft with a known order waits for. */
+  waitingFor?: ReadonlyMap<string, readonly Task[]>;
   terminalTaskIds?: ReadonlySet<string> | undefined;
   cardWorkspaces?: ReadonlyMap<string, CardWorkspace>;
   showWarmCacheIndicators?: boolean;
@@ -273,6 +276,7 @@ export function Board({
                   cli={cliTaskIds.has(task.id)}
                   activityPreview={activityPreviews.get(task.id)}
                   workspace={workspace}
+                  waitingFor={waitingFor?.get(task.id)}
                   showTerminalIndicator={terminalTaskIds?.has(task.id) ?? false}
                   showWarmCacheIndicator={showWarmCacheIndicators}
                   draggable={!busy}

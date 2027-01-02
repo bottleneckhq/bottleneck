@@ -41,6 +41,8 @@ IDs in `BOARD_COLUMN_IDS`.
 Task `projectId` is required; tasks outside a repository use the General project.
 An epic is a separate record with a title, notes, and an optional Git `branch` for its tasks.
 Its tasks name it in `epicId`.
+A task's optional `dependsOn` lists the tasks to finish before it. Empty means it needs none, and
+absent means its order isn't known.
 Draft null provider/model/effort preferences inherit settings at first queue
 entry. Once assigned, null model/effort means the CLI chooses. The first
 started run fixes provider and model for future attempts. Runs use

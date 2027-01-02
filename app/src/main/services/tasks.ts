@@ -12,6 +12,7 @@ import {
 } from "../../shared/board-layout.js";
 import { sameModel, switchTargets } from "../../shared/agent-switch.js";
 import { executionKey, permissionModeKey } from "../../shared/execution.js";
+import { reaches } from "../../shared/task-dependencies.js";
 import { cleanTags } from "../../shared/task-tags.js";
 import { taskWorktreeKey } from "../../shared/worktrees.js";
 import { transaction, type Database } from "../db/connection.js";
@@ -39,6 +40,7 @@ const mutableFields = [
   "model",
   "effortLevel",
   "tags",
+  "dependsOn",
 ] as const;
 
 /** What a draft will send: its title stands in for an empty prompt. */
@@ -238,9 +240,29 @@ export function createTasksService(
       );
   }
 
+  function assertPrerequisites(task: Task, previous: readonly string[]) {
+    for (const id of task.dependsOn ?? []) {
+      // One that was there before may have been archived or moved since.
+      if (previous.includes(id)) continue;
+      const other = tasks.get(id);
+      if (!other || other.conversation || other.projectId !== task.projectId)
+        throw new ApiError("invalid_input", "A task can only depend on tasks in its project.");
+      if (reaches(id, task.id, (next) => tasks.get(next)?.dependsOn ?? []))
+        throw new ApiError(
+          "invalid_input",
+          id === task.id
+            ? "A task can't depend on itself."
+            : `“${other.title}” already depends on this task.`,
+        );
+    }
+  }
+
+  /** `marks` holds fields the API doesn't accept. Its times order tasks that are created together. */
   function create(
     input: Input<"tasks.create">,
-    marks: Pick<Task, "epicId" | "conversation"> = {},
+    marks: Partial<
+      Pick<Task, "epicId" | "conversation" | "dependsOn" | "createdAt" | "updatedAt">
+    > = {},
   ): Task {
     const project = projects.get(input.projectId);
     if (!project || project.deletedAt !== null)
@@ -260,8 +282,8 @@ export function createTasksService(
       model: input.model ?? null,
       effortLevel: input.effortLevel ?? null,
       tags: cleanTags(input.tags ?? []),
-      createdAt: timestamp,
-      updatedAt: timestamp,
+      createdAt: marks.createdAt ?? timestamp,
+      updatedAt: marks.updatedAt ?? timestamp,
       deletedAt: null,
       deviceId,
     });
@@ -330,6 +352,8 @@ export function createTasksService(
         const project = projects.get(input.projectId);
         if (!project || project.deletedAt !== null)
           throw new ApiError("not_found", "Project not found");
+        // They stay behind in the other project.
+        if (input.dependsOn === undefined) delete next.dependsOn;
       }
       if (run) {
         const provider =
@@ -378,12 +402,16 @@ export function createTasksService(
       if (assigning && !run) next = assignTaskAgent(db, next);
       if (input.title !== undefined) next.title = input.title.trim();
       if (input.tags !== undefined) next.tags = cleanTags(input.tags);
+      if (input.dependsOn !== undefined) next.dependsOn = [...new Set(input.dependsOn)];
       if (next.status !== "needs_input") next.needsInputReason = null;
       const validated = validate(next);
-      const changed = mutableFields.filter((field) =>
-        field === "tags"
-          ? JSON.stringify(previous.tags) !== JSON.stringify(validated.tags)
-          : previous[field] !== validated[field],
+      if (input.dependsOn !== undefined)
+        assertPrerequisites(
+          validated,
+          validated.projectId === previous.projectId ? (previous.dependsOn ?? []) : [],
+        );
+      const changed = mutableFields.filter(
+        (field) => JSON.stringify(previous[field]) !== JSON.stringify(validated[field]),
       );
       // Saved with the change, so it applies whenever the next turn starts, even after a restart.
       const switched =

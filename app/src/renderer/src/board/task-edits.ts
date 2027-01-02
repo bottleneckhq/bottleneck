@@ -18,6 +18,8 @@ export interface TaskEdits {
   images: Upload[];
   /** The epic to move the task to, or null for none. Undefined keeps its own. */
   epic: ComposerEpic | null | undefined;
+  /** The tasks to finish before this one. Undefined keeps the saved ones. */
+  dependsOn?: string[] | undefined;
   mode: string | null;
 }
 
@@ -40,7 +42,7 @@ export function followTask(draft: ComposerDraft, previous: Task, task: Task): Co
 export async function saveTaskEdits(
   client: BottleneckClient,
   task: Task,
-  { title, draft, images, epic, mode }: TaskEdits,
+  { title, draft, images, epic, dependsOn, mode }: TaskEdits,
   /** Told of steps that must not be repeated if a later one fails and the user tries again. */
   steps: { imagesSaved?: () => void; epicCreated?: (epic: ComposerEpic) => void } = {},
 ): Promise<Task> {
@@ -66,6 +68,7 @@ export async function saveTaskEdits(
     }),
     ...(model !== before.model && { model: model || null }),
     ...(effortLevel !== before.effortLevel && { effortLevel: effortLevel || null }),
+    ...(dependsOn && { dependsOn }),
     ...(images.length > 0 && { attachments: images }),
   };
   if (Object.keys(changes).length > 0)

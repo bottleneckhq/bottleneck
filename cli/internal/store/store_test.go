@@ -268,6 +268,51 @@ func TestEpicsAreSeparateFromTasks(t *testing.T) {
 	}
 }
 
+func TestTasksNameUnfinishedPrerequisites(t *testing.T) {
+	s, err := OpenPath(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	project, err := s.General()
+	if err != nil {
+		t.Fatal(err)
+	}
+	create := func(title string) *Task {
+		t.Helper()
+		task, err := s.CreateTask(project.ID, title, "", "", "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return task
+	}
+	first, last := create("Schema"), create("Screen")
+	if _, err := s.db.Exec(`UPDATE tasks SET extra = json_object('dependsOn', json_array(?, 'archived')) WHERE id = ?`, first.ID, last.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct{ status, want string }{{Draft, "Schema"}, {Review, "Schema"}, {Done, ""}} {
+		if err := s.SetStatus(first, step.status, ""); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.Task(last.ID)
+		if err != nil || got == nil || got.WaitingFor != step.want {
+			t.Errorf("%s: got %+v, %v", step.status, got, err)
+		}
+	}
+	other, err := s.CreateProject("other", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	last.ProjectID = other.ID
+	if err := s.Edit(last); err != nil {
+		t.Fatal(err)
+	}
+	var extra string
+	if err := s.db.QueryRow("SELECT extra FROM tasks WHERE id = ?", last.ID).Scan(&extra); err != nil || extra != "{}" {
+		t.Errorf("a moved task kept its prerequisites: %s, %v", extra, err)
+	}
+}
+
 func TestArchiveTaskKeepsItsNoteAndLayout(t *testing.T) {
 	s, err := OpenPath(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {

@@ -14,6 +14,7 @@ import {
   formatAgo,
   needsInputLabels,
   providerLabels,
+  readinessLabel,
   taskAgent,
   taskPromptPreview,
 } from "./task-display";
@@ -35,6 +36,7 @@ export function TaskCard({
   cli = false,
   activityPreview,
   workspace,
+  waitingFor,
   showWarmCacheIndicator = false,
   showTerminalIndicator = false,
   className,
@@ -56,6 +58,8 @@ export function TaskCard({
   cli?: boolean;
   activityPreview?: TaskActivityPreview | undefined;
   workspace?: CardWorkspace | undefined;
+  /** The unfinished tasks this draft depends on. Absent when its order isn't known. */
+  waitingFor?: readonly Task[] | undefined;
   showWarmCacheIndicator?: boolean;
   showTerminalIndicator?: boolean;
 } & ButtonHTMLAttributes<HTMLButtonElement>) {
@@ -129,6 +133,19 @@ export function TaskCard({
       </span>
       {task.status === "needs_input" && reason && (
         <span className={styles.reasonPill}>{needsInputLabels[reason]}</span>
+      )}
+      {waitingFor && (
+        <span
+          className={styles.readiness}
+          data-ready={waitingFor.length === 0 ? "" : undefined}
+          title={
+            waitingFor.length === 0
+              ? "Everything this task depends on is done"
+              : `Waiting for ${waitingFor.map(({ title }) => title).join(", ")}`
+          }
+        >
+          {readinessLabel(waitingFor)}
+        </span>
       )}
       {workspace?.label && <span className={styles.reasonPill}>{workspace.label}</span>}
       {(showStatus || projectName !== undefined || epicTitle || task.tags.length > 0) && (

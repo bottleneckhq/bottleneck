@@ -433,7 +433,16 @@ the instructions and model list, so other turns use no extra tokens. The agent e
 hides the block. The transaction that finishes the run creates the epic, the drafts, and a
 `task.delegated` event with `taskIds` and `epicId`. If any of them can't be created, none are, and
 the run fails. `execution/delegation.ts` has the instructions and parsing, and
-`services/delegation.ts` creates the records.
+`services/delegation.ts` creates the records. The agent names each task's prerequisites by title;
+they are saved as IDs. Drafts are created in plan order, because the queue starts the oldest task
+first, with `updatedAt` a millisecond apart the other way so the board shows the first one on top.
+
+A task's optional `dependsOn`, kept in `extra`, lists the tasks to finish before it. An empty list
+means it was planned and needs none; without one, its order isn't known. `tasks.update` replaces the
+list, and refuses loops and tasks from other projects. It is advice for the user: the
+dispatcher doesn't read it. `shared/task-dependencies.ts` works out the steps and what each draft is waiting
+for, and the CLI's `WaitingFor` in `store/records.go` must match. Needing no migration, it is safe
+beside an earlier CLI, which keeps the field but doesn't show it.
 
 Task search ranks titles and prompts in the renderer (`task-search.ts`), and the CLI
 has the same ranking in `match.go`; change both together. Neither searches replies or

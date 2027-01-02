@@ -38,7 +38,12 @@ const proposal = {
   epic: { title: "Search", notes: "Schema first." },
   tasks: [
     { title: "Add the index", prompt: "Add it.", model: "claude-sonnet-5-6", effort: "low" },
-    { title: "Add [the] box", prompt: "Use:\n```ts\nconst a = {};\n```", provider: "codex" },
+    {
+      title: "Add [the] box",
+      prompt: "Use:\n```ts\nconst a = {};\n```",
+      provider: "codex",
+      dependsOn: ["add the index"],
+    },
     { title: "Write docs", prompt: "Document it.", provider: "grok", model: "missing" },
   ],
 };
@@ -75,9 +80,10 @@ test.each([
 test("keeps only what this device can run from a suggestion", () => {
   const models = [sonnet, luna];
   const agent = (value: { provider?: string; model?: string; effort?: string }) =>
-    suggestedAgent({ provider: null, model: null, effort: null, title: "", prompt: "", ...value }, [
-      ...models,
-    ]);
+    suggestedAgent(
+      { provider: null, model: null, effort: null, title: "", prompt: "", dependsOn: [], ...value },
+      [...models],
+    );
   expect(agent({})).toEqual({ provider: null, model: null, effort: null, replaced: false });
   expect(agent({ model: "Sonnet 5.6", effort: "LOW" })).toEqual({
     provider: "claude",
@@ -97,6 +103,29 @@ test("keeps only what this device can run from a suggestion", () => {
     replaced: true,
   });
   expect(agent({ provider: "opencode" })).toMatchObject({ provider: null, replaced: true });
+});
+
+test.each([
+  ["a task that isn't listed", ["Missing"], "isn't in the list"],
+  ["a title two tasks share", ["Twin"], "two tasks have that title"],
+  ["a loop", ["Second"], "These tasks wait for each other: “First”, “Second”"],
+])("refuses a plan that depends on %s", async (_name, dependsOn, message) => {
+  const f = setup();
+  await f.finish("The plan");
+  await f.delegate();
+  await f.finish(
+    block({
+      tasks: [
+        { title: "First", prompt: "A", dependsOn },
+        { title: "Second", prompt: "B", dependsOn: ["First"] },
+        { title: "Twin", prompt: "C" },
+        { title: "Twin", prompt: "D" },
+      ],
+    }),
+  );
+  expect(f.events("run.exited").at(-1)!.message).toContain(message);
+  expect(f.drafts()).toEqual([]);
+  expect(f.epics.list({}).epics).toEqual([]);
 });
 
 test("asks for epic details only when there will be a new epic", () => {
@@ -222,12 +251,16 @@ test("creates an ordered set of editable drafts in a new epic, and lists them", 
     title: "Search",
     body: `Schema first.\n\nPlanned in ${formatTaskReference(f.id)}`,
   });
-  const drafts = f.drafts().sort((a, b) => b.id.localeCompare(a.id));
+  // Oldest first, which is the order the queue starts them in.
+  const drafts = f.drafts();
   expect(drafts).toMatchObject([
     { title: "Add the index", provider: "claude", model: sonnet.id, effortLevel: "low" },
-    { title: "Add [the] box", provider: "codex", model: null, effortLevel: null },
     { title: "Write docs", provider: null, model: null, effortLevel: null },
+    { title: "Add [the] box", provider: "codex", model: null, effortLevel: null },
   ]);
+  expect(drafts.map(({ dependsOn }) => dependsOn)).toEqual([[], [], [drafts[0]!.id]]);
+  // The board shows the latest activity first, so the first task is on top.
+  expect([...drafts].sort((a, b) => b.updatedAt - a.updatedAt)).toEqual(drafts);
   for (const draft of drafts) {
     expect(draft).toMatchObject({ status: "draft", epicId: epic!.id });
     expect(draft.body).toContain(formatEpicReference(epic!.id));
@@ -242,7 +275,8 @@ test("creates an ordered set of editable drafts in a new epic, and lists them", 
   expect(list).toContain(
     `1. [Add the index](${formatTaskReference(drafts[0]!.id)}) · Claude Sonnet 5.6 · low`,
   );
-  expect(list).toContain("[Add \\[the\\] box]");
+  expect(list).toContain("**Step 2**\n\n3. [Add \\[the\\] box]");
+  expect(list).toMatch(/Codex · after 1$/);
   expect(list).toContain("default agent · the suggested choice isn't available");
 });
 

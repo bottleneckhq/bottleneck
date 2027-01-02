@@ -16,6 +16,8 @@ import { toggleTaskCheckbox } from "./task-list";
 import { TaskTitle } from "./TaskTitle";
 import type { BoardState } from "./use-board";
 import { useEpicBranchPattern } from "./use-workspaces";
+import { resolveColumn } from "../../../shared/board-layout";
+import { planSteps } from "../../../shared/task-dependencies";
 import { epicBranchName } from "../../../shared/worktrees";
 
 /** An epic's page: its notes, progress, and every task in it, finished ones included. */
@@ -50,6 +52,19 @@ export function EpicDetail({
     () => board.tasks.filter((task) => task.epicId === epic.id).sort(compareBoardTasks),
     [board.tasks, epic.id],
   );
+  /** The steps of a plan whose order is known. Other epics list the latest activity first. */
+  const plan = useMemo(() => planSteps(members), [members]);
+  const steps = plan ?? (members.length > 0 ? [members] : []);
+  const [starting, setStarting] = useState(false);
+  /** Drafts that can start now. Ones the user stopped are left for them to continue. */
+  const ready = (plan ?? [])
+    .flat()
+    .filter(
+      (task) =>
+        task.status === "draft" &&
+        !board.waitingFor.get(task.id)?.length &&
+        !board.runs.some((run) => run.taskId === task.id),
+    );
   const unassigned = useMemo(
     () => board.tasks.filter((task) => task.projectId === epic.projectId && !task.epicId),
     [board.tasks, epic.projectId],
@@ -72,6 +87,26 @@ export function EpicDetail({
     } catch (failure) {
       setError(errorMessage(failure));
     }
+  }
+
+  /** Starts them one at a time, in the plan's order, as the button in each one's detail would. */
+  async function startReady() {
+    setStarting(true);
+    setError("");
+    const failures: string[] = [];
+    for (const task of ready) {
+      const button = resolveColumn(board.layoutFor(task.projectId), task).buttons.find(
+        ({ action }) => action === "run",
+      );
+      try {
+        if (button) await board.moveTask(task, button.to, true, "run");
+        else await board.updateTask({ id: task.id, status: "queued" });
+      } catch (failure) {
+        failures.push(`${task.title}: ${errorMessage(failure)}`);
+      }
+    }
+    setError(failures.join("\n"));
+    setStarting(false);
   }
 
   function saveTitle() {
@@ -192,39 +227,64 @@ export function EpicDetail({
               <h3>Tasks</h3>
               <StatusCounts tasks={members} />
             </div>
-            {members.length > 0 && (
-              <ul className={styles.epicTasks}>
-                {members.map((task) => (
-                  <li key={task.id}>
-                    <TaskCard
-                      task={task}
-                      selected={false}
-                      showStatus
-                      running={board.runningTaskIds.has(task.id)}
-                      cli={board.cliTaskIds.has(task.id)}
-                      activityPreview={board.activityPreviews.get(task.id)}
-                      workspace={board.cardWorkspaces.get(task.id)}
-                      showTerminalIndicator={terminalTaskIds?.has(task.id) ?? false}
-                      onClick={(event) => {
-                        if (!openInTab(event, { kind: "task", id: task.id })) onSelectTask(task.id);
-                      }}
-                    />
-                    <button
-                      type="button"
-                      className={styles.iconButton}
-                      aria-label={`Remove ${task.title} from epic`}
-                      title="Remove from epic"
-                      disabled={board.busy}
-                      onClick={() =>
-                        void run(() => board.setTaskEpic({ taskId: task.id, epicId: null }))
-                      }
-                    >
-                      <CloseIcon />
-                    </button>
-                  </li>
-                ))}
-              </ul>
+            {plan && (
+              <div className={styles.epicRow}>
+                <p className={styles.help}>
+                  {steps.length > 1
+                    ? "Merge each step before you start the next. Tasks in the same step can run together."
+                    : "These tasks don't depend on each other, so they can run together."}
+                </p>
+                <button
+                  type="button"
+                  disabled={board.busy || starting || ready.length === 0}
+                  onClick={() => void startReady()}
+                >
+                  {starting
+                    ? "Starting…"
+                    : ready.length === 0
+                      ? "No tasks ready to start"
+                      : `Start ${ready.length} ready ${ready.length === 1 ? "task" : "tasks"}`}
+                </button>
+              </div>
             )}
+            {steps.map((step, index) => (
+              <div key={index} className={styles.epicStep}>
+                {steps.length > 1 && <h4>Step {index + 1}</h4>}
+                <ul className={styles.epicTasks}>
+                  {step.map((task) => (
+                    <li key={task.id}>
+                      <TaskCard
+                        task={task}
+                        selected={false}
+                        showStatus
+                        running={board.runningTaskIds.has(task.id)}
+                        cli={board.cliTaskIds.has(task.id)}
+                        activityPreview={board.activityPreviews.get(task.id)}
+                        workspace={board.cardWorkspaces.get(task.id)}
+                        waitingFor={board.waitingFor.get(task.id)}
+                        showTerminalIndicator={terminalTaskIds?.has(task.id) ?? false}
+                        onClick={(event) => {
+                          if (!openInTab(event, { kind: "task", id: task.id }))
+                            onSelectTask(task.id);
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className={styles.iconButton}
+                        aria-label={`Remove ${task.title} from epic`}
+                        title="Remove from epic"
+                        disabled={board.busy}
+                        onClick={() =>
+                          void run(() => board.setTaskEpic({ taskId: task.id, epicId: null }))
+                        }
+                      >
+                        <CloseIcon />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
           </section>
 
           <section className={styles.projectCard} aria-label="Add tasks">

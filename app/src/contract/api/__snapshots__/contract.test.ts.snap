@@ -6898,6 +6898,14 @@ exports[`operation contracts are stable 1`] = `
                       },
                     ],
                   },
+                  "dependsOn": {
+                    "items": {
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                      "type": "string",
+                    },
+                    "type": "array",
+                  },
                   "deviceId": {
                     "format": "uuid",
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
@@ -7218,6 +7226,14 @@ exports[`operation contracts are stable 1`] = `
                   },
                 ],
               },
+              "dependsOn": {
+                "items": {
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                  "type": "string",
+                },
+                "type": "array",
+              },
               "deviceId": {
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
@@ -7452,6 +7468,14 @@ exports[`operation contracts are stable 1`] = `
                     "type": "null",
                   },
                 ],
+              },
+              "dependsOn": {
+                "items": {
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                  "type": "string",
+                },
+                "type": "array",
               },
               "deviceId": {
                 "format": "uuid",
@@ -7882,6 +7906,14 @@ exports[`operation contracts are stable 1`] = `
                     "type": "null",
                   },
                 ],
+              },
+              "dependsOn": {
+                "items": {
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                  "type": "string",
+                },
+                "type": "array",
               },
               "deviceId": {
                 "format": "uuid",
@@ -10941,6 +10973,14 @@ exports[`operation contracts are stable 1`] = `
                   },
                 ],
               },
+              "dependsOn": {
+                "items": {
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                  "type": "string",
+                },
+                "type": "array",
+              },
               "deviceId": {
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
@@ -11164,6 +11204,14 @@ exports[`operation contracts are stable 1`] = `
                     "type": "null",
                   },
                 ],
+              },
+              "dependsOn": {
+                "items": {
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                  "type": "string",
+                },
+                "type": "array",
               },
               "deviceId": {
                 "format": "uuid",
@@ -12170,6 +12218,14 @@ exports[`operation contracts are stable 1`] = `
                   },
                 ],
               },
+              "dependsOn": {
+                "items": {
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                  "type": "string",
+                },
+                "type": "array",
+              },
               "deviceId": {
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
@@ -12402,6 +12458,14 @@ exports[`operation contracts are stable 1`] = `
                       "type": "null",
                     },
                   ],
+                },
+                "dependsOn": {
+                  "items": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                    "type": "string",
+                  },
+                  "type": "array",
                 },
                 "deviceId": {
                   "format": "uuid",
@@ -12789,6 +12853,14 @@ exports[`operation contracts are stable 1`] = `
                     "type": "null",
                   },
                 ],
+              },
+              "dependsOn": {
+                "items": {
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                  "type": "string",
+                },
+                "type": "array",
               },
               "deviceId": {
                 "format": "uuid",
@@ -13822,6 +13894,14 @@ exports[`operation contracts are stable 1`] = `
                   },
                 ],
               },
+              "dependsOn": {
+                "items": {
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                  "type": "string",
+                },
+                "type": "array",
+              },
               "deviceId": {
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
@@ -14429,6 +14509,15 @@ exports[`operation contracts are stable 1`] = `
             ],
             "type": "string",
           },
+          "dependsOn": {
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string",
+            },
+            "maxItems": 20,
+            "type": "array",
+          },
           "effortLevel": {
             "anyOf": [
               {
@@ -14558,6 +14647,14 @@ exports[`operation contracts are stable 1`] = `
                     "type": "null",
                   },
                 ],
+              },
+              "dependsOn": {
+                "items": {
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                  "type": "string",
+                },
+                "type": "array",
               },
               "deviceId": {
                 "format": "uuid",

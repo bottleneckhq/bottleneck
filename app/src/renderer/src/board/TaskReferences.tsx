@@ -1,3 +1,4 @@
+import type { Task } from "#schema";
 import { useContext, type ReactNode } from "react";
 
 import {
@@ -21,6 +22,17 @@ export function referenceLabel({ kind, id }: Reference): string {
 
 export function ReferenceText({ text }: { text: string }) {
   return linkReferences(text, useContext(ReferenceNavigation));
+}
+
+/** Links to a task by its title. */
+export function TaskLink({ task: { id, title } }: { task: Pick<Task, "id" | "title"> }) {
+  const open = useContext(ReferenceNavigation);
+  if (!open) return title;
+  return (
+    <ReferenceLink reference={{ kind: "task", id }} open={open}>
+      {title}
+    </ReferenceLink>
+  );
 }
 
 export function linkReferences(text: string, open?: OpenReference): ReactNode {

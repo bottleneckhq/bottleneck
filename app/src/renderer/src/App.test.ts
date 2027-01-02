@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
     defaults: { provider: "codex", model: "deep", effortLevel: "high" },
     visibility: { disabledProviders: [], disabledModels: { codex: ["hidden"] } },
     tasks: [] as Task[],
+    waitingFor: new Map<string, Task[]>(),
     epics: [] as Epic[],
     projects: [] as object[],
     projectGroups: [],
@@ -145,6 +146,7 @@ beforeEach(() => {
   mocks.board.busy = false;
   mocks.board.loading = false;
   mocks.board.tasks = [];
+  mocks.board.waitingFor = new Map();
   mocks.board.epics = [];
   mocks.board.journalEnabled = false;
   mocks.loadCatalog.mockResolvedValue(catalog);
@@ -675,6 +677,20 @@ it("asks before one move starts several agents", async () => {
   await moveCards()([card("a"), card("b", "working")], queued);
   expect(confirm).toHaveBeenCalledOnce();
   expect(mocks.board.moveTask).toHaveBeenCalledTimes(2);
+});
+
+it("warns before starting a task whose prerequisites aren't done", async () => {
+  const confirm = vi.fn((_message: string) => false);
+  vi.stubGlobal("window", { ...window, confirm });
+  mocks.board.waitingFor = new Map([["b", [card("a")]]]);
+  const { queued, needsInput } = BOARD_COLUMN_IDS;
+  await moveCards()([card("b")], queued);
+  expect(confirm.mock.lastCall![0]).toMatch(/Task b: waiting for Task a\n\nStart it anyway\?$/);
+  expect(mocks.board.moveTask).not.toHaveBeenCalled();
+  // Moving it somewhere that starts nothing needs no warning.
+  mocks.board.moveTask.mockResolvedValue(null);
+  await moveCards()([card("b")], needsInput);
+  expect(confirm).toHaveBeenCalledOnce();
 });
 
 it("reports only the tasks that moved in a group dropped on Done", async () => {

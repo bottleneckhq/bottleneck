@@ -7,7 +7,16 @@ import type { BoardState } from "../board/use-board";
 import styles from "./Workspace.module.css";
 
 export function TaskListPane({
-  board: { tasks, epics, projects, runningTaskIds, cliTaskIds, activityPreviews, cardWorkspaces },
+  board: {
+    tasks,
+    epics,
+    projects,
+    runningTaskIds,
+    cliTaskIds,
+    activityPreviews,
+    waitingFor,
+    cardWorkspaces,
+  },
   terminalTaskIds,
   onOpenTask,
   onOpenEpic,
@@ -20,6 +29,7 @@ export function TaskListPane({
     | "runningTaskIds"
     | "cliTaskIds"
     | "activityPreviews"
+    | "waitingFor"
     | "cardWorkspaces"
   >;
   terminalTaskIds?: ReadonlySet<string> | undefined;
@@ -51,6 +61,7 @@ export function TaskListPane({
                 cli={cliTaskIds.has(task.id)}
                 activityPreview={activityPreviews.get(task.id)}
                 workspace={cardWorkspaces.get(task.id)}
+                waitingFor={waitingFor.get(task.id)}
                 showTerminalIndicator={terminalTaskIds?.has(task.id) ?? false}
                 onClick={(event) => {
                   if (!openInTab(event, { kind: "task", id: task.id })) onOpenTask(task.id);

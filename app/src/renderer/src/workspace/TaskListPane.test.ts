@@ -32,6 +32,7 @@ function render(tasks: Task[]) {
         runningTaskIds: new Set<string>(),
         cliTaskIds: new Set<string>(),
         activityPreviews: new Map(),
+        waitingFor: new Map(),
         cardWorkspaces: new Map(),
       },
       onOpenTask: vi.fn(),

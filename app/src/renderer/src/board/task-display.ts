@@ -54,6 +54,30 @@ export function epicProgress(tasks: readonly Task[]): string {
   return `${done} of ${tasks.length} done`;
 }
 
+/** Whether a draft's prerequisites are done, given the unfinished ones. */
+export function readinessLabel(waitingFor: readonly Task[]): string {
+  const [first, ...rest] = waitingFor;
+  if (!first) return "Ready";
+  return `Waiting for ${first.title}${rest.length > 0 ? ` and ${rest.length} more` : ""}`;
+}
+
+/** What to ask before starting tasks whose prerequisites aren't done, or null if all are. */
+export function earlyStartWarning(
+  starting: readonly Task[],
+  waitingFor: ReadonlyMap<string, readonly Task[]>,
+): string | null {
+  const early = starting.filter(({ id }) => waitingFor.get(id)?.length);
+  if (early.length === 0) return null;
+  const lines = early.map(
+    (task) =>
+      `• ${task.title}: waiting for ${waitingFor
+        .get(task.id)!
+        .map(({ title }) => title)
+        .join(", ")}`,
+  );
+  return `The work these tasks build on isn't done yet, so their agents may not have it:\n\n${lines.join("\n")}`;
+}
+
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }

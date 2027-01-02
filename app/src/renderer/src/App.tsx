@@ -61,7 +61,7 @@ import { ProjectFilter, type ProjectFilterHandle } from "./board/ProjectFilter";
 import { WorkflowEditor, type BoardEditorStart } from "./board/WorkflowEditor";
 import { Inbox } from "./board/Inbox";
 import { StatusCounter } from "./board/StatusCounter";
-import { epicTitlesById, errorMessage } from "./board/task-display";
+import { earlyStartWarning, epicTitlesById, errorMessage } from "./board/task-display";
 import { findColumn } from "../../shared/board-layout";
 import { mergeLayouts, workflowsInView } from "../../shared/workflows";
 import { useBoard } from "./board/use-board";
@@ -549,7 +549,13 @@ export function App() {
         status !== "working" &&
         findColumn(board.layoutFor(projectId), columnId)?.arrival.action === "run",
     );
-    if (starting.length > 1 && !window.confirm(`Start ${starting.length} agents?`)) return;
+    const early = earlyStartWarning(starting, board.waitingFor);
+    const question = starting.length > 1 ? `Start ${starting.length} agents?` : "Start it anyway?";
+    if (
+      (early || starting.length > 1) &&
+      !window.confirm([early, question].filter(Boolean).join("\n\n"))
+    )
+      return;
     setMovingCards(true);
     const failures: string[] = [];
     const outcomes: TaskOutcome[] = [];
@@ -775,6 +781,7 @@ export function App() {
                 runningTaskIds={board.runningTaskIds}
                 cliTaskIds={board.cliTaskIds}
                 activityPreviews={board.activityPreviews}
+                waitingFor={board.waitingFor}
                 cardWorkspaces={board.cardWorkspaces}
                 terminalTaskIds={terminalTaskIds}
                 showWarmCacheIndicators={boardVisible && board.showWarmCacheIndicators}
@@ -863,6 +870,7 @@ export function App() {
                 runningTaskIds={board.runningTaskIds}
                 cliTaskIds={board.cliTaskIds}
                 activityPreviews={board.activityPreviews}
+                waitingFor={board.waitingFor}
                 cardWorkspaces={board.cardWorkspaces}
                 terminalTaskIds={terminalTaskIds}
                 onClose={() => setProjectPageId(null)}

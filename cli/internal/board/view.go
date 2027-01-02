@@ -222,6 +222,8 @@ func (m *model) hint(t store.Task) (full, short string) {
 		return "queued in the app", "queued"
 	case t.Status == store.Draft && m.open[t.ID]:
 		return "starting", "starting"
+	case t.Status == store.Draft && t.WaitingFor != "":
+		return "waiting for other tasks", "waiting"
 	case t.Status == store.Draft && t.PermissionMode != "":
 		if label := accessLabel(t.PermissionMode); label != "" {
 			return label, label

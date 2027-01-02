@@ -482,7 +482,7 @@ starting, asking, or finishing. Other changes, such as a card move, add only 1 m
 | `tasks.diffFile`     | `{ id, path, directory?, compare? }`                                                                    | `{ taskId, file }`: one file of that diff with every unchanged line                 |
 | `tasks.diffOptions`  | `{ id, directory? }`                                                                                    | `{ taskId, branch, targetBranch, branches, latestTurn, commits }` for `compare`     |
 | `tasks.create`       | `{ projectId, title, body, provider?, model?, effortLevel?, tags?, attachments?, forkedFrom? }`         | `{ task: Task }` with status `draft`                                                |
-| `tasks.update`       | `{ id, projectId?, title?, body?, status?, needsInputReason?, provider?, model?, effortLevel?, tags?, attachments?, context?, interrupt? }` | `{ task: Task }` |
+| `tasks.update`       | `{ id, projectId?, title?, body?, status?, needsInputReason?, provider?, model?, effortLevel?, tags?, dependsOn?, attachments?, context?, interrupt? }` | `{ task: Task }` |
 | `tasks.move`         | `{ id, columnId, action?, discardUnmerged? }`                                                           | `{ task: Task, workspace }`: the merge it started, or null                          |
 | `tasks.delete`       | `{ id }`                                                                                                | `{ task: Task }`, now archived                                                      |
 | `tasks.respond`      | `{ id, message, attachments?, comments?, citations? }`                                                  | `{ task: Task }`                                                                    |
@@ -523,7 +523,8 @@ Entity fields:
 - **Epic:** `projectId`, `title`, `body` (notes on the plan and goal). Its tasks are the
   ones with its ID in `epicId`.
 - **Task:** `projectId`, `epicId` (absent when the task has no epic), `title`, `body`, `status`, `needsInputReason`,
-  `provider`, `model`, `effortLevel`, `tags`, and optional `placement` and `forkedFrom`
+  `provider`, `model`, `effortLevel`, `tags`, and optional `placement`, `dependsOn` (IDs of the
+  tasks to finish first), and `forkedFrom`
   (`{ taskId, eventId }`: the response whose conversation it continues). `status` is one of `draft`, `queued`,
   `working`, `needs_input`, `pending_approval`, or `done`.
   When status is `needs_input`, `needsInputReason` is `question`, `permission`,
@@ -588,6 +589,9 @@ Passing `discardUnmerged: true` deletes that work, so do it only after the user 
 archives a task and returns it with `deletedAt` set. Its history and files are kept.
 Make actions like these explicit buttons. Ask for confirmation in the page
 before archiving.
+
+`tasks.update` with `dependsOn` replaces the list of tasks to finish first, up to 20. They must be in
+the task's project and can't depend on it in turn. Nothing stops a task from starting early.
 
 `tasks.update` can change a task's project only before its
 first run. The destination project must be live. Provider, model, and effort can change

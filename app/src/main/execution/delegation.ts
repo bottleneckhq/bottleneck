@@ -1,6 +1,7 @@
 import { uuidV7Schema } from "#schema";
 import { z } from "zod";
 
+import { arrangeSteps } from "../../shared/task-dependencies.js";
 import { agentName } from "./agent-switch.js";
 
 /** The kind of the event that lists the drafts a turn created. */
@@ -47,6 +48,11 @@ const proposalSchema = z.object({
       z.object({
         title: z.string().trim().min(1),
         prompt: z.string().trim().min(1),
+        /** Titles of other tasks in the list. */
+        dependsOn: z
+          .array(z.string().trim().min(1))
+          .nullish()
+          .transform((value) => value ?? []),
         provider: suggestion,
         model: suggestion,
         effort: suggestion,
@@ -64,7 +70,7 @@ export type Proposal = z.infer<typeof proposalSchema>;
 export function delegateInstruction({ epic, models }: Delegate, followUp: boolean): string {
   const shape = {
     ...(epic === "new" ? { epic: { title: "…", notes: "…" } } : {}),
-    tasks: [{ title: "…", prompt: "…", provider: "…", model: "…", effort: "…" }],
+    tasks: [{ title: "…", prompt: "…", dependsOn: ["…"], provider: "…", model: "…", effort: "…" }],
   };
   return [
     followUp
@@ -73,9 +79,9 @@ export function delegateInstruction({ epic, models }: Delegate, followUp: boolea
     `Split the work we planned into tasks for other agents. Don't implement any of it or change any files. Bottleneck creates each task as a draft, which the user can edit before starting it. Reply directly, even in plan mode, rather than submitting a plan for approval.`,
     `- Give each task one outcome that can be reviewed and merged alone. Use as few as make sense, in the order to do them, and at most ${taskLimit}.
 - Each agent starts in a fresh session and sees only its own prompt. Include the goal, the decisions and context it needs, the files and names involved, any limits, and how to tell it's done.
-- If a task needs another one's work merged first, say so in the first line of its prompt, by title.`,
+- Give each task a different title. In \`dependsOn\`, list the exact titles of the tasks that must be merged before it can start, or leave it empty. Tasks that don't depend on each other may run at the same time, so add a dependency when two would change the same code, but not just because one comes first in the list. Also say in the first line of its prompt which earlier work it builds on.`,
     epic === "new"
-      ? "- The tasks go in a new epic. Give it a short title, and Markdown notes with the goal, the decisions the tasks share, and their order. Don't repeat the whole plan."
+      ? "- The tasks go in a new epic. Give it a short title, and Markdown notes with the goal and the decisions the tasks share. Bottleneck shows their order, so leave it out. Don't repeat the whole plan."
       : "",
     models.length > 0
       ? `- For each task, suggest the cheapest model and lowest effort that will do it well, and keep the strongest for the hardest work. Leave out \`provider\`, \`model\`, and \`effort\` to use the user's defaults. Choose from:\n${models.map(modelLine).join("\n")}`
@@ -118,6 +124,43 @@ export function splitProposal(reply: string): { text: string; proposal: Proposal
     .filter(Boolean)
     .join("\n\n");
   return { text, proposal: parsed.data };
+}
+
+/**
+ * The proposed tasks in the steps to do them in, each with the positions in `proposal.tasks` of the
+ * ones it needs. Throws when a title can't be matched or tasks need each other.
+ */
+export function proposalSteps(
+  tasks: Proposal["tasks"],
+): { index: number; item: Proposal["tasks"][number]; needs: number[] }[][] {
+  const plan = tasks.map((item, index) => ({
+    index,
+    item,
+    needs: [
+      ...new Set(
+        item.dependsOn.map((title) => {
+          const found = tasks.flatMap((other, at) => (same(other.title, title) ? [at] : []));
+          if (found.length === 0)
+            throw new Error(`“${item.title}” depends on “${title}”, which isn't in the list.`);
+          if (found.length > 1)
+            throw new Error(
+              `“${item.title}” depends on “${title}”, but two tasks have that title.`,
+            );
+          return found[0]!;
+        }),
+      ),
+    ],
+  }));
+  const { steps, looped } = arrangeSteps(
+    plan,
+    ({ index }) => String(index),
+    ({ needs }) => needs.map(String),
+  );
+  if (looped.length > 0)
+    throw new Error(
+      `These tasks wait for each other: ${looped.map(({ item }) => `“${item.title}”`).join(", ")}.`,
+    );
+  return steps;
 }
 
 /** What a draft is created with. Null leaves a choice to the user's defaults. */

@@ -73,6 +73,8 @@ const uploadSchema = z.object({
 });
 
 export const MAX_ATTACHMENTS = 10;
+/** The most tasks that one task can depend on. */
+export const MAX_PREREQUISITES = 20;
 /** Uploads to send with a prompt. Each upload can be sent once. */
 const attachmentsInput = z.exactOptional(
   z
@@ -552,6 +554,8 @@ export const operations = {
       /** Stops the current turn so a new model, agent, or effort can continue the task now. */
       interrupt: z.exactOptional(z.boolean()),
       tags: tagsInput,
+      /** Replaces the whole list. New entries must be in the task's project and can't form a loop. */
+      dependsOn: z.exactOptional(z.array(uuidV7Schema).max(MAX_PREREQUISITES)),
       // Appends images to the original prompt of a draft that has never started.
       attachments: attachmentsInput,
     }),

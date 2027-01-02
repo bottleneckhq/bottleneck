@@ -22,6 +22,7 @@ import {
   visibilityValue,
   type AgentVisibility,
 } from "./agent-visibility";
+import { prerequisitesLeft } from "../../../shared/task-dependencies";
 import { useActivityPreviews } from "./use-activity-previews";
 import { useWorkspaceCards } from "./use-workspaces";
 import { discardWarning, isMerging, unmergedWorkError } from "./workspace-display";
@@ -117,6 +118,8 @@ export function useBoard(publishToast: PublishToast) {
     return new Set([...latest.values()].filter(isExternalRun).map((run) => run.taskId));
   }, [runs]);
   const activityPreviews = useActivityPreviews(tasks, runs);
+  /** The unfinished tasks that each draft with a known order waits for. */
+  const waitingFor = useMemo(() => prerequisitesLeft(tasks), [tasks]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -399,6 +402,7 @@ export function useBoard(publishToast: PublishToast) {
     runningTaskIds,
     cliTaskIds,
     activityPreviews,
+    waitingFor,
     cardWorkspaces,
     showWarmCacheIndicators,
     showTerminalIndicators,

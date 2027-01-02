@@ -9,10 +9,17 @@ export function EpicTaskPicker({
   tasks,
   disabled,
   onSelect,
+  label = "Search for an existing task to add",
+  placeholder = "Search existing tasks…",
+  empty = "No unassigned tasks in this project",
 }: {
   tasks: readonly Task[];
   disabled: boolean;
   onSelect: (id: string) => void;
+  label?: string;
+  placeholder?: string;
+  /** Shown when there are no tasks to search. */
+  empty?: string;
 }) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
@@ -63,12 +70,12 @@ export function EpicTaskPicker({
     <div className={styles.epicTaskPicker}>
       <input
         role="combobox"
-        aria-label="Search for an existing task to add"
+        aria-label={label}
         aria-autocomplete="list"
         aria-expanded={expanded}
         aria-controls={expanded ? listId : undefined}
         aria-activedescendant={activeTask ? `${listId}-${activeTask.id}` : undefined}
-        placeholder="Search existing tasks…"
+        placeholder={placeholder}
         autoComplete="off"
         spellCheck={false}
         disabled={disabled}
@@ -114,7 +121,7 @@ export function EpicTaskPicker({
           </div>
           {matches.length === 0 && (
             <p className={styles.menuEmpty} role="status">
-              {tasks.length ? "No matching tasks" : "No unassigned tasks in this project"}
+              {tasks.length ? "No matching tasks" : empty}
             </p>
           )}
         </div>

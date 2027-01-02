@@ -42,6 +42,7 @@ const board: BoardState = {
   runningTaskIds: new Set<string>(),
   cliTaskIds: new Set<string>(),
   activityPreviews: new Map(),
+  waitingFor: new Map(),
   cardWorkspaces: new Map(),
   showWarmCacheIndicators: false,
   showTerminalIndicators: false,

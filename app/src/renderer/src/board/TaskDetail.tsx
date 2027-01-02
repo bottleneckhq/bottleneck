@@ -37,6 +37,7 @@ import { useAgentCatalog } from "./use-agent-catalog";
 import { preferredPermissionMode, visibleModes } from "./agent-visibility";
 import {
   canSaveTaskEdits,
+  earlyStartWarning,
   errorMessage,
   needsInputLabels,
   providerLabels,
@@ -48,7 +49,7 @@ import { TaskActivity, type ContextUsage } from "./TaskActivity";
 import type { TaskFilePreview } from "./links";
 import { CopyReferenceButton } from "./CopyReferenceButton";
 import { StatusBadge } from "./StatusBadge";
-import { ReferenceText } from "./TaskReferences";
+import { ReferenceText, TaskLink } from "./TaskReferences";
 import { StatusMenu } from "./StatusMenu";
 import { useTaskIdMenuProps } from "./TaskIdMenu";
 import { MoreIcon, OpenInNewIcon } from "./icons";
@@ -88,6 +89,7 @@ import {
 } from "./Worktree";
 import { isMerging, isMergeable, discardWarning, discardsWork } from "./workspace-display";
 import { editedEpic, type ComposerDraft, type ComposerEpic } from "./composer-draft";
+import { PrerequisitesField } from "./PrerequisitesField";
 import { DelegateDialog, delegateDirections } from "./DelegateDialog";
 import { AttachmentList, useImageAttachments } from "./Attachments";
 import type { Upload } from "./image-attachments";
@@ -113,6 +115,8 @@ import { ToastPublisher } from "../toasts/use-toasts";
 import detail from "./TaskDetail.module.css";
 
 export type TaskDetailCloseReason = "saved" | "done" | "archived";
+
+const noPrerequisites: readonly string[] = [];
 
 export function TaskDetail({
   task,
@@ -174,6 +178,8 @@ export function TaskDetail({
   const openInTab = useOpenInTab();
   // The epic picked in the edit dialog, or null for none. Undefined keeps the task's own epic.
   const [epicChoice, setEpicChoice] = useState<ComposerEpic | null>();
+  // The tasks picked in the edit dialog to finish before this one. Undefined keeps the saved ones.
+  const [prerequisiteChoice, setPrerequisiteChoice] = useState<string[]>();
   const epicButton = useRef<HTMLButtonElement>(null);
   const archiveButton = useRef<HTMLButtonElement>(null);
   const projectFieldId = useId();
@@ -289,10 +295,17 @@ export function TaskDetail({
   const pendingMode = !modeMatchesAgent && draftMode?.provider === provider ? draftMode.mode : null;
   const chosenEpic = editedEpic(task, board.epics, draft.projectId, epicChoice);
   const epicDirty = chosenEpic ? chosenEpic.id !== task.epicId : Boolean(task.epicId);
+  // The other project's tasks can't be finished first, so moving the task drops them.
+  const prerequisitesDirty =
+    draft.projectId === task.projectId &&
+    prerequisiteChoice !== undefined &&
+    JSON.stringify(prerequisiteChoice) !== JSON.stringify(task.dependsOn ?? []);
+  const waitingFor = board.waitingFor.get(task.id);
   const titleDirty = (editableDraft ? draftTitle(task, title, draft.body) : title) !== task.title;
   const editsDirty =
     titleDirty ||
     epicDirty ||
+    prerequisitesDirty ||
     JSON.stringify(draft) !== JSON.stringify(promptDraftFor(task)) ||
     (editableDraft && (promptImages.length > 0 || images.uploading)) ||
     pendingMode !== null;
@@ -600,6 +613,7 @@ export function TaskDetail({
       draft,
       images: leaving ? promptImages : [],
       epic: epicDirty ? (chosenEpic ?? null) : undefined,
+      dependsOn: prerequisitesDirty ? prerequisiteChoice : undefined,
       mode: pendingMode,
     };
     autosaving.current = autosaving.current.then(async () => {
@@ -659,7 +673,7 @@ export function TaskDetail({
     if (!autosaves) return;
     const timer = setTimeout(() => autosaveEdits(), 1_000);
     return () => clearTimeout(timer);
-  }, [autosaves, title, draft, epicChoice, draftMode]);
+  }, [autosaves, title, draft, epicChoice, prerequisiteChoice, draftMode]);
 
   const saveOnLeave = useEffectEvent(() => {
     // After a failed save, the user has already been asked whether to discard the edits.
@@ -721,9 +735,16 @@ export function TaskDetail({
     return () => document.removeEventListener("pointerdown", dismiss);
   }, [actionsOpen]);
 
+  /** Starting a task before its prerequisites are done is allowed, but rarely meant. */
+  function confirmEarlyStart(): boolean {
+    const warning = earlyStartWarning([task], board.waitingFor);
+    return !warning || window.confirm(`${warning}\n\nStart it anyway?`);
+  }
+
   async function save(status?: TaskStatus, next: ComposerDraft = draft): Promise<boolean> {
     if (board.busy || images.uploading || !(status ? canEdit && valid : savable(next)))
       return false;
+    if (status === "queued" && !confirmEarlyStart()) return false;
     await autosaving.current;
     setError(null);
     const mode = pendingMode;
@@ -740,6 +761,7 @@ export function TaskDetail({
           ...agentInput(exactAgent(next)),
           ...(contextDirty && { context: switchContext }),
         }),
+        ...(prerequisitesDirty && { dependsOn: prerequisiteChoice }),
         ...(editableDraft && promptImages.length > 0 && { attachments: promptImages }),
         // Queue only after the epic and mode are saved, so a failure leaves the task a draft.
         ...(status && !mode && !epicDirty && { status }),
@@ -750,6 +772,7 @@ export function TaskDetail({
       setTitle(saved.title);
       if (epicDirty && (chosenEpic || !leavesFirst)) await saveEpic();
       setEpicChoice(undefined);
+      setPrerequisiteChoice(undefined);
       setEditing(false);
       setAgentDraft(null);
       let result = saved;
@@ -1002,6 +1025,7 @@ export function TaskDetail({
   /** Merges the task, runs its agent, and so on, and moves it to the button's column. */
   async function press(button: TaskButton) {
     if (!canPress(button)) return;
+    if (button.action === "run" && !confirmEarlyStart()) return;
     setFinishing(true);
     try {
       if (await saveEdits()) await moveToColumn(button.to, button.action);
@@ -1528,6 +1552,23 @@ export function TaskDetail({
           </div>
         </div>
       </header>
+      {waitingFor && (waitingFor.length > 0 || Boolean(task.dependsOn?.length)) && (
+        <p className={detail.readiness}>
+          {waitingFor.length === 0 ? (
+            "Ready: everything this task depends on is done."
+          ) : (
+            <>
+              <span>Waiting for</span>
+              {waitingFor.map((item) => (
+                <span key={item.id}>
+                  <TaskLink task={item} />
+                  <StatusBadge status={item.status} />
+                </span>
+              ))}
+            </>
+          )}
+        </p>
+      )}
       {!task.forkedFrom && draftEditor}
       <TaskActivity
         key={task.id}
@@ -1735,6 +1776,15 @@ export function TaskDetail({
                 <span className={styles.help}>{promptRules.projectLocked}</span>
               )}
             </div>
+            {!projectDirty && (
+              <PrerequisitesField
+                task={task}
+                tasks={board.tasks}
+                value={prerequisiteChoice ?? task.dependsOn ?? noPrerequisites}
+                disabled={board.busy}
+                onChange={setPrerequisiteChoice}
+              />
+            )}
             <PromptInput
               rows={10}
               required={draft.body !== task.body}
@@ -1750,8 +1800,8 @@ export function TaskDetail({
             />
             {!canEdit && (
               <p className={styles.help}>
-                Only the title{epicsShown && " and epic"} can change until the current turn
-                finishes.
+                Only the title{epicsShown && ", epic,"} and the tasks it depends on can change until
+                the current turn finishes.
               </p>
             )}
             {error && (

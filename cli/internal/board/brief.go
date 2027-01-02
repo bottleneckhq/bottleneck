@@ -63,6 +63,9 @@ func Brief(w io.Writer, s *store.Store, project string) error {
 		for _, t := range columns[c].tasks {
 			fmt.Fprintf(w, "\n- %s\n  %s\n", clean(cardTitle(t)), facts(t))
 			if c == 0 {
+				if reason := waitingFor(t); reason != "" {
+					fmt.Fprintf(w, "  Waiting for: %s\n", reason)
+				}
 				continue
 			}
 			request, question, said, err := exchange(s, &t)
@@ -243,6 +246,9 @@ func ShowEpic(w io.Writer, s *store.Store, id string) error {
 	fmt.Fprintln(w, "\n## Tasks\n\n`bottleneck tasks <id>` shows one task in full.")
 	for _, t := range tasks {
 		fmt.Fprintf(w, "\n- %s\n  %s · %s\n", clean(t.Title), columnNames[columnOf[t.Status]], facts(t))
+		if reason := waitingFor(t); reason != "" {
+			fmt.Fprintf(w, "  Waiting for: %s\n", reason)
+		}
 	}
 	return nil
 }
@@ -291,6 +297,9 @@ func facts(t store.Task) string {
 }
 
 func waitingFor(t store.Task) string {
+	if t.Status == store.Draft {
+		return clean(t.WaitingFor)
+	}
 	if t.Status != store.NeedsYou {
 		return ""
 	}

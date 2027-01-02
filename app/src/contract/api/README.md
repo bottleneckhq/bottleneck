@@ -140,6 +140,10 @@ An epic's optional `branch` is the local Git branch its tasks start from and mer
 read-only here: only the app's own window can set or rename it. `epics.setTask` moves the
 task's open worktrees to that branch in the background, when they can move without conflicts.
 
+`tasks.update` with `dependsOn` replaces the list of tasks to finish before this one. New entries must
+be live tasks in the same project, and can't already depend on it. Moving a task to another
+project clears the list. It doesn't stop a task from being started.
+
 `tasks.create` takes an optional `forkedFrom: { taskId, eventId }`, which continues another task's
 conversation from one response. `eventId` is that response's `run.exited` event, and its run must
 have completed. The task keeps `forkedFrom`, and `body` is the next message.

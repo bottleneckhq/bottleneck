@@ -5,7 +5,12 @@ export {
   CLIENT_VERSION_HEADER,
 } from "./version.js";
 
-export { MAX_ATTACHMENTS, operations, switchContextSchema } from "./operations.js";
+export {
+  MAX_ATTACHMENTS,
+  MAX_PREREQUISITES,
+  operations,
+  switchContextSchema,
+} from "./operations.js";
 export { citationSchema, MAX_CITATIONS } from "./citations.js";
 export type { Citation } from "./citations.js";
 export { diffCommentSchema, MAX_COMMENTS } from "./comments.js";

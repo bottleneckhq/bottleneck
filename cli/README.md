@@ -365,5 +365,8 @@ A task and its epic must share a project, so pass both `--project` and `--epic` 
 to an epic in another one. If the epic has a branch and the task is running or has an open
 worktree, add it in the desktop app, which can move its work to that branch.
 
+A draft that depends on unfinished tasks says which ones it is waiting for. Set what a task depends
+on in the desktop app.
+
 Create or edit an epic in the Bottleneck desktop app.
 Upgrade the app and CLI together when using a shared database with epics.

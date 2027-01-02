@@ -51,6 +51,11 @@ export const taskSchema = syncableObject({
   projectId: uuidV7Schema,
   /** The epic this task belongs to. */
   epicId: z.exactOptional(uuidV7Schema),
+  /**
+   * Tasks to finish before this one. Empty means it was planned and needs none; absent means nobody
+   * has said. It is advice: starting the task early is allowed.
+   */
+  dependsOn: z.exactOptional(z.array(uuidV7Schema)),
   /** The board column it was put in. Absent, it is in the layout's column for its status. */
   placement: z.exactOptional(taskPlacementSchema),
   /**

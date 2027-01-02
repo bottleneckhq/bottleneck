@@ -11,11 +11,13 @@ import { formatEpicReference, formatTaskReference } from "../../shared/task-refe
 import type { AgentCatalog } from "../agents/catalog.js";
 import { transaction, type Database } from "../db/connection.js";
 import {
+  proposalSteps,
   suggestedAgent,
   suggestionLabel,
   type Delegate,
   type DelegateModel,
   type Proposal,
+  type SuggestedAgent,
 } from "../execution/delegation.js";
 import type { ExecutionPermissions } from "../execution/permissions.js";
 import { ApiError } from "../ipc/router.js";
@@ -109,37 +111,56 @@ export function createDrafts(
             .list({ projectId: task.projectId })
             .epics.find((item) => item.id === delegate.epic) ?? null);
     const context = `This is one part of a larger plan: ${epic ? formatEpicReference(epic.id) : source}`;
-    // Lists put the newest first, so the last task is created first.
-    const created = proposal.tasks
-      .map((item) => ({ item, agent: suggestedAgent(item, delegate.models) }))
-      .reverse()
-      .map(({ item, agent }) => ({
-        agent,
-        draft: tasks.create(
-          {
-            projectId: task.projectId,
-            title: item.title,
-            body: `${item.prompt}\n\n${context}`,
-            provider: agent.provider,
-            model: agent.model,
-            effortLevel: agent.effort,
-          },
-          epic ? { epicId: epic.id } : {},
-        ),
-      }))
-      .reverse();
-    const count = `${created.length} draft ${created.length === 1 ? "task" : "tasks"}`;
+    const steps = proposalSteps(proposal.tasks);
+    // The queue starts the oldest task first, and the board shows the latest activity first. So they
+    // are created in order, and their times of activity run the other way.
+    const at = now();
+    const created = new Map<number, { draft: Task; agent: SuggestedAgent; number: number }>();
+    for (const { index, item, needs } of steps.flat()) {
+      const agent = suggestedAgent(item, delegate.models);
+      const draft = tasks.create(
+        {
+          projectId: task.projectId,
+          title: item.title,
+          body: `${item.prompt}\n\n${context}`,
+          provider: agent.provider,
+          model: agent.model,
+          effortLevel: agent.effort,
+        },
+        {
+          ...(epic ? { epicId: epic.id } : {}),
+          dependsOn: needs.map((need) => created.get(need)!.draft.id),
+          createdAt: at,
+          updatedAt: at + proposal.tasks.length - 1 - created.size,
+        },
+      );
+      created.set(index, { draft, agent, number: created.size + 1 });
+    }
+    const advice =
+      steps.length > 1
+        ? "Merge each step before you start the next. Tasks in the same step can run together."
+        : created.size > 1
+          ? "None of them depends on another, so you can start them in any order."
+          : "Edit it if you like, then start it when you're ready.";
+    const count = `${created.size} draft ${created.size === 1 ? "task" : "tasks"}`;
     return {
       message: [
-        `Created ${count}${epic ? ` in [${linkText(epic.title)}](${formatEpicReference(epic.id)})` : ""}. Edit them if you like, then start them when you're ready.`,
-        created
-          .map(
-            ({ draft, agent }, index) =>
-              `${index + 1}. [${linkText(draft.title)}](${formatTaskReference(draft.id)}) · ${suggestionLabel(agent, delegate.models)}`,
-          )
-          .join("\n"),
+        `Created ${count}${epic ? ` in [${linkText(epic.title)}](${formatEpicReference(epic.id)})` : ""}. ${advice}`,
+        ...steps.map((step, position) =>
+          [
+            ...(steps.length > 1 ? [`**Step ${position + 1}**\n`] : []),
+            ...step.map(({ index, needs }) => {
+              const { draft, agent, number } = created.get(index)!;
+              const after = needs.map((need) => created.get(need)!.number).sort((a, b) => a - b);
+              return `${number}. [${linkText(draft.title)}](${formatTaskReference(draft.id)}) · ${suggestionLabel(agent, delegate.models)}${after.length > 0 ? ` · after ${after.join(", ")}` : ""}`;
+            }),
+          ].join("\n"),
+        ),
       ].join("\n\n"),
-      data: { taskIds: created.map(({ draft }) => draft.id), epicId: epic?.id ?? null },
+      data: {
+        taskIds: [...created.values()].map(({ draft }) => draft.id),
+        epicId: epic?.id ?? null,
+      },
     };
   });
 }

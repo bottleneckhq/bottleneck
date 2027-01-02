@@ -27,6 +27,7 @@ export function ProjectDetail({
   runningTaskIds,
   cliTaskIds,
   activityPreviews,
+  waitingFor,
   cardWorkspaces,
   terminalTaskIds,
   onClose,
@@ -44,6 +45,8 @@ export function ProjectDetail({
   runningTaskIds: ReadonlySet<string>;
   cliTaskIds: ReadonlySet<string>;
   activityPreviews: ReadonlyMap<string, TaskActivityPreview>;
+  /** The unfinished tasks that each draft with a known order waits for. */
+  waitingFor: ReadonlyMap<string, readonly Task[]>;
   terminalTaskIds?: ReadonlySet<string> | undefined;
   cardWorkspaces: ReadonlyMap<string, CardWorkspace>;
   onClose: () => void;
@@ -190,6 +193,7 @@ export function ProjectDetail({
                 cli={cliTaskIds.has(task.id)}
                 activityPreview={activityPreviews.get(task.id)}
                 workspace={cardWorkspaces.get(task.id)}
+                waitingFor={waitingFor.get(task.id)}
                 showTerminalIndicator={terminalTaskIds?.has(task.id) ?? false}
                 onClick={(event) => {
                   if (!openInTab(event, { kind: "task", id: task.id })) onSelectTask(task.id);
